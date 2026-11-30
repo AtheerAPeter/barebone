@@ -279,7 +279,8 @@ export function Sidebar({
   }
 
   /**
-   * One chat: by status, a card that names its project; in a project's folder, one line.
+   * One chat, on one line: by status, led by its project's icon and ending in its age; in a
+   * project's folder, its title alone.
    * Picked in the Settled sheet, it lowers the sheet.
    */
   function chatRow(chat: Chat, inSheet = false): React.JSX.Element {
@@ -289,15 +290,15 @@ export function Sidebar({
     const isOpen = openLeads.has(chat.id)
     const waits = !chat.running ? waitingOn(chat, startedWorking(chat)) : undefined
     const latest = chat.waiting ? 'Waiting for approval' : waits || chat.preview
-    // By status, each chat is a card: its title, then its project, agent and status or age.
-    // Pinned chats are one line, led by their project's icon, so the Pinned list stays short.
-    const compact = !byProject && chat.pinned && !chat.waiting
-    const card = !byProject && !compact
+    // By status, each chat is one line led by its project's icon, with its agent on the icon's
+    // corner. Chats that need the user or are working stand out as glass; the rest stay quiet.
+    const busy = chat.waiting || working(chat)
+    const focus = !byProject && busy
     const row = (
       <div
         key={chat.id}
         data-chat={chat.id}
-        className={`chat-row${card ? ' card' : ''}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}`}
+        className={`chat-row${byProject ? '' : ' flat'}${focus ? ' focus' : ''}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}`}
         title={[project?.name, latest].filter(Boolean).join(' · ')}
         onPointerDown={(e) => {
           if (!touchScreen || e.pointerType !== 'touch') return
@@ -339,7 +340,11 @@ export function Sidebar({
           if (inSheet) setSheetOpen(false)
         }}
       >
-        {card ? null : compact && project ? <ProjectIcon project={project} size={20} /> : <span />}
+        {!byProject && project ? (
+          <ChatAvatar project={project} agent={chat.agent} size={focus ? 24 : 20} />
+        ) : (
+          <span />
+        )}
         <div className="chat-line">
           {renaming === chat.id ? (
             <RenameField
@@ -377,7 +382,8 @@ export function Sidebar({
               <ChevronIcon width={10} height={10} className="chevron" />
             </button>
           )}
-          {!card && <ChatStatus chat={chat} working={working(chat)} />}
+          <ChatStatus chat={chat} working={working(chat)} />
+          {!byProject && !busy && <span className="chat-age">{age(chat.updatedAt, now)}</span>}
           <RowMenu
             label="Chat options"
             items={[
@@ -416,15 +422,6 @@ export function Sidebar({
             ]}
           />
         </div>
-        {card && (
-          <div className="card-meta">
-            {project && <ProjectIcon project={project} size={20} />}
-            <span className="card-project">{project?.name}</span>
-            {/* The age or state, then the agent at the row's far end. */}
-            <CardStatus chat={chat} working={working(chat)} now={now} />
-            <AgentLogo agent={chat.agent} size={15} />
-          </div>
-        )}
       </div>
     )
     if (!led) return row
@@ -1033,33 +1030,25 @@ function ChatStatus({ chat, working }: { chat: Chat; working: boolean }): React.
   return null
 }
 
-/** A card's status, top right: what the chat is doing, or how long ago it last moved. */
-function CardStatus({
-  chat,
-  working,
-  now
+/** A chat's project icon, with the logo of the agent it runs on, on the icon's corner. */
+function ChatAvatar({
+  project,
+  agent,
+  size
 }: {
-  chat: Chat
-  working: boolean
-  now: number
+  project: Project
+  agent: Chat['agent']
+  size: number
 }): React.JSX.Element {
-  if (chat.waiting) {
-    return (
-      <span className="card-status waiting">
-        <span className="chat-dot waiting" />
-        Needs approval
+  const badge = Math.round(size * 0.5)
+  return (
+    <span className="chat-avatar" style={{ '--badge': `${badge}px` } as React.CSSProperties}>
+      <ProjectIcon project={project} size={size} />
+      <span className="agent-badge">
+        <AgentLogo agent={agent} size={badge} />
       </span>
-    )
-  }
-  if (chat.running || working) {
-    return (
-      <span className={`card-status${chat.running ? ' running' : ''}`}>
-        <span className={`chat-dot ${chat.running ? 'running' : 'background'}`} />
-        {chat.running ? 'Working' : 'Waiting'}
-      </span>
-    )
-  }
-  return <span className="card-status">{age(chat.updatedAt, now)}</span>
+    </span>
+  )
 }
 
 /** A closed folder's status: the most urgent of its chats', so a closed folder hides none. */

@@ -1220,78 +1220,90 @@ img.project-icon {
 }
 
 /*
- * By status, each chat is a compact card: its title on top, the most visible,
- * then its project, the agent's logo and its status or age.
+ * By status, each chat is one line: its project's icon with the agent's badge,
+ * its title, then its status or age. Idle chats stay quiet; chats that need the
+ * user or are working stand out as a pane of glass, a step taller.
  */
-.chat-row.card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 1px;
-  margin-bottom: 2px;
-  padding: 6px 6px 7px 10px;
+.chat-row.flat {
+  min-height: 34px;
+  padding-right: 8px;
+}
+
+.chat-row.flat:not(.focus, .selected) .chat-title {
+  color: var(--text-soft);
+}
+
+.chat-row.focus {
+  min-height: 44px;
+  margin-bottom: 3px;
   border-radius: var(--radius-lg);
 }
 
-.chat-row.card .chat-line {
-  height: 24px;
+.chat-row.focus:not(.selected) {
+  background: var(--glass);
+  box-shadow:
+    inset 0 1px 0 var(--press-light),
+    var(--glass-rim);
 }
 
-/* While the ⋮ shows over the title's end, the title ends before it, in an ellipsis, not under it. */
-.chat-row.card:is(:hover, :focus-within) .chat-line,
-.chat-row.card:has(.row-menu.open) .chat-line {
-  padding-right: 26px;
+.chat-row.focus:not(.selected):hover {
+  background: var(--glass-strong);
 }
 
-.chat-row.card .chat-title {
-  font-size: 14.5px;
+.chat-row.focus .chat-title {
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-/* A card's ⋮ rests over its title's end rather than taking a column of it, so the title has the width. */
-.chat-row.card .row-menu {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-}
-
-.card-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 22px;
-  /* In line with the ⋮ menu above, so the status ends where the title's row does. */
-  padding-right: 6px;
-}
-
-.card-project {
-  flex: 1;
-  min-width: 0;
-  color: var(--text-soft);
-  font-size: 12.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.card-meta .agent-logo {
+.chat-age {
   flex-shrink: 0;
-}
-
-.card-status {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
   color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
-.card-status:is(.running, .waiting) {
-  color: var(--accent-text);
+/* The ⋮ takes the age's place under the pointer, so the title keeps the row's width. */
+.chat-row.flat .row-menu {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  translate: 0 -50%;
+}
+
+.chat-row.flat:is(:hover, :focus-within) .chat-age,
+.chat-row.flat:has(.row-menu.open) .chat-age {
+  display: none;
+}
+
+.chat-row.flat:is(:hover, :focus-within) .chat-line,
+.chat-row.flat:has(.row-menu.open) .chat-line {
+  padding-right: 22px;
+}
+
+/*
+ * The project's icon, and the agent's logo on its corner, bare. The icon has a
+ * round bite taken out under the logo, so the two read apart on any row.
+ */
+.chat-avatar {
+  --badge-at: calc(100% + 4px - var(--badge) / 2);
+  position: relative;
+  justify-self: center;
+  display: grid;
+}
+
+.chat-avatar > :first-child {
+  mask: radial-gradient(
+    circle at var(--badge-at) var(--badge-at),
+    transparent calc(var(--badge) / 2 + 1.5px),
+    #000 calc(var(--badge) / 2 + 2px)
+  );
+}
+
+.agent-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
 }
 
 .row-menu {
@@ -4115,6 +4127,11 @@ img.project-icon {
   .agent-logo {
     box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
   }
+}
+
+.agent-logo.bare {
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .model-menu {

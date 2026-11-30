@@ -18,6 +18,9 @@ const LOGOS: Record<AgentId, string> = {
   'custom-api': customLogo
 }
 
+/** Logos drawn as a bare mark, without a tile of their own, so they get no tile's edge either. */
+const BARE: AgentId[] = ['claude', 'codex']
+
 export function AgentLogo({
   agent,
   size = 16
@@ -25,5 +28,13 @@ export function AgentLogo({
   agent: AgentId
   size?: number
 }): React.JSX.Element {
-  return <img className="agent-logo" src={LOGOS[agent]} width={size} height={size} alt="" />
+  return (
+    <img
+      className={`agent-logo${BARE.includes(agent) ? ' bare' : ''}`}
+      src={LOGOS[agent]}
+      width={size}
+      height={size}
+      alt=""
+    />
+  )
 }

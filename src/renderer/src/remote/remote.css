@@ -786,40 +786,32 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 16px;
   }
 
-  html.remote .chat-row.card {
-    gap: 2px;
+  html.remote .chat-row.focus {
+    min-height: 56px;
     margin-bottom: 4px;
-    padding: 9px 8px 10px 13px;
   }
 
-  html.remote .card-meta {
-    height: 24px;
+  /* A touch screen has no hover, so a row's ⋮ always shows, after its age rather than over it. */
+  html.remote .chat-row.flat .row-menu {
+    position: static;
+    translate: none;
   }
 
-  html.remote .chat-row.card .chat-line {
-    height: 28px;
+  html.remote .chat-row.flat .chat-age {
+    display: inline;
   }
 
-  html.remote .chat-row.card .chat-title {
-    font-size: 17px;
+  html.remote .chat-row.flat .chat-line {
+    padding-right: 0;
   }
 
-  /* A touch screen has no hover, so a card's ⋮ always shows: the title keeps room for it. */
-  html.remote .chat-row.card .chat-title {
-    padding-right: 36px;
-  }
-
-  html.remote .card-project {
-    font-size: 14px;
+  html.remote .chat-age {
+    font-size: 13.5px;
   }
 
   html.remote .settled-bar {
     height: 44px;
     padding: 0 12px;
-    font-size: 13.5px;
-  }
-
-  html.remote .card-status {
     font-size: 13.5px;
   }
 
