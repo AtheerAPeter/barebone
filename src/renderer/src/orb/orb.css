@@ -85,7 +85,7 @@ button {
   display: grid;
   place-items: center;
   color: #fff;
-  background: radial-gradient(circle at 35% 30%, #4a83ff, #1e3a8a 70%);
+  background: #2f6fed;
   box-shadow:
     /* Reaches 12px below at most: the room the root leaves, so it is never cut. */
     0 4px 12px -4px rgba(0, 0, 0, 0.55),
@@ -107,7 +107,7 @@ button {
 
 /* Waiting on the user: amber, and pulsing. */
 .orb.waiting {
-  background: radial-gradient(circle at 35% 30%, #ffd08a, #c7811a 70%);
+  background: #d98a1c;
 }
 
 .orb.waiting::after {
@@ -122,7 +122,7 @@ button {
 /* Listening to the user: red, with a ring that grows with their voice (--level, 0 to 1). */
 .orb.listening {
   --level: 0;
-  background: radial-gradient(circle at 35% 30%, #ff7a6e, #b4231a 70%);
+  background: #d9392c;
 }
 
 .orb.listening::before {

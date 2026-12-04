@@ -13,7 +13,7 @@ import { useOverlay } from '../../lib/overlays'
 import { menusAsSheets, touchScreen } from '../../lib/touch'
 import { useSheetSwipe } from '../../lib/gestures'
 import { menuPlacement, placementProps, type MenuPlacement } from '../../lib/menuPlacement'
-import { BackIcon, ChevronDownIcon, SearchIcon } from '../icons'
+import { BackIcon, SearchIcon } from '../icons'
 import { AgentLogo } from './AgentLogo'
 import {
   groupsOf,
@@ -37,6 +37,10 @@ interface ModelPickerProps {
   agentFixed: boolean
   /** The settings that pick the model, in the order to apply them (provider first). */
   onChange: (agent: AgentId, settings: [optionId: string, value: string][]) => void
+  /** Shown on the button after the model's name: the thinking level's signal. */
+  badge?: React.ReactNode
+  /** Under the models in the menu: the thinking controls, set in the same menu. */
+  footer?: React.ReactNode
 }
 
 /**
@@ -51,7 +55,9 @@ export function ModelPicker({
   statuses,
   options,
   agentFixed,
-  onChange
+  onChange,
+  badge,
+  footer
 }: ModelPickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
   /** The menu stays while it sinks away as a phone's sheet. */
@@ -224,6 +230,9 @@ export function ModelPicker({
       // Handled: closing the list must not also stop the agent.
       event.preventDefault()
       setOpen(false)
+    } else if ((event.target as HTMLElement).closest('.model-menu-footer')) {
+      // The footer's slider and switches take their own keys.
+      return
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
       setActive((i) => Math.min(count - 1, i + 1))
@@ -264,7 +273,7 @@ export function ModelPicker({
         {/* The provider stays on the button: the same model can come from a free and a paid one. */}
         {current?.provider && <span className="picker-group-name">{current.provider}</span>}
         <span className="picker-label">{current?.name ?? label(agent)}</span>
-        <ChevronDownIcon width={12} height={12} className="picker-chevron" />
+        {badge && <span className="model-picker-badge">{badge}</span>}
       </button>
       {menu.shown && (
         <div
@@ -411,6 +420,7 @@ export function ModelPicker({
               )}
             </>
           )}
+          {footer && <div className="model-menu-footer">{footer}</div>}
         </div>
       )}
     </div>

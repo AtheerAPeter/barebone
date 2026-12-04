@@ -24,16 +24,9 @@ const STEP_KEYS: Record<string, (i: number, last: number) => number> = {
 }
 
 /**
- * The thinking effort as ChatGPT's slider: the level's name over a track with
- * a stop per level. Default (the model's own effort) is the first stop, then
- * the levels in the agent's order, which is lowest first.
- *
- * An invisible range input on top takes the pointer, keys and screen readers;
- * the track, fill and thumb under it are drawn, so they can glide between stops.
- *
- * The agent's on/off options for how the model works (Fast mode, Ultracode)
- * are switches under the slider. A switch moves once the agent has taken the
- * change, so one it refuses stays as it was.
+ * The thinking effort in a menu of its own, opened from a button with its
+ * signal: on a phone, the settings sheet's Thinking row. Beside the composer
+ * the same controls are in the model picker's menu (see EffortControls).
  */
 export function EffortPicker({
   option,
@@ -47,26 +40,11 @@ export function EffortPicker({
   /** The button names the level ("High") rather than "Thinking effort": where a row already says what it is. */
   showLevel?: boolean
 }): React.JSX.Element {
-  const stops = option
-    ? [
-        ...option.values.filter((v) => v.value === DEFAULT),
-        ...option.values.filter((v) => v.value !== DEFAULT)
-      ]
-    : []
-  const last = stops.length - 1
-  const currentIndex = Math.max(
-    0,
-    stops.findIndex((v) => v.value === option?.currentValue)
-  )
+  const stops = effortStops(option)
+  const currentIndex = stopOf(stops, option)
   const [placement, setPlacement] = useState<MenuPlacement>()
   /** Where the menu is, kept while it sinks away as a phone's sheet. */
   const menu = useLeaving(placement)
-  /** The stop shown while the menu is open; the agent's answer to a change comes later. */
-  const [index, setIndex] = useState(currentIndex)
-  /** Where the thumb is while it is dragged, between stops; it settles on the nearest at release. */
-  const [drag, setDrag] = useState<number | null>(null)
-  /** Whether the pointer is pressed on the slider: only then do its changes count as a drag. */
-  const pressed = useRef(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const open = placement !== undefined
@@ -85,29 +63,7 @@ export function EffortPicker({
 
   function toggle(): void {
     if (open || !rootRef.current) return setPlacement(undefined)
-    setIndex(currentIndex)
-    setDrag(null)
     setPlacement(menuPlacement(rootRef.current))
-  }
-
-  function choose(next: number): void {
-    const clamped = Math.min(last, Math.max(0, next))
-    if (!option || clamped === index) return
-    setIndex(clamped)
-    onChange(option.id, stops[clamped].value)
-  }
-
-  function press(): void {
-    pressed.current = true
-    // A drag can end anywhere in the window, not only over the slider.
-    const release = (): void => {
-      pressed.current = false
-      setDrag(null)
-      window.removeEventListener('pointerup', release)
-      window.removeEventListener('pointercancel', release)
-    }
-    window.addEventListener('pointerup', release)
-    window.addEventListener('pointercancel', release)
   }
 
   function onKeyDown(event: React.KeyboardEvent): void {
@@ -117,11 +73,6 @@ export function EffortPicker({
     setPlacement(undefined)
   }
 
-  /** The levels besides Default, which the signal's bars stand for. */
-  const levels = stops.filter((v) => v.value !== DEFAULT).length
-  /** How many of them the current one lights: Default, first when there, lights none. */
-  const lit = currentIndex + (stops[0]?.value === DEFAULT ? 0 : 1)
-  const position = drag ?? index
   const on = switches.filter((s) => s.currentValue === 'true').map((s) => s.name)
   const label = option
     ? showLevel
@@ -143,12 +94,7 @@ export function EffortPicker({
         onClick={toggle}
       >
         <span className="picker-icon">
-          {option ? (
-            // Default is the model's own effort: no level of ours lit.
-            <LevelBars lit={lit} of={levels} />
-          ) : (
-            <GaugeIcon width={15} height={15} />
-          )}
+          {option ? <EffortLevel option={option} /> : <GaugeIcon width={15} height={15} />}
         </span>
         <span className="picker-label">{label}</span>
         <ChevronDownIcon width={12} height={12} className="picker-chevron" />
@@ -160,63 +106,151 @@ export function EffortPicker({
           {...placementProps(menu.shown)}
         >
           {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
-          {option && (
-            <>
-              <div className="effort-name">{stops[index]?.name}</div>
-              <div
-                className={`effort-slider${drag !== null ? ' dragging' : ''}`}
-                style={{ '--effort': last > 0 ? position / last : 0 } as React.CSSProperties}
-              >
-                <span className="effort-fill" />
-                {stops.map((stop, i) => (
-                  <span
-                    key={stop.value}
-                    className={`effort-stop${i <= position ? ' passed' : ''}`}
-                    style={{ '--at': last > 0 ? i / last : 0 } as React.CSSProperties}
-                  />
-                ))}
-                <span className="effort-thumb" />
-                <input
-                  type="range"
-                  aria-label="Thinking effort"
-                  aria-valuetext={stops[index]?.name}
-                  autoFocus
-                  min={0}
-                  max={last}
-                  step="any"
-                  value={position}
-                  onPointerDown={press}
-                  onChange={(e) => {
-                    const at = Number(e.target.value)
-                    if (pressed.current) setDrag(at)
-                    choose(Math.round(at))
-                  }}
-                  onKeyDown={(e) => {
-                    const step = STEP_KEYS[e.key]
-                    if (!step) return
-                    // One stop per key: a free range would move a hundredth of the track.
-                    e.preventDefault()
-                    choose(step(index, last))
-                  }}
-                />
-              </div>
-            </>
-          )}
-          {switches.map((s) => (
-            <div className="effort-switch" key={s.id}>
-              <span className="effort-switch-text">
-                <span>{s.name}</span>
-                {s.description && <span className="effort-switch-note">{s.description}</span>}
-              </span>
-              <Switch
-                label={s.name}
-                on={s.currentValue === 'true'}
-                onChange={(next) => onChange(s.id, String(next))}
-              />
-            </div>
-          ))}
+          <EffortControls option={option} switches={switches} onChange={onChange} autoFocus />
         </div>
       )}
+    </div>
+  )
+}
+
+/** Default first, then the levels in the agent's order, which is lowest first. */
+function effortStops(option: AgentOption | undefined): AgentOption['values'] {
+  if (!option) return []
+  return [
+    ...option.values.filter((v) => v.value === DEFAULT),
+    ...option.values.filter((v) => v.value !== DEFAULT)
+  ]
+}
+
+/** Which stop the option is set to. */
+function stopOf(stops: AgentOption['values'], option: AgentOption | undefined): number {
+  return Math.max(
+    0,
+    stops.findIndex((v) => v.value === option?.currentValue)
+  )
+}
+
+/**
+ * The thinking effort as ChatGPT's slider: the level's name over a track with
+ * a stop per level. Default (the model's own effort) is the first stop.
+ *
+ * An invisible range input on top takes the pointer, keys and screen readers;
+ * the track, fill and thumb under it are drawn, so they can glide between stops.
+ *
+ * The agent's on/off options for how the model works (Fast mode, Ultracode)
+ * are switches under the slider. A switch moves once the agent has taken the
+ * change, so one it refuses stays as it was.
+ */
+export function EffortControls({
+  option,
+  switches,
+  onChange,
+  autoFocus = false,
+  titled = false
+}: {
+  option?: AgentOption
+  switches: AgentOption[]
+  onChange: (optionId: string, value: string) => void
+  /** Focus the slider: when it is all its menu holds. */
+  autoFocus?: boolean
+  /** Say "Thinking" beside the level: where the menu is about something else too (the model). */
+  titled?: boolean
+}): React.JSX.Element {
+  const stops = effortStops(option)
+  const last = stops.length - 1
+  /** The stop shown; the agent's answer to a change comes later. */
+  const [index, setIndex] = useState(() => stopOf(stops, option))
+  /** Where the thumb is while it is dragged, between stops; it settles on the nearest at release. */
+  const [drag, setDrag] = useState<number | null>(null)
+  /** Whether the pointer is pressed on the slider: only then do its changes count as a drag. */
+  const pressed = useRef(false)
+
+  function choose(next: number): void {
+    const clamped = Math.min(last, Math.max(0, next))
+    if (!option || clamped === index) return
+    setIndex(clamped)
+    onChange(option.id, stops[clamped].value)
+  }
+
+  function press(): void {
+    pressed.current = true
+    // A drag can end anywhere in the window, not only over the slider.
+    const release = (): void => {
+      pressed.current = false
+      setDrag(null)
+      window.removeEventListener('pointerup', release)
+      window.removeEventListener('pointercancel', release)
+    }
+    window.addEventListener('pointerup', release)
+    window.addEventListener('pointercancel', release)
+  }
+
+  const position = drag ?? index
+
+  return (
+    <div className="effort-controls">
+      {option && (
+        <>
+          {titled ? (
+            <div className="effort-head">
+              <span>Thinking</span>
+              <span className="effort-name">{stops[index]?.name}</span>
+            </div>
+          ) : (
+            <div className="effort-name">{stops[index]?.name}</div>
+          )}
+          <div
+            className={`effort-slider${drag !== null ? ' dragging' : ''}`}
+            style={{ '--effort': last > 0 ? position / last : 0 } as React.CSSProperties}
+          >
+            <span className="effort-fill" />
+            {stops.map((stop, i) => (
+              <span
+                key={stop.value}
+                className={`effort-stop${i <= position ? ' passed' : ''}`}
+                style={{ '--at': last > 0 ? i / last : 0 } as React.CSSProperties}
+              />
+            ))}
+            <span className="effort-thumb" />
+            <input
+              type="range"
+              aria-label="Thinking effort"
+              aria-valuetext={stops[index]?.name}
+              autoFocus={autoFocus}
+              min={0}
+              max={last}
+              step="any"
+              value={position}
+              onPointerDown={press}
+              onChange={(e) => {
+                const at = Number(e.target.value)
+                if (pressed.current) setDrag(at)
+                choose(Math.round(at))
+              }}
+              onKeyDown={(e) => {
+                const step = STEP_KEYS[e.key]
+                if (!step) return
+                // One stop per key: a free range would move a hundredth of the track.
+                e.preventDefault()
+                choose(step(index, last))
+              }}
+            />
+          </div>
+        </>
+      )}
+      {switches.map((s) => (
+        <div className="effort-switch" key={s.id}>
+          <span className="effort-switch-text">
+            <span>{s.name}</span>
+            {s.description && <span className="effort-switch-note">{s.description}</span>}
+          </span>
+          <Switch
+            label={s.name}
+            on={s.currentValue === 'true'}
+            onChange={(next) => onChange(s.id, String(next))}
+          />
+        </div>
+      ))}
     </div>
   )
 }

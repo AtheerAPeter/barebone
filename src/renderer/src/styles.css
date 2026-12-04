@@ -86,18 +86,14 @@
   --glass-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
   /* A row pressed in: the shade along its inner top edge. */
   --press-in: rgba(0, 0, 0, 0.12);
-  /*
-   * Liquid Glass under a press: a faint, wide lift, a little stronger under
-   * the pointer, and the rim catching more light.
-   */
+  /* The veil a pressed control takes, and the light along a glass edge. */
   --press-light: rgba(255, 255, 255, 0.35);
-  --press-rim: rgba(255, 255, 255, 0.9);
   /* The send key: a flat disc, ink in light. */
   --key: #000000;
   --key-pressed: #262626;
   --key-text: #ffffff;
-  /* Glass tinted with the accent: the primary and send buttons, the user's messages. */
-  --tint-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 2px 6px -2px rgba(47, 111, 237, 0.45);
+  /* The primary and send buttons: a hairline and a contact shadow. */
+  --tint-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.12);
 
   /* Solid: done todos. */
   --solid: #0d0d0d;
@@ -126,13 +122,12 @@
 
   /*
    * The composer: glass, as before Pitch, a veil lit along its top edge with a
-   * hairline and a soft shadow; writing adds an accent halo.
+   * hairline and a soft shadow.
    */
   --composer: rgba(255, 255, 255, 0.72);
   --composer-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 0 0 0.5px rgba(0, 0, 0, 0.14),
     0 8px 24px -8px rgba(0, 0, 0, 0.15);
-  --composer-focus: var(--composer-edge), 0 0 0 3px var(--focus-ring);
   /* What is open or chosen (a chat, a view, a model, a project): the same glass, stronger. */
   --selected-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 0 0 0.5px rgba(0, 0, 0, 0.12),
@@ -143,7 +138,7 @@
   --strip-edge: 0 0 0 1px var(--border);
   --ask-bg: rgba(255, 255, 255, 0.72);
   /* Inset, so the ring survives the group's clipping while the card animates open. */
-  --ask-glow: inset 0 0 0 1px rgba(47, 111, 237, 0.45), 0 8px 24px -10px rgba(47, 111, 237, 0.3);
+  --ask-edge: inset 0 0 0 1px rgba(47, 111, 237, 0.45);
 
   /* The user's messages: pills of blue-tinted glass. */
   /* The user's messages: clear white glass, lit along the top edge, set off by a soft shadow. */
@@ -228,7 +223,6 @@
     --glass-strong: rgba(255, 255, 255, 0.1);
     --press-in: rgba(0, 0, 0, 0.55);
     --press-light: rgba(255, 255, 255, 0.07);
-    --press-rim: rgba(255, 255, 255, 0.2);
     --glass-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
     --raised-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
     --tint-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
@@ -261,7 +255,7 @@
     --strip: #0c0c0c;
     --strip-edge: 0 0 0 1px var(--border);
     --ask-bg: #0c0c0c;
-    --ask-glow: inset 0 0 0 1px rgba(138, 176, 255, 0.4), 0 8px 24px -10px rgba(0, 0, 0, 0.5);
+    --ask-edge: inset 0 0 0 1px rgba(138, 176, 255, 0.4);
 
     /* The user's messages: a white veil of glass, lit along the top edge. */
     --bubble: rgba(255, 255, 255, 0.1);
@@ -501,8 +495,16 @@ kbd {
 .topbar-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   flex-shrink: 0;
+  /* One capsule of Liquid Glass around the buttons, as on a phone. */
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    inset 0 1px 0 var(--press-light),
+    var(--glass-rim);
 }
 
 .topbar-title {
@@ -605,11 +607,39 @@ kbd {
 }
 
 /*
- * The top bar gives way as the chat narrows, so its buttons always fit and the
- * title keeps what room is left: the project name and the chips' words go
- * first (each chip keeps its mark, and its title says the rest), then the
- * buttons get smaller.
+ * The top bar gives way as the chat narrows (the browser or the code panel
+ * beside it, a small window), so its buttons always fit and the title keeps
+ * what room is left, as on a phone. First the chips keep only their marks
+ * (each one's title says the rest) and the branch chip goes, as the source
+ * control button beside it opens the same panel; then the project's mark
+ * goes too, and the buttons get smaller.
  */
+@container topbar (max-width: 900px) {
+  /* The phone's header has a layout of its own (remote.css). */
+  html:not(.remote)
+    :is(
+      .crumb,
+      .topbar-project-name,
+      .topbar-project-chevron,
+      .status-chip-label,
+      .topbar .workspace-chip
+    ) {
+    display: none;
+  }
+
+  html:not(.remote) .topbar-project {
+    width: 26px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  html:not(.remote) .status-chip {
+    width: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
 @container topbar (max-width: 600px) {
   .crumb,
   .topbar-project,
@@ -645,8 +675,7 @@ kbd {
   display: flex;
   flex-direction: column;
   padding: 0 8px 8px;
-  /* A pane of glass: a sheen along its top edge, over the app's own shade. */
-  background: linear-gradient(180deg, var(--press-light), transparent 160px), var(--panel);
+  background: var(--panel);
   box-shadow: inset -1px 0 0 var(--border);
 }
 
@@ -1221,8 +1250,9 @@ img.project-icon {
 
 /*
  * By status, each chat is one line: its project's icon with the agent's badge,
- * its title, then its status or age. Idle chats stay quiet; chats that need the
- * user or are working stand out as a pane of glass, a step taller.
+ * its title, then its status or age. Every row is the same size, and only the
+ * open chat is highlighted. Idle chats' titles are quieter; chats that need the
+ * user or are working keep the full text color, with their status at the end.
  */
 .chat-row.flat {
   min-height: 34px;
@@ -1231,28 +1261,6 @@ img.project-icon {
 
 .chat-row.flat:not(.focus, .selected) .chat-title {
   color: var(--text-soft);
-}
-
-.chat-row.focus {
-  min-height: 44px;
-  margin-bottom: 3px;
-  border-radius: var(--radius-lg);
-}
-
-.chat-row.focus:not(.selected) {
-  background: var(--glass);
-  box-shadow:
-    inset 0 1px 0 var(--press-light),
-    var(--glass-rim);
-}
-
-.chat-row.focus:not(.selected):hover {
-  background: var(--glass-strong);
-}
-
-.chat-row.focus .chat-title {
-  font-weight: 600;
-  letter-spacing: -0.01em;
 }
 
 .chat-age {
@@ -1625,9 +1633,6 @@ img.project-icon {
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
-  /* Content fades out above the composer instead of being cut by it. */
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 24px), transparent);
 }
 
 .chat-items {
@@ -2335,7 +2340,7 @@ img.project-icon {
   margin-top: 4px;
   padding: 16px 18px;
   background: var(--ask-bg);
-  box-shadow: var(--ask-glow);
+  box-shadow: var(--ask-edge);
   border-radius: var(--radius-lg);
 }
 
@@ -3080,11 +3085,6 @@ img.project-icon {
   border-radius: var(--radius-xl);
 }
 
-/* Writing brightens the pill's edge. The caret takes the accent. */
-.composer:focus-within {
-  box-shadow: var(--composer-focus);
-}
-
 .composer textarea {
   caret-color: var(--accent);
 }
@@ -3771,7 +3771,7 @@ img.project-icon {
 }
 
 @container (max-width: 320px) {
-  .model-picker :is(.picker-label, .picker-group-name, .picker-chevron) {
+  .model-picker :is(.picker-label, .picker-group-name) {
     display: none;
   }
 
@@ -4002,6 +4002,72 @@ img.project-icon {
 .effort-name {
   text-align: center;
   font-size: 17px;
+}
+
+.effort-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* In the model's menu: "Thinking" and the level on one line over the slider. */
+.effort-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.effort-head .effort-name {
+  color: var(--text);
+  font-size: 13.5px;
+}
+
+/*
+ * Beside the composer, the thinking effort is set under the models. The menu
+ * grows to make room for it, so the list keeps its height.
+ */
+.model-menu-footer {
+  flex-shrink: 0;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+}
+
+.model-menu-footer .effort-slider {
+  --thumb: 26px;
+  --track: 20px;
+}
+
+.model-menu:has(.model-menu-footer) {
+  height: min(560px, var(--menu-room, 560px));
+}
+
+/* The thinking level's signal on the model's button, after the model's name. */
+.model-picker-badge {
+  display: inline-flex;
+  margin-left: 4px;
+  color: var(--text-muted);
+}
+
+.picker-button:hover .model-picker-badge {
+  color: var(--text-soft);
+}
+
+/* A setting shown by its icon alone, as on a phone; its tooltip names the value. */
+.picker-button.icon-only {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+
+.picker-button.icon-only .picker-icon {
+  display: inline-flex;
+}
+
+.picker-button.icon-only :is(.picker-label, .picker-group-name, .picker-chevron) {
+  display: none;
 }
 
 /* An on/off option of the agent's under the slider, such as Fast mode. */
@@ -4638,6 +4704,11 @@ img.project-icon {
 .workspace-chip:hover {
   background: var(--fill-strong);
   color: var(--text);
+}
+
+/* In the top bar, glass like the project's chip: the light along its top edge. */
+.topbar .workspace-chip {
+  box-shadow: inset 0 1px 0 var(--press-light);
 }
 
 .workspace-chip > svg {
@@ -5713,9 +5784,8 @@ a.workspace-review:hover {
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  background: radial-gradient(circle at 35% 30%, #9cc0ff, var(--accent) 62%);
+  background: var(--accent);
   border-radius: 50%;
-  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .walk.playing .walk-orb {
@@ -7359,20 +7429,7 @@ button,
   box-shadow: var(--selected-edge);
 }
 
-/*
- * And it lights up: "starting right under your fingertips, the glow spreads
- * throughout the element" (Apple, "Meet Liquid Glass"). The whole surface
- * turns faintly milky and its rim brightens, with no hot spot under the
- * finger. The light is a layer under the content, centered where the press
- * landed (lib/glass-press.ts) and reaching well past its edges; let go, it
- * fades where it reached.
- */
-@property --glow {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 0%;
-}
-
+/* And it shades: the pressed surface takes a flat veil while held. */
 .btn::after,
 .icon-btn::after,
 .label-btn::after,
@@ -7396,17 +7453,10 @@ button,
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: radial-gradient(
-    circle at var(--press-x, 50%) var(--press-y, 50%),
-    var(--press-light),
-    transparent var(--glow)
-  );
-  box-shadow: inset 0 0 0 1px var(--press-rim);
+  background: var(--press-light);
   opacity: 0;
   pointer-events: none;
-  transition:
-    opacity 600ms ease,
-    --glow 0s 600ms;
+  transition: opacity 300ms ease;
   border-radius: inherit;
 }
 
@@ -7429,11 +7479,8 @@ button,
 .settings-summary:active::after,
 .topbar-project:active::after,
 .scroll-bottom-btn:active::after {
-  --glow: 250%;
   opacity: 1;
-  transition:
-    opacity 80ms ease,
-    --glow 500ms var(--ease);
+  transition: opacity 80ms ease;
 }
 
 .chevron {
@@ -8086,13 +8133,9 @@ button,
   --accent-ring: color-mix(in srgb, var(--bot) 25%, transparent);
   --focus-ring: color-mix(in srgb, var(--bot) 18%, transparent);
   --bubble: color-mix(in srgb, var(--bot) 18%, transparent);
-  /* The glass's shadow in the bot's color, not the app's blue. */
   --bubble-edge:
     inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 0 0 0.5px rgba(0, 0, 0, 0.1),
-    0 2px 6px -2px color-mix(in srgb, var(--bot) 45%, transparent);
-  background:
-    linear-gradient(180deg, color-mix(in srgb, var(--bot) 10%, transparent), transparent 240px),
-    var(--panel-main);
+    0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -8105,9 +8148,6 @@ button,
     --bubble-edge:
       inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.5),
       0 2px 6px -2px rgba(0, 0, 0, 0.5);
-    background:
-      linear-gradient(180deg, color-mix(in srgb, var(--bot) 14%, transparent), transparent 240px),
-      var(--panel-main);
   }
 }
 
@@ -8120,8 +8160,7 @@ button,
 .main.bot-chat .composer:focus-within {
   box-shadow:
     var(--composer-edge),
-    0 0 0 1.5px color-mix(in srgb, var(--bot) 55%, transparent),
-    0 0 0 4px var(--focus-ring);
+    0 0 0 1.5px color-mix(in srgb, var(--bot) 55%, transparent);
 }
 
 /* Equal columns, each as wide as the widest label, for the sliding highlight to line up. */
@@ -8198,9 +8237,7 @@ button,
   margin: 4px 0 8px;
   padding: 16px;
   border-radius: var(--radius-lg);
-  background:
-    linear-gradient(120deg, color-mix(in srgb, var(--bot) 14%, transparent), transparent 70%),
-    var(--glass);
+  background: color-mix(in srgb, var(--bot) 10%, var(--glass));
   box-shadow: var(--glass-rim);
 }
 

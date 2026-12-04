@@ -13,6 +13,15 @@ html.remote #root {
   overscroll-behavior: none;
 }
 
+/*
+ * What shows around the app on a phone, under the status bar and the home
+ * indicator, is the chat's own color (black in dark mode), not the sidebar's.
+ */
+html.remote,
+html.remote body {
+  background: var(--panel-main);
+}
+
 html.remote body {
   /* Replies can be selected and copied, as on any page. */
   user-select: text;
@@ -465,6 +474,39 @@ html.remote .remote-browser.wide .rb-notice {
     width: 32px;
     height: 32px;
   }
+
+  /*
+   * A tablet gets the Mac's layout, which is made for a pointer: its buttons
+   * grow to Apple's 44pt, and the top bar with them. A phone's are set below.
+   */
+  html.remote .topbar {
+    height: 56px;
+  }
+
+  html.remote .topbar .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  html.remote :is(.topbar-project, .workspace-chip, .status-chip) {
+    height: 36px;
+  }
+
+  html.remote .picker-button {
+    min-height: 44px;
+    padding: 0 12px;
+  }
+
+  html.remote .picker-button.icon-only {
+    width: 44px;
+    padding: 0;
+  }
+
+  /* The thinking slider in the model's menu keeps its full, finger-sized thumb. */
+  html.remote .model-menu-footer .effort-slider {
+    --thumb: 32px;
+    --track: 26px;
+  }
 }
 
 /* A phone */
@@ -784,11 +826,6 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .chat-title {
     font-size: 16px;
-  }
-
-  html.remote .chat-row.focus {
-    min-height: 56px;
-    margin-bottom: 4px;
   }
 
   /* A touch screen has no hover, so a row's ⋮ always shows, after its age rather than over it. */
@@ -1726,11 +1763,7 @@ html.remote .remote-browser.wide .rb-notice {
    * toolbar actions grouped inside one floating Liquid Glass capsule.
    */
   html.remote .topbar {
-    background: linear-gradient(
-      to bottom,
-      var(--panel-main) 72%,
-      color-mix(in srgb, var(--panel-main) 0%, transparent)
-    );
+    background: var(--panel-main);
     border-bottom: 0;
     padding: env(safe-area-inset-top) 12px 4px 16px;
     height: calc(60px + env(safe-area-inset-top));
@@ -1899,9 +1932,11 @@ html.remote .remote-browser.wide .rb-notice {
     position: fixed;
     z-index: 49;
     inset: 0;
+    /*
+     * Only a shade, no blur: it stays over the page while the drawer is shut,
+     * and Safari can leave a blur painted there at no opacity.
+     */
     background: rgba(0, 0, 0, 0.44);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
     opacity: 0;
     pointer-events: none;
     animation: none;
@@ -2104,8 +2139,7 @@ html.remote .remote-browser.wide .rb-notice {
     background: var(--selected);
     box-shadow:
       inset 0 1px 0 var(--lg-specular, var(--press-light)),
-      0 0 0 2px var(--accent),
-      0 6px 18px -6px color-mix(in srgb, var(--accent) 45%, transparent);
+      0 0 0 2px var(--accent);
   }
 
   html.remote .model-provider-tile:disabled {
@@ -2224,7 +2258,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .limits-label,
-  html.remote .model-picker :is(.picker-label, .picker-group-name, .picker-chevron) {
+  html.remote .model-picker :is(.picker-label, .picker-group-name) {
     display: none;
   }
 
@@ -2300,9 +2334,7 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .browser-swipe-peek[data-ready='true'] {
     background: var(--accent);
     color: var(--on-accent);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 12px 32px -6px color-mix(in srgb, var(--accent) 55%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
   /* Floating scroll-to-latest Liquid Glass disc on phone. */
@@ -2383,7 +2415,6 @@ html.remote .remote-browser.wide .rb-notice {
     height: 6px;
     border-radius: 50%;
     background: var(--ok);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
   }
 }
 

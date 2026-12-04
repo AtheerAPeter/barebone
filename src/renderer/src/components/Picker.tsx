@@ -24,6 +24,8 @@ interface PickerProps {
   title?: string
   /** Shown in place of the value when the composer is too narrow for it. */
   icon?: React.ReactNode
+  /** Only the icon on the button, always; its tooltip names the value. */
+  iconOnly?: boolean
 }
 
 export function Picker({
@@ -33,7 +35,8 @@ export function Picker({
   placeholder,
   disabled,
   title,
-  icon
+  icon,
+  iconOnly = false
 }: PickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
   /** The menu stays while it sinks away as a phone's sheet. */
@@ -116,8 +119,9 @@ export function Picker({
     <div className="picker" ref={rootRef} onKeyDown={open ? onKeyDown : undefined}>
       <button
         type="button"
-        className="picker-button"
+        className={`picker-button${iconOnly && icon ? ' icon-only' : ''}`}
         disabled={disabled}
+        aria-label={iconOnly && title ? `${title}: ${current?.name ?? value}` : undefined}
         // The value stays readable when narrow widths leave only the icon.
         title={title && current ? `${title}: ${current.name}` : title}
         onClick={toggle}

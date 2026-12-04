@@ -13,7 +13,7 @@ import {
   type Attachment
 } from '../../../shared/types'
 import { Picker } from './Picker'
-import { EffortLevel, EffortPicker } from './EffortPicker'
+import { EffortControls, EffortLevel, EffortPicker } from './EffortPicker'
 import { ModelPicker } from './model-picker/ModelPicker'
 import { AgentLogo } from './model-picker/AgentLogo'
 import { CompletionMenu, type CompletionItem } from './CompletionMenu'
@@ -489,7 +489,13 @@ export function Composer({
   }
   const error = status?.error ?? optionsError
 
-  /** The chat's settings, beside the composer, or each on its row in the settings sheet. */
+  /**
+   * The chat's settings, beside the composer, or each on its row in the
+   * settings sheet. Beside the composer the thinking effort is set in the
+   * model's menu, its signal on the model's button, and the agent and the
+   * permissions are icons: one row of buttons, as on a phone.
+   */
+  const thinking = !settingsSheet && (effort || switches.length > 0)
   const modelPicker = (
     <ModelPicker
       agent={chat.agent}
@@ -498,6 +504,12 @@ export function Composer({
       options={options}
       agentFixed={chat.running}
       onChange={pickModel}
+      badge={thinking && effort ? <EffortLevel option={effort} /> : undefined}
+      footer={
+        thinking ? (
+          <EffortControls option={effort} switches={switches} onChange={onOptionChange} titled />
+        ) : undefined
+      }
     />
   )
   const effortPicker = (effort || switches.length > 0) && (
@@ -512,6 +524,7 @@ export function Composer({
     <Picker
       title={persona.name}
       icon={<PersonaIcon width={15} height={15} />}
+      iconOnly={!settingsSheet}
       value={persona.currentValue}
       // Claude Code's "Default" says nothing on its own beside the other pickers.
       values={persona.values.map((v) =>
@@ -525,6 +538,7 @@ export function Composer({
       <Picker
         title="Permissions"
         icon={<ShieldIcon width={15} height={15} />}
+        iconOnly={!settingsSheet}
         value={permissionMode(chat)}
         values={permissionModes(chat)}
         onChange={(mode) => {
@@ -794,7 +808,6 @@ export function Composer({
         ) : (
           <>
             {modelPicker}
-            {effortPicker}
             {personaPicker}
             {permissionPicker}
             {limitsMeter}
