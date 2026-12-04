@@ -42,7 +42,6 @@ import { Composer } from './Composer'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
 import { touchScreen } from '../lib/touch'
-import { usePullUpAction } from '../lib/gestures'
 import {
   BookIcon,
   ChatIcon,
@@ -58,7 +57,6 @@ import {
   LockIcon,
   PencilIcon,
   PhoneIcon,
-  PlusIcon,
   PullIcon,
   SearchIcon,
   ShieldIcon,
@@ -73,8 +71,6 @@ interface ChatViewProps {
   projectPath: string
   onAgentChange: (agent: AgentId, settings: Record<string, string>) => void
   onOptionChange: (optionId: string, value: string) => Promise<void>
-  /** Overswiping up past the bottom of the chat starts a new chat immediately. */
-  onNewChat?: () => void
   /** The chat is folded away; the agent orb over the browser shows what it does. */
   folded: boolean
   /** The chat's agent is speaking (the speak tool). */
@@ -96,7 +92,6 @@ export function ChatView({
   projectPath,
   onAgentChange,
   onOptionChange,
-  onNewChat,
   folded,
   speaking,
   onOpenBrowser,
@@ -111,20 +106,10 @@ export function ChatView({
   const [commands, setCommands] = useState<AgentCommand[]>([])
   const [skills, setSkills] = useState<Skill[]>([])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const itemsRef = useRef<HTMLDivElement>(null)
-  const pullNewRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const [scrolledUp, setScrolledUp] = useState(false)
   const dragStartY = useRef<number | null>(null)
 
-  // Overswipe up at the end of a non-empty chat starts a new chat immediately in the same project.
-  usePullUpAction({
-    enabled: Boolean(onNewChat) && items.length > 0 && !hidden,
-    scrollRef,
-    contentRef: itemsRef,
-    indicatorRef: pullNewRef,
-    onTrigger: () => onNewChat?.()
-  })
   const plan = useMemo(() => items.findLast((i) => i.kind === 'plan'), [items])
   // The agent waits for the user to click in the browser (wait_for_click).
   const waitsForClick = useMemo(
@@ -303,7 +288,7 @@ export function ChatView({
         }}
       >
         <ChatImages.Provider value={images}>
-          <div className="chat-items" ref={itemsRef}>
+          <div className="chat-items">
             {loaded && items.length === 0 && (
               // A bot's conversation starts with who it is, as a contact's profile.
               <div className={`chat-empty${bot ? ' bot-profile' : ''}`}>
@@ -334,13 +319,6 @@ export function ChatView({
         </ChatImages.Provider>
       </div>
       <div className="composer-wrap">
-        {onNewChat && items.length > 0 && (
-          <div className="pull-new-chat" ref={pullNewRef} aria-hidden="true">
-            <PlusIcon width={15} height={15} />
-            <span className="pull-new-chat-idle">Pull up for new chat</span>
-            <span className="pull-new-chat-ready">Release for new chat</span>
-          </div>
-        )}
         {scrolledUp && (
           <button
             type="button"

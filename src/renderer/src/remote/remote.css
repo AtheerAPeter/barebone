@@ -2305,53 +2305,6 @@ html.remote .remote-browser.wide .rb-notice {
       0 12px 32px -6px color-mix(in srgb, var(--accent) 55%, transparent);
   }
 
-  /* Liquid Glass overswipe-up pill above the composer to start a new chat. */
-  html.remote .pull-new-chat {
-    position: absolute;
-    left: 50%;
-    top: -46px;
-    z-index: 6;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 36px;
-    padding: 0 14px;
-    border-radius: var(--radius-pill);
-    color: var(--text-soft);
-    font-size: 13.5px;
-    font-weight: 600;
-    white-space: nowrap;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-pill-blur);
-    -webkit-backdrop-filter: var(--lg-pill-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      var(--lg-rim);
-    opacity: 0;
-    transform: translate3d(-50%, 14px, 0) scale(0.86);
-    pointer-events: none;
-  }
-
-  html.remote .pull-new-chat .pull-new-chat-ready {
-    display: none;
-  }
-
-  html.remote .pull-new-chat[data-ready='true'] {
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 10px 28px -6px color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-
-  html.remote .pull-new-chat[data-ready='true'] .pull-new-chat-idle {
-    display: none;
-  }
-
-  html.remote .pull-new-chat[data-ready='true'] .pull-new-chat-ready {
-    display: inline;
-  }
-
   /* Floating scroll-to-latest Liquid Glass disc on phone. */
   html.remote .scroll-bottom-btn {
     top: -54px;

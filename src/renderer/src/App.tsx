@@ -667,7 +667,6 @@ export default function App(): React.JSX.Element {
               projectPath={project.path}
               onAgentChange={changeAgent}
               onOptionChange={changeOption}
-              onNewChat={drawer ? quickNewChat : undefined}
               folded={folded}
               speaking={speech.speaking?.chatId === chat.id}
               onOpenBrowser={
