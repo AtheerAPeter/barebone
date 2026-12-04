@@ -45,6 +45,8 @@ const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> 
     move_mouse: ['Moved the mouse', 'Moving the mouse'],
     drag: ['Dragged on the page', 'Dragging on the page'],
     back: ['Went back', 'Going back'],
+    reload: ['Reloaded the page', 'Reloading the page'],
+    wait_for: ['Waited for', 'Waiting for'],
     upload: ['Uploaded a file', 'Uploading a file'],
     tabs: ['Checked the tabs', 'Checking the tabs'],
     new_tab: ['Opened a tab', 'Opening a tab'],
@@ -57,6 +59,7 @@ const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> 
     pdf: ['Saved the page as a PDF', 'Saving the page as a PDF'],
     evaluate: ['Checked something on the page', 'Checking something on the page'],
     console: ['Checked the page for errors', 'Checking the page for errors'],
+    network: ["Checked the page's requests", "Checking the page's requests"],
     annotate: ['Marked up the page', 'Marking up the page'],
     clear_annotations: ['Cleared the marks', 'Clearing the marks'],
     show_step: ['Showed a step', 'Showing a step'],
@@ -183,6 +186,10 @@ function harnessTarget(server: Harness, name: string, input: Record<string, unkn
           type: [quoted(input.text)],
           type_text: [quoted(input.text)],
           press_key: [text(input.key)],
+          wait_for: [
+            quoted(input.text) ?? page(input.url) ?? 'the page',
+            input.gone ? 'to go' : undefined
+          ],
           caption: [quoted(input.text)]
         }[name]
       : server === 'devices'

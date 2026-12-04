@@ -49,8 +49,16 @@ const MAX_SNAPSHOT = 50_000
 const MAX_CANDIDATES = 10
 /** Longest console or network message kept, in characters. */
 const MAX_LOG_TEXT = 2_000
-/** Console and network errors kept per page, oldest first. */
+/** Console messages and failed requests kept per page, oldest first. */
 const MAX_LOG = 200
+/** Requests kept per page for the network tool, oldest first. */
+const MAX_REQUESTS = 300
+/** Longest request or response body the network tool returns, in characters. */
+const MAX_BODY = 20_000
+/** Headers that sign the user in, which the network tool leaves out. */
+const SECRET_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'proxy-authorization'])
+/** Screens of a page a full-page screenshot takes at most, top to bottom. */
+const MAX_SCREENS = 6
 /** Ways to scroll an element into view, tried in turn to get it out from under sticky bars. */
 const ALIGNMENTS = ['center', 'end', 'start', 'nearest']
 /** Mouse moves a drag makes on its way, for apps that follow the pointer. */
@@ -550,6 +558,14 @@ interface FrameTree {
 /** A page function's answer: the result, or why the element is not ready yet. */
 type Attempt<T> = { done: T } | { problem: string; by?: string }
 
+/** A server's answer to a request, as the protocol reports it. */
+interface ResponseInfo {
+  status: number
+  statusText: string
+  mimeType: string
+  headers: Record<string, string>
+}
+
 interface RemoteResult {
   result: { value?: unknown; objectId?: string }
   exceptionDetails?: { text?: string; exception?: { description?: string } }
@@ -600,12 +616,25 @@ function valueOf(response: RemoteResult): unknown {
 /** One argument a page passed to console, as the console would show it. */
 interface ConsoleArg {
   type: string
+  subtype?: string
   value?: unknown
   description?: string
+  /** An object's first properties, as the console shows them beside it. */
+  preview?: { overflow: boolean; properties: { name: string; type: string; value?: string }[] }
 }
 
 function consoleArg(arg: ConsoleArg): string {
   if (arg.type === 'string') return arg.value as string
+  // An error's description is its message and stack.
+  if (arg.preview && arg.subtype !== 'error') {
+    const list = arg.subtype === 'array'
+    const shown = arg.preview.properties.map((property) => {
+      const value = property.type === 'string' ? JSON.stringify(property.value) : property.value
+      return list ? value : `${property.name}: ${value}`
+    })
+    if (arg.preview.overflow) shown.push('…')
+    return list ? `[${shown.join(', ')}]` : `{${shown.join(', ')}}`
+  }
   try {
     return JSON.stringify(arg.value) ?? arg.description ?? arg.type
   } catch {
@@ -631,12 +660,59 @@ interface Screencast {
   retry?: NodeJS.Timeout
 }
 
-/** One page error or warning, kept for the console tool. */
+/** One console message or failed request, kept for the console tool. */
 export interface PageLogEntry {
+  /** Its place among all the page logged, to tell the ones not read yet. */
+  n: number
   /** When it happened, as Date.now(). */
   at: number
-  level: 'error' | 'warning'
+  /** 'log' is everything the page printed that is neither an error nor a warning. */
+  level: 'error' | 'warning' | 'log'
   text: string
+}
+
+/** One request the page made, kept for the network tool. */
+export interface PageRequest {
+  /** Its name for the agent, like r12. */
+  id: string
+  /** The protocol's name for it, which its body is asked by. */
+  requestId: string
+  method: string
+  url: string
+  /** What it is for, as DevTools names it: Document, Fetch, XHR, Script, Image and so on. */
+  type: string
+  /** When it was sent, as Date.now(). */
+  at: number
+  headers: Record<string, string>
+  /** The body it sent, when it is small enough to come with the request. */
+  postData?: string
+  hasPostData: boolean
+  /** Unset until the server answers. */
+  status?: number
+  mimeType?: string
+  responseHeaders?: Record<string, string>
+  /** How long it took, in milliseconds; unset while it is in flight. */
+  ms?: number
+  /** Why it failed, when no answer came. */
+  error?: string
+}
+
+/** A request with the bodies it sent and got, or why one is not there. */
+export interface PageRequestDetails {
+  request: PageRequest
+  sent?: string
+  received: string
+}
+
+function clippedBody(body: string): string {
+  if (body.length <= MAX_BODY) return body
+  return `${body.slice(0, MAX_BODY)}\n[Cut at ${MAX_BODY} of ${body.length} characters.]`
+}
+
+function withoutSecrets(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !SECRET_HEADERS.has(name.toLowerCase()))
+  )
 }
 
 function clipped(text: string): string {
@@ -659,12 +735,19 @@ export class PageDriver {
   private readonly pageContexts = new Map<string, { id: number; sessionId?: string }>()
   /** The drag Chromium handed over while a drag was intercepted (see drag). */
   private interceptedDrag?: unknown
-  /** Console and network errors and warnings, oldest first, for the console tool. */
+  /** Console messages and failed requests, oldest first, for the console tool. */
   private readonly log: PageLogEntry[] = []
+  /** How many messages the page has logged, and how many of them the agent has read. */
+  private logged = 0
+  private logRead = 0
   /** The last tree read, without focus, to tell a focus move from a change (see changes). */
   private lastTree?: string
-  /** Requests in flight, by request id, to name the ones that fail. */
-  private readonly requests = new Map<string, string>()
+  /** The page's recent requests, oldest first, for the network tool. */
+  private readonly requests: PageRequest[] = []
+  /** The ones in flight, by the protocol's id. */
+  private readonly inFlight = new Map<string, PageRequest>()
+  /** How many requests the page has made, which numbers them (r1, r2…). */
+  private requested = 0
   private readonly eventListeners = new Set<
     (method: string, params: unknown, sessionId?: string) => void
   >()
@@ -698,7 +781,11 @@ export class PageDriver {
     this.cdp = contents.debugger
   }
 
-  private attach(): Promise<void> {
+  /**
+   * Connect to the page, if not yet. Its requests are kept from then on, so a
+   * page is connected to before it is sent somewhere (see the network tool).
+   */
+  attach(): Promise<void> {
     this.attaching ??= this.connect().catch((error) => {
       this.detach()
       throw error
@@ -713,7 +800,7 @@ export class PageDriver {
     this.cdp.on('message', this.onMessage)
     this.cdp.on('detach', this.reset)
     await this.send('Page.enable')
-    // For the console tool: what the page prints and throws, and requests that fail.
+    // For the console and network tools: what the page prints and throws, and its requests.
     await this.send('Runtime.enable')
     await this.send('Log.enable')
     await this.send('Network.enable')
@@ -926,7 +1013,8 @@ export class PageDriver {
     this.frames.clear()
     this.pageContexts.clear()
     this.log.length = 0
-    this.requests.clear()
+    this.requests.length = 0
+    this.inFlight.clear()
     this.onNativeDialog(undefined)
   }
 
@@ -995,9 +1083,9 @@ export class PageDriver {
       this.onNativeDialog(undefined)
     } else if (!sessionId && method === 'Runtime.consoleAPICalled') {
       const type = params.type as string
-      if (type === 'error' || type === 'warning') {
-        this.addLog(type, (params.args as ConsoleArg[]).map(consoleArg).join(' '))
-      }
+      const message = (params.args as ConsoleArg[]).map(consoleArg).join(' ')
+      // Calls that print nothing, such as the end of a group, say nothing.
+      if (message) this.addLog(type === 'error' || type === 'warning' ? type : 'log', message)
     } else if (!sessionId && method === 'Runtime.exceptionThrown') {
       const details = params.exceptionDetails as RemoteResult['exceptionDetails']
       this.addLog(
@@ -1013,24 +1101,67 @@ export class PageDriver {
         }
       }
     } else if (!sessionId && method === 'Network.requestWillBeSent') {
-      const { requestId, request } = params as {
+      const { requestId, request, type, redirectResponse } = params as {
         requestId: string
-        request: { method: string; url: string }
+        request: {
+          method: string
+          url: string
+          headers: Record<string, string>
+          postData?: string
+          hasPostData?: boolean
+        }
+        type?: string
+        redirectResponse?: ResponseInfo
       }
-      if (this.requests.size >= 500) this.requests.delete(this.requests.keys().next().value!)
-      this.requests.set(requestId, `${request.method} ${request.url}`)
+      // A redirect sends the request again under the same id: the first one ends here.
+      const redirected = this.inFlight.get(requestId)
+      if (redirected && redirectResponse) {
+        this.answered(redirected, redirectResponse)
+        redirected.ms = Date.now() - redirected.at
+      }
+      const sent: PageRequest = {
+        id: `r${++this.requested}`,
+        requestId,
+        method: request.method,
+        url: request.url,
+        type: type ?? 'Other',
+        at: Date.now(),
+        headers: withoutSecrets(request.headers),
+        postData: request.postData,
+        hasPostData: request.hasPostData ?? false
+      }
+      this.requests.push(sent)
+      this.inFlight.set(requestId, sent)
+      for (const dropped of this.requests.splice(0, this.requests.length - MAX_REQUESTS)) {
+        if (this.inFlight.get(dropped.requestId) === dropped)
+          this.inFlight.delete(dropped.requestId)
+      }
+    } else if (!sessionId && method === 'Network.responseReceived') {
+      const { requestId, response } = params as { requestId: string; response: ResponseInfo }
+      const request = this.inFlight.get(requestId)
+      if (request) this.answered(request, response)
     } else if (!sessionId && method === 'Network.loadingFinished') {
-      this.requests.delete((params as { requestId: string }).requestId)
+      const { requestId } = params as { requestId: string }
+      const request = this.inFlight.get(requestId)
+      if (request) request.ms = Date.now() - request.at
+      this.inFlight.delete(requestId)
     } else if (!sessionId && method === 'Network.loadingFailed') {
       const { requestId, errorText, canceled } = params as {
         requestId: string
         errorText: string
         canceled?: boolean
       }
-      const request = this.requests.get(requestId)
-      this.requests.delete(requestId)
+      const request = this.inFlight.get(requestId)
+      this.inFlight.delete(requestId)
+      if (request) {
+        request.ms = Date.now() - request.at
+        request.error = canceled ? 'canceled' : errorText
+      }
       // A canceled request is an aborted navigation, which says nothing.
-      if (!canceled) this.addLog('error', `${request ?? 'A request'} failed (${errorText})`)
+      if (!canceled) {
+        const name = request ? `${request.method} ${request.url}` : 'A request'
+        this.addLog('error', `${name} failed (${errorText})`)
+      }
     }
     for (const listener of this.eventListeners) listener(method, params, sessionId || undefined)
   }
@@ -1156,9 +1287,21 @@ export class PageDriver {
     this.send('Runtime.releaseObject', { objectId }, frame.sessionId).catch(() => undefined)
   }
 
-  /** The page as an ARIA tree with refs, iframes included. `changes` compares with it next. */
-  async snapshot(): Promise<string> {
-    return compact((await this.read()).full)
+  /**
+   * The page as an ARIA tree with refs, iframes included. `changes` compares
+   * with it next. A page too big to show whole is read in parts: only the
+   * element `ref` names and what is in it, or only the lines that show `find`
+   * (see showing), which says where on the page something is.
+   */
+  async snapshot(part: { ref?: string; find?: string } = {}): Promise<string> {
+    let tree = (await this.read()).full
+    if (part.ref) {
+      const under = subtree(tree, part.ref)
+      if (under === undefined) throw new Error(staleRef(part.ref))
+      tree = under
+    }
+    tree = compact(tree)
+    return capped(part.find ? showing(tree, part.find) : tree)
   }
 
   /**
@@ -1171,15 +1314,31 @@ export class PageDriver {
   async changes(): Promise<{ changes?: string; full: string }> {
     const before = this.lastTree
     const { full, changes } = await this.read()
-    if (changes === undefined) return { full: compact(full) }
-    return { full: compact(full), changes: this.lastTree === before ? '' : compact(changes) }
+    const shown = capped(compact(full))
+    if (changes === undefined) return { full: shown }
+    return { full: shown, changes: this.lastTree === before ? '' : capped(compact(changes)) }
   }
 
-  private async read(): Promise<FrameTree> {
+  /**
+   * The page as a snapshot would show it now, read without becoming the tree
+   * `changes` compares with next: for a wait that watches the page, which
+   * still reports what changed since the agent last saw it. All of it, however
+   * long: nobody reads it, it is searched.
+   */
+  async peek(): Promise<string> {
+    return compact((await this.read(false)).full)
+  }
+
+  private async read(track = true): Promise<FrameTree> {
     await this.attach()
     this.frames = new Map()
-    const tree = await this.frameSnapshot(await this.mainFrame(), '', Date.now() + FRAMES_TIMEOUT)
-    this.lastTree = tree.full.replaceAll(' [active]', '')
+    const tree = await this.frameSnapshot(
+      await this.mainFrame(),
+      '',
+      Date.now() + FRAMES_TIMEOUT,
+      track
+    )
+    if (track) this.lastTree = tree.full.replaceAll(' [active]', '')
     return tree
   }
 
@@ -1217,32 +1376,100 @@ export class PageDriver {
   }
 
   /** Keep a console or network message for the console tool. */
-  private addLog(level: 'error' | 'warning', text: string): void {
-    this.log.push({ at: Date.now(), level, text: clipped(text) })
-    this.log.splice(0, this.log.length - MAX_LOG)
+  private addLog(level: PageLogEntry['level'], text: string): void {
+    this.log.push({ n: ++this.logged, at: Date.now(), level, text: clipped(text) })
+    if (this.log.length <= MAX_LOG) return
+    // A page that prints a lot does not push its errors out: plain messages go first.
+    const plain = this.log.findIndex((entry) => entry.level === 'log')
+    this.log.splice(Math.max(plain, 0), 1)
   }
 
-  /** The page's recent console and network errors and warnings, oldest first. */
-  logs(): PageLogEntry[] {
-    return [...this.log]
+  /** What a server answered a request with; an error status is logged as a failed request. */
+  private answered(request: PageRequest, response: ResponseInfo): void {
+    request.status = response.status
+    request.mimeType = response.mimeType
+    request.responseHeaders = withoutSecrets(response.headers)
+    if (response.status >= 400) {
+      const status = [response.status, response.statusText].filter(Boolean).join(' ')
+      this.addLog('error', `${request.method} ${request.url} failed (${status})`)
+    }
+  }
+
+  /**
+   * The page's recent console messages and failed requests, oldest first; with
+   * `unread`, only the ones not returned before. Either way they count as read.
+   */
+  logs(unread = false): PageLogEntry[] {
+    const entries = this.log.filter((entry) => !unread || entry.n > this.logRead)
+    this.logRead = this.logged
+    return entries
+  }
+
+  /** The page's recent requests, oldest first. */
+  network(): PageRequest[] {
+    return [...this.requests]
+  }
+
+  /** The requests in flight that end by themselves: an event stream stays open for good. */
+  pending(): PageRequest[] {
+    return [...this.inFlight.values()].filter((request) => request.type !== 'EventSource')
+  }
+
+  /** One request by its id (r12), with the body it sent and the one it got. */
+  async request(id: string): Promise<PageRequestDetails> {
+    const request = this.requests.find((kept) => kept.id === id)
+    if (!request) {
+      throw new Error(`No request ${id}. The network tool lists the page's recent requests.`)
+    }
+    const sent =
+      request.postData ??
+      (request.hasPostData
+        ? await this.send<{ postData: string }>('Network.getRequestPostData', {
+            requestId: request.requestId
+          }).then(
+            (body) => body.postData,
+            () => undefined
+          )
+        : undefined)
+    return { request, sent: sent && clippedBody(sent), received: await this.received(request) }
+  }
+
+  /** The body a request got, or why there is none to show. */
+  private async received(request: PageRequest): Promise<string> {
+    if (request.error) return `[No answer came: ${request.error}.]`
+    if (request.ms === undefined) return '[It is still in flight.]'
+    try {
+      const { body, base64Encoded } = await this.send<{ body: string; base64Encoded: boolean }>(
+        'Network.getResponseBody',
+        { requestId: request.requestId }
+      )
+      // Base64 is four characters for three bytes.
+      if (base64Encoded) return `[Not text: about ${Math.round((body.length * 3) / 4)} bytes.]`
+      return body ? clippedBody(body) : '[Empty.]'
+    } catch {
+      // Chromium keeps bodies for the document that asked for them, and redirects have none.
+      return '[The page no longer keeps this body: it navigated since, or the request was redirected.]'
+    }
   }
 
   private async frameSnapshot(
     frame: FrameTarget,
     refPrefix: string,
-    deadline: number
+    deadline: number,
+    track: boolean
   ): Promise<FrameTree> {
     const contextId = await this.context(frame)
     const { full, incremental, iframeRefs } = await this.call<{
       full: string
       incremental?: string
       iframeRefs: string[]
-    }>(frame, { contextId }, SNAPSHOT, [refPrefix, true])
+    }>(frame, { contextId }, SNAPSHOT, [refPrefix, track])
     if (!iframeRefs.length) return { full, changes: incremental }
     const children = new Map(
       await Promise.all(
         iframeRefs.map(
-          async (ref) => [ref, await this.iframeSnapshot(frame, contextId, ref, deadline)] as const
+          async (ref) =>
+            [ref, await this.iframeSnapshot(frame, contextId, ref, deadline, track)] as const
         )
       )
     )
@@ -1276,7 +1503,8 @@ export class PageDriver {
     parent: FrameTarget,
     parentContext: number,
     ref: string,
-    deadline: number
+    deadline: number,
+    track: boolean
   ): Promise<FrameTree | undefined> {
     const read = async (): Promise<FrameTree | undefined> => {
       const objectId = await this.element(parent, parentContext, ELEMENT, [ref])
@@ -1298,7 +1526,7 @@ export class PageDriver {
         this.frameNumbers.set(frame.frameId, number)
       }
       this.frames.set(number, frame)
-      return this.frameSnapshot(frame, `f${number}`, deadline)
+      return this.frameSnapshot(frame, `f${number}`, deadline, track)
     }
     // Said, so that an iframe that is slow to answer does not look empty.
     const unread =
@@ -1824,25 +2052,88 @@ export class PageDriver {
    * session's capture would leave it laid out at its view's size.
    */
   private async fullSizeScreenshot(): Promise<string> {
+    const { view } = await this.layout()
+    return this.areaShot({
+      x: view.pageX,
+      y: view.pageY,
+      width: view.clientWidth,
+      height: view.clientHeight
+    })
+  }
+
+  /** The page's whole size and the part of it in view, in CSS pixels; the page draws from here on. */
+  private async layout(): Promise<{
+    content: { width: number; height: number }
+    view: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
+  }> {
     await this.attach()
     await this.ensureDrawing()
-    const { cssVisualViewport: viewport } = await this.send<{
+    const { cssContentSize: content, cssVisualViewport: view } = await this.send<{
+      cssContentSize: { width: number; height: number }
       cssVisualViewport: { pageX: number; pageY: number; clientWidth: number; clientHeight: number }
     }>('Page.getLayoutMetrics')
-    const { width, height } = { width: viewport.clientWidth, height: viewport.clientHeight }
+    return { content, view }
+  }
+
+  /**
+   * PNG of an area of the page, in its document's CSS pixels, as base64.
+   * `beyond` draws what lies outside the viewport too, without scrolling.
+   */
+  private async areaShot(
+    area: { x: number; y: number; width: number; height: number },
+    beyond = false
+  ): Promise<string> {
     const { data } = await this.send<{ data: string }>('Page.captureScreenshot', {
       format: 'png',
-      clip: { x: viewport.pageX, y: viewport.pageY, width, height, scale: 1 }
+      clip: { ...area, scale: 1 },
+      captureBeyondViewport: beyond
     })
     const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
     if (image.isEmpty()) throw new Error('The page has not drawn anything yet.')
     // At the page's CSS pixels, which are the points input at a point takes (see screenshot).
     const size = image.getSize()
+    const width = Math.round(area.width)
+    const height = Math.round(area.height)
     const fitted =
-      size.width !== Math.round(width) || size.height !== Math.round(height)
-        ? image.resize({ width: Math.round(width), height: Math.round(height), quality: 'best' })
+      size.width !== width || size.height !== height
+        ? image.resize({ width, height, quality: 'best' })
         : image
     return fitted.toPNG().toString('base64')
+  }
+
+  /**
+   * PNGs of the whole page from its top, a viewport's height each, without
+   * scrolling it: one tall picture would have to shrink until its text cannot
+   * be read (see screenshot). At most MAX_SCREENS of them; `height` is the
+   * page's, to tell how much of it they show.
+   */
+  async pageScreenshots(): Promise<{ screens: string[]; height: number }> {
+    const { content, view } = await this.layout()
+    const screens: string[] = []
+    for (let y = 0; y < content.height && screens.length < MAX_SCREENS; y += view.clientHeight) {
+      const height = Math.min(view.clientHeight, content.height - y)
+      screens.push(await this.areaShot({ x: 0, y, width: view.clientWidth, height }, true))
+    }
+    return { screens, height: Math.round(content.height) }
+  }
+
+  /** PNG of one element, all of it even where it reaches out of the viewport. */
+  async elementScreenshot(ref: string): Promise<string> {
+    const box = await this.box(ref)
+    if (box.width < 1 || box.height < 1) {
+      throw new Error(`${ref} has no size on the page, so there is nothing to capture.`)
+    }
+    const { view } = await this.layout()
+    return this.areaShot(
+      {
+        x: box.x + view.pageX,
+        y: box.y + view.pageY,
+        width: box.width,
+        // An element taller than a few screens is cut, as a full-page screenshot is.
+        height: Math.min(box.height, view.clientHeight * MAX_SCREENS)
+      },
+      true
+    )
   }
 
   /**
@@ -2100,14 +2391,19 @@ export class PageDriver {
   private async inPageTarget(target: Target): Promise<Target> {
     if (!('ref' in target)) return target
     const frame = await this.frameOf(target.ref)
-    if (!frame.parent) return target
+    return frame.parent ? this.box(target.ref) : target
+  }
+
+  /** The area an element covers in the page's viewport, whichever frame it is in. */
+  private async box(ref: string): Promise<{ x: number; y: number; width: number; height: number }> {
+    const frame = await this.frameOf(ref)
     const rect = await this.call<{ left: number; top: number; width: number; height: number }>(
       frame,
       { contextId: await this.context(frame) },
       RECT,
-      [target.ref]
+      [ref]
     )
-    if (!rect) throw new Error(staleRef(target.ref))
+    if (!rect) throw new Error(staleRef(ref))
     const from = await this.inPage(frame, { x: rect.left, y: rect.top }, false)
     const to = await this.inPage(
       frame,
@@ -2120,8 +2416,7 @@ export class PageDriver {
 
 /**
  * Leave out what tells an agent nothing, as ZCode does: unnamed wrapper
- * elements (their content moves up a level) and unnamed images. Then cap the
- * length.
+ * elements (their content moves up a level) and unnamed images.
  */
 function compact(snapshot: string): string {
   const lines: string[] = []
@@ -2138,8 +2433,57 @@ function compact(snapshot: string): string {
     open.push({ indent, dropped })
     if (!dropped) lines.push(' '.repeat(Math.max(0, indent - 2 * droppedAbove)) + item)
   }
-  const text = lines.join('\n')
-  if (text.length <= MAX_SNAPSHOT) return text
-  const cut = text.lastIndexOf('\n', MAX_SNAPSHOT)
-  return `${text.slice(0, cut)}\n[Snapshot cut at ${cut} of ${text.length} characters. Use evaluate to read a specific part of the page.]`
+  return lines.join('\n')
+}
+
+/** A tree an agent is shown, cut where it would flood the model, with how to read the rest. */
+function capped(tree: string): string {
+  if (tree.length <= MAX_SNAPSHOT) return tree
+  const cut = tree.lastIndexOf('\n', MAX_SNAPSHOT)
+  return `${tree.slice(0, cut)}\n[Snapshot cut at ${cut} of ${tree.length} characters. To read the rest, call snapshot with find (only the lines that show a text) or with ref (one element and what is in it).]`
+}
+
+/** How far a line of a tree is indented. */
+function indentOf(line: string): number {
+  return line.length - line.trimStart().length
+}
+
+/**
+ * The part of a tree under the element `ref` names: its line and the lines
+ * within it, moved to the left edge. Undefined when the tree has no such line.
+ */
+function subtree(tree: string, ref: string): string | undefined {
+  const lines = tree.split('\n')
+  const start = lines.findIndex((line) => line.includes(`[ref=${ref}]`))
+  if (start === -1) return undefined
+  const indent = indentOf(lines[start])
+  let end = start + 1
+  while (end < lines.length && indentOf(lines[end]) > indent) end++
+  return lines
+    .slice(start, end)
+    .map((line) => line.slice(indent))
+    .join('\n')
+}
+
+/**
+ * Only the lines of a tree that show `text`, whatever its letter case, each
+ * under the lines of the elements that hold it, so it reads as where on the
+ * page each one is. Empty when no line shows it.
+ */
+function showing(tree: string, text: string): string {
+  const wanted = text.toLowerCase()
+  const lines = tree.split('\n')
+  const kept = new Set<number>()
+  /** The lines of the elements that hold the line being read. */
+  const holders: number[] = []
+  lines.forEach((line, index) => {
+    const indent = indentOf(line)
+    while (holders.length && indentOf(lines[holders[holders.length - 1]]) >= indent) holders.pop()
+    if (line.toLowerCase().includes(wanted)) {
+      for (const holder of holders) kept.add(holder)
+      kept.add(index)
+    }
+    holders.push(index)
+  })
+  return lines.filter((_, index) => kept.has(index)).join('\n')
 }
