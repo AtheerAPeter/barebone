@@ -71,6 +71,13 @@ export function saveCustomProvider(input: CustomProviderInput): CustomProvider {
   const name = input.name.trim()
   if (!name) throw new Error('Enter a name for the provider.')
   if (!APIS.includes(input.api)) throw new Error(`Unknown API "${input.api}".`)
+  if (
+    input.toolMode !== undefined &&
+    input.toolMode !== 'standard' &&
+    input.toolMode !== 'minimal'
+  ) {
+    throw new Error('Choose a valid tool mode.')
+  }
   const baseURL = input.baseURL.trim().replace(/\/+$/, '')
   let url: URL
   try {
@@ -95,6 +102,12 @@ export function saveCustomProvider(input: CustomProviderInput): CustomProvider {
     throw new Error(`A provider named ${name} is already added.`)
   }
   const apiKey = input.apiKey === undefined ? existing?.apiKey : input.apiKey?.trim() || undefined
+  const toolMode = input.toolMode ?? existing?.toolMode
+  const contextLimit =
+    input.contextLimit === undefined ? existing?.contextLimit : (input.contextLimit ?? undefined)
+  if (contextLimit !== undefined && (!Number.isSafeInteger(contextLimit) || contextLimit < 1024)) {
+    throw new Error('Enter a whole context limit of at least 1,024 tokens.')
+  }
   const provider: Stored = {
     id: existing?.id ?? crypto.randomUUID(),
     name,
@@ -102,6 +115,8 @@ export function saveCustomProvider(input: CustomProviderInput): CustomProvider {
     baseURL,
     headers,
     models,
+    ...(toolMode ? { toolMode } : {}),
+    ...(contextLimit !== undefined ? { contextLimit } : {}),
     ...(apiKey ? { apiKey } : {})
   }
   save(
@@ -212,7 +227,13 @@ async function sourceOf(provider: Stored): Promise<Source> {
   try {
     const models = await modelsOf(provider)
     failures.delete(provider.id)
-    return { id: provider.id, name: provider.name, models }
+    return {
+      id: provider.id,
+      name: provider.name,
+      models,
+      toolMode: provider.toolMode,
+      contextLimit: provider.contextLimit
+    }
   } catch (error) {
     const message = (error as Error).message
     console.error(`[harness] ${provider.name} model list:`, message)

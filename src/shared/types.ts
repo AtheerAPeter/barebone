@@ -40,6 +40,8 @@ export function isHarnessAgent(agent: string): agent is HarnessAgentId {
  */
 export type ProviderApi = 'chat' | 'responses' | 'messages'
 
+export type ProviderToolMode = 'standard' | 'minimal'
+
 /** A provider the user added in Settings, as the window sees it: never its key. */
 export interface CustomProvider {
   id: string
@@ -51,6 +53,10 @@ export interface CustomProvider {
   headers: Record<string, string>
   /** The model ids to offer; empty lists the ones the provider's /models returns. */
   models: string[]
+  /** Omitted by providers saved before tool modes were available. */
+  toolMode?: ProviderToolMode
+  /** Manual token limit used only in Minimal mode. */
+  contextLimit?: number
   /** The saved key's last four characters; null when it has none. */
   keyHint: string | null
 }
@@ -67,6 +73,9 @@ export interface CustomProviderInput {
   headers: Record<string, string>
   models: string[]
   apiKey?: string | null
+  toolMode?: ProviderToolMode
+  /** Null clears the limit. Omitted keeps the saved value. */
+  contextLimit?: number | null
 }
 
 /**

@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   PROVIDER_PRESETS,
   type CustomProvider,
   type CustomProviderCheck,
-  type ProviderApi
+  type ProviderApi,
+  type ProviderToolMode
 } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { Picker } from './Picker'
@@ -120,6 +121,7 @@ function ProviderRow({
         <span className="provider-row-name">{provider.name}</span>
         <span className="provider-row-detail">
           {API_NAMES[provider.api]} · {provider.baseURL}
+          {provider.toolMode === 'minimal' && ' · Minimal tools'}
         </span>
         <span className={`provider-row-detail${check?.error ? ' error' : ''}`}>{status}</span>
       </div>
@@ -165,6 +167,9 @@ function ProviderForm({
   const [preset, setPreset] = useState('')
   const [name, setName] = useState(provider?.name ?? '')
   const [api, setApi] = useState<ProviderApi>(provider?.api ?? 'chat')
+  const [toolMode, setToolMode] = useState<ProviderToolMode>(provider?.toolMode ?? 'standard')
+  const [contextLimit, setContextLimit] = useState(provider?.contextLimit?.toString() ?? '')
+  const toolModeLabel = useId()
   const [baseURL, setBaseURL] = useState(provider?.baseURL ?? '')
   const [key, setKey] = useState('')
   /** Set when the user removes the saved key. */
@@ -197,6 +202,13 @@ function ProviderForm({
           baseURL,
           headers: parseHeaders(headers),
           models: models.split('\n'),
+          toolMode,
+          contextLimit:
+            toolMode === 'minimal'
+              ? contextLimit.trim()
+                ? Number(contextLimit)
+                : null
+              : undefined,
           // Empty keeps the saved key.
           apiKey: key.trim() ? key : keyRemoved ? null : undefined
         })
@@ -311,6 +323,45 @@ function ProviderForm({
           onChange={(e) => setModels(e.target.value)}
         />
       </label>
+      <div className="provider-field">
+        <span id={toolModeLabel}>Tools</span>
+        <div className="segmented" role="group" aria-labelledby={toolModeLabel}>
+          {(['standard', 'minimal'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={toolMode === value ? 'on' : ''}
+              aria-pressed={toolMode === value}
+              onClick={() => setToolMode(value)}
+            >
+              {value === 'standard' ? 'Standard' : 'Minimal'}
+            </button>
+          ))}
+        </div>
+        <span className="provider-row-detail">
+          {toolMode === 'minimal'
+            ? 'Bash and essential browser tools with a shorter prompt for local models.'
+            : 'The usual Barebone tool set.'}
+          {' Applies to new chats.'}
+        </span>
+      </div>
+      {toolMode === 'minimal' && (
+        <label className="provider-field">
+          <span>Context limit (tokens)</span>
+          <input
+            type="number"
+            min={1024}
+            step={1}
+            value={contextLimit}
+            placeholder="Optional, e.g. 32768"
+            onChange={(e) => setContextLimit(e.target.value)}
+          />
+          <span className="provider-row-detail">
+            Start a fresh session in the same chat before this limit. Earlier turns remain available
+            in the saved transcript.
+          </span>
+        </label>
+      )}
       {error && <div className="msg-error">{error}</div>}
       <div className="new-skill-actions">
         <button type="button" className="btn" onClick={onCancel}>

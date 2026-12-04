@@ -1,6 +1,6 @@
 import { app } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
-import { appendFile, mkdir, rm } from 'node:fs/promises'
+import { appendFile, mkdir, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,6 +39,7 @@ import {
   SUMMARY_PROMPT,
   summaryTurn
 } from './compaction'
+import { MINIMAL_INSTRUCTIONS, minimalResult, minimalTools } from './minimal'
 import type { Provider, Source } from './provider'
 import type { LimitsAccount } from '../limits'
 import {
@@ -85,7 +86,8 @@ import type {
   ToolCall,
   ToolResult,
   ToolSpec,
-  Turn
+  Turn,
+  UserTurn
 } from './types'
 
 /**
@@ -102,18 +104,25 @@ const STALL_CHECK_MS = 15_000
 
 const sessionsDir = join(app.getPath('userData'), 'harness')
 
+interface MinimalSession {
+  contextLimit?: number
+}
+
 /** One line of a session file. */
 type Entry =
-  | { type: 'session'; system: string }
+  | { type: 'session'; system: string; minimal?: MinimalSession }
   | { type: 'tools'; tools: ToolSpec[] }
   | { type: 'turn'; turn: Turn }
   | { type: 'allow'; tool: string }
   /** The turns before it were replaced by the summary turn after it. */
   | { type: 'compact'; tokensBefore: number }
+  /** An earlier segment remains in the journal and can be read using bash. */
+  | { type: 'restart'; handoff: UserTurn }
 
 interface Session {
   file: string
   system: string
+  minimal?: MinimalSession
   /** The tools the chat declares, fixed at its first request (see toolSpecs). */
   tools?: ToolSpec[]
   turns: Turn[]
@@ -196,11 +205,16 @@ export class HarnessAgent {
         } catch {
           continue
         }
-        if (entry.type === 'session') session.system = entry.system
-        else if (entry.type === 'tools') session.tools = entry.tools
+        if (entry.type === 'session') {
+          session.system = entry.system
+          session.minimal = entry.minimal
+        } else if (entry.type === 'tools') session.tools = entry.tools
         else if (entry.type === 'turn') session.turns.push(entry.turn)
         else if (entry.type === 'compact') session.turns.length = 0
-        else session.allowed.add(entry.tool)
+        else if (entry.type === 'restart') {
+          session.turns.length = 0
+          session.turns.push(entry.handoff)
+        } else session.allowed.add(entry.tool)
       }
       if (session.system) return session
     }
@@ -223,7 +237,12 @@ export class HarnessAgent {
   private async append(session: Session, entry: Entry): Promise<void> {
     if (entry.type === 'turn') session.turns.push(entry.turn)
     // Emptied in place: a running turn's request holds this array.
-    if (entry.type === 'compact') session.turns.length = 0
+    if (entry.type === 'compact' || entry.type === 'restart') session.turns.length = 0
+    if (entry.type === 'restart') session.turns.push(entry.handoff)
+    if (entry.type === 'session') {
+      session.system = entry.system
+      session.minimal = entry.minimal
+    }
     if (entry.type === 'tools') session.tools = entry.tools
     if (entry.type === 'allow') session.allowed.add(entry.tool)
     await appendFile(session.file, `${JSON.stringify(entry)}\n`)
@@ -235,10 +254,12 @@ export class HarnessAgent {
    * the folder. No date or anything else that
    * changes, so the cached prefix stays valid for the whole chat.
    */
-  private async systemPrompt(chatId: string): Promise<string> {
+  private async systemPrompt(chatId: string, minimal = false): Promise<string> {
     const project = store.getProject(store.getChat(chatId).projectId)
-    const sections = [
-      `You are an expert coding assistant working in the user's project through Barebone. You help by reading files, running commands, editing code and writing new files.
+    const sections = minimal
+      ? [MINIMAL_INSTRUCTIONS]
+      : [
+          `You are an expert coding assistant working in the user's project through Barebone. You help by reading files, running commands, editing code and writing new files.
 
 Guidelines:
 - Use read to look at files, not cat or sed.
@@ -261,12 +282,12 @@ How to communicate:
 - While you work, write only when it helps the user follow along: one short sentence (about 8 to 12 words) before a group of related tool calls, saying what you are about to do, e.g. "Checking how the routes are registered." Announce related calls together, and say nothing before a single quick read.
 - Do not narrate each step, restate your plan, or repeat what a tool returned. On a long task, a one-line update now and then is enough: what is done, what is next.
 - End the turn with one final answer: what you did or found, and anything the user must know or decide. Write it like a short note from a teammate, at most about ten lines unless the task needs more detail. Refer to code as path:line, and do not paste back files you read or code you wrote.`,
-      `<browser>\nThe other tools (navigate, snapshot, click and the rest) drive the browser panel in the app. ${BROWSER_GUIDANCE}\n</browser>`,
-      `<chats>\nstart_chat, send_message and list_chats work with the other chats of this project; start_chat can also start one in another project. ${CHATS_GUIDANCE}\n</chats>`,
-      `<saved_chats>\n${store.savedChatsNote(chatId)}\n</saved_chats>`
-    ]
+          `<browser>\nThe other tools (navigate, snapshot, click and the rest) drive the browser panel in the app. ${BROWSER_GUIDANCE}\n</browser>`,
+          `<chats>\nstart_chat, send_message and list_chats work with the other chats of this project; start_chat can also start one in another project. ${CHATS_GUIDANCE}\n</chats>`,
+          `<saved_chats>\n${store.savedChatsNote(chatId)}\n</saved_chats>`
+        ]
     // The device tools only while Settings has them on.
-    if (store.getState().mobile) {
+    if (!minimal && store.getState().mobile) {
       sections.push(
         `<devices>\nscreen, tap, swipe, type, press, wait_for, app, settings, logs and metro drive the iOS simulators and Android emulators and phones on this computer. ${DEVICES_GUIDANCE}\n</devices>`
       )
@@ -282,7 +303,9 @@ How to communicate:
         `<project_instructions path="${instructions}">\n${readFileSync(instructions, 'utf8').trim()}\n</project_instructions>`
       )
     }
-    const skills = listSkills(project.path).filter((s) => s.agents.includes(this.agent))
+    const skills = minimal
+      ? []
+      : listSkills(project.path).filter((s) => s.agents.includes(this.agent))
     if (skills.length > 0) {
       sections.push(
         `<skills>\nSkills are instructions for specific tasks. When a task matches a skill, read its SKILL.md and follow it.\n${skills
@@ -414,7 +437,11 @@ How to communicate:
     const effort = levels.includes(settings.effort as Effort)
       ? (settings.effort as Effort)
       : defaultEffort(model)
-    return { source, model, effort }
+    const contextLimit = this.sessions.get(chatId)?.minimal?.contextLimit
+    const context = contextLimit
+      ? Math.min(model.context ?? contextLimit, contextLimit)
+      : model.context
+    return { source, model: context === model.context ? model : { ...model, context }, effort }
   }
 
   private async setOptions(chatId: string): Promise<void> {
@@ -465,12 +492,14 @@ How to communicate:
     try {
       await this.ensureSession(chatId)
       const session = this.sessions.get(chatId)!
+      await this.prepareToolMode(chatId, session)
       const tools = await this.tools(chatId, session, signal)
       const specs = await this.toolSpecs(session, tools)
       await this.closeOpenCalls(session)
       // Compacted before the message is added, so the message stays word for word.
       // A failed compaction is not tried again in the same turn.
-      let compactable = await this.compactIfFull(chatId, session, specs, signal, false)
+      let compactable =
+        !session.minimal && (await this.compactIfFull(chatId, session, specs, signal, false))
       await this.append(session, {
         type: 'turn',
         turn: { role: 'user', content: userContent(text, blocks) }
@@ -500,6 +529,9 @@ How to communicate:
           }
         }
         const choice = await this.choice(chatId)
+        if (session.minimal && choice.model.context) {
+          await this.restartIfFull(chatId, session, specs, choice.model.context)
+        }
         const reply = await this.reply(chatId, request, choice, signal, {
           keep: (partial) => this.append(session, { type: 'turn', turn: partial })
         })
@@ -552,6 +584,21 @@ How to communicate:
     }
   }
 
+  /** The model picker can change providers before the first request. Settle the
+   * mode then, and keep it with the transcript when the chat is reopened. */
+  private async prepareToolMode(chatId: string, session: Session): Promise<void> {
+    if (this.agent !== 'custom-api' || session.minimal || session.tools || session.turns.length)
+      return
+    const { source } = await this.choice(chatId)
+    if (source.toolMode === 'minimal') {
+      await this.append(session, {
+        type: 'session',
+        system: await this.systemPrompt(chatId, true),
+        minimal: { contextLimit: source.contextLimit }
+      })
+    }
+  }
+
   /**
    * The tools the chat declares, fixed at its first request and replayed
    * unchanged after. Changing a tool's text or the set mid-conversation would
@@ -568,12 +615,55 @@ How to communicate:
     const others = tools
       .filter((t) => !CORE_TOOLS.includes(t) && t !== WEB_SEARCH)
       .map((t) => t.spec)
-    const specs =
-      session.turns.length === 0
+    const specs = session.minimal
+      ? tools.map((tool) => tool.spec)
+      : session.turns.length === 0
         ? [...core, AGENT_TOOL, WEB_SEARCH.spec, ...others]
         : [...core, ...others]
     await this.append(session, { type: 'tools', tools: specs })
     return specs
+  }
+
+  /** Start a fresh model context without rewriting the saved chat or calling the model to summarize. */
+  private async restartIfFull(
+    chatId: string,
+    session: Session,
+    tools: ToolSpec[],
+    limit: number
+  ): Promise<void> {
+    const reserve = Math.min(4096, Math.floor(limit / 4))
+    const used = contextTokens(session.system, tools, session.turns)
+    if (used < limit - reserve) return
+
+    const last = session.turns.at(-1)
+    if (session.turns.length <= 1) {
+      if (used >= limit) throw new Error('The prompt exceeds this provider’s context limit.')
+      return
+    }
+
+    // The byte boundary keeps the pointer valid as this same journal grows.
+    const { size } = await stat(session.file)
+    const file = "'" + session.file.replaceAll("'", "'\\''") + "'"
+    const handoff: UserTurn = {
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text: `Continue this chat: use bash to read the relevant older turns with head -c ${size} ${file} | tail -n 12, then continue the user's task.`
+        },
+        ...(last?.role === 'user' ? last.content : [])
+      ]
+    }
+    if (contextTokens(session.system, tools, [handoff]) >= limit) {
+      throw new Error('The prompt exceeds this provider’s context limit even with a fresh session.')
+    }
+
+    await this.append(session, { type: 'restart', handoff })
+    this.emit(chatId, {
+      kind: 'notice',
+      id: crypto.randomUUID(),
+      text: `Started a fresh session at ${formatTokens(used)} tokens. Earlier turns are still in this chat.`
+    })
   }
 
   /**
@@ -643,6 +733,7 @@ How to communicate:
    * MCP servers', the same every request.
    */
   private async tools(chatId: string, session: Session, signal: AbortSignal): Promise<Tool[]> {
+    if (session.minimal) return minimalTools(await this.appTools('browser', browserTools))
     return [
       ...CORE_TOOLS,
       WEB_SEARCH,
@@ -897,7 +988,7 @@ How to communicate:
         continue
       }
       const args = parseArguments(call.arguments)
-      if (call.name === AGENT_TOOL_NAME && args && 'spawn' in caller) {
+      if (!session.minimal && call.name === AGENT_TOOL_NAME && args && 'spawn' in caller) {
         results.push(caller.spawn(call.id, args))
         continue
       }
@@ -965,7 +1056,11 @@ How to communicate:
       output: limitOutput(shown),
       ...(images.length ? { images } : {})
     })
-    return { callId: call.id, content: output.content, isError: output.isError === true }
+    return {
+      callId: call.id,
+      content: session.minimal ? minimalResult(call.name, output.content) : output.content,
+      isError: output.isError === true
+    }
   }
 
   // --- Subagents ------------------------------------------------------------

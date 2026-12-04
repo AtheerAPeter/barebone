@@ -1,7 +1,7 @@
 import type { McpEntry } from './mcp'
 import type { Endpoint, Model } from './wire'
 
-import type { HarnessAgentId, UsageLimits } from '../../shared/types'
+import type { HarnessAgentId, ProviderToolMode, UsageLimits } from '../../shared/types'
 export { HARNESS_AGENTS, isHarnessAgent, type HarnessAgentId } from '../../shared/types'
 
 /** One list of models with one bill: a plan, a key, or the free tier. */
@@ -9,6 +9,8 @@ export interface Source {
   id: string
   name: string
   models: Model[]
+  toolMode?: ProviderToolMode
+  contextLimit?: number
   /** Why it lists no models right now. */
   error?: string
 }
