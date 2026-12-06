@@ -1113,9 +1113,11 @@ html.remote .remote-browser.wide .rb-notice {
     height: 28px;
   }
 
+  /* No padding: a phone's .btn padding would leave the icon no room, off its center. */
   html.remote .btn.prompt-circle {
     width: 36px;
     height: 36px;
+    padding: 0;
   }
 
   /* The composer: a 17px field in a taller pill, with 42–44px ends. */
