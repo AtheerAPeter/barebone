@@ -34,7 +34,7 @@ import type {
   Downloads,
   VoiceModelId
 } from '../shared/types'
-import { BOT_SCHEME, OWN_BROWSER, REMOTE_BOTS } from '../shared/types'
+import { BOT_SCHEME, ownBrowser, ownBrowserProfile, REMOTE_BOTS } from '../shared/types'
 import * as store from './store'
 import { AgentManager } from './agents'
 import { Limits } from './limits'
@@ -381,21 +381,24 @@ function createWindow(): BuiltinBrowser {
     },
     (chatId) => store.getState().chats.some((c) => c.id === chatId && c.running),
     {
-      // The user's own browser (Browser in the sidebar) keeps its tabs in the active profile.
-      get: (chatId) =>
-        chatId === OWN_BROWSER
-          ? store.activeProfile().browserTabs
-          : store.getState().chats.find((c) => c.id === chatId)?.browserTabs,
+      // The user's own browser (Browser in the sidebar) keeps its tabs in its profile.
+      get: (chatId) => {
+        const profileId = ownBrowserProfile(chatId)
+        const { profiles, chats } = store.getState()
+        return profileId
+          ? profiles.find((p) => p.id === profileId)?.browserTabs
+          : chats.find((c) => c.id === chatId)?.browserTabs
+      },
       set: (chatId, tabs) => {
-        if (chatId === OWN_BROWSER) store.setBrowserTabs(tabs)
+        const profileId = ownBrowserProfile(chatId)
+        if (profileId) store.setBrowserTabs(profileId, tabs)
         else if (store.getState().chats.some((c) => c.id === chatId)) {
           store.updateChat(chatId, { browserTabs: tabs })
         }
       }
     },
-    // Each chat's pages have its profile's logins; the user's own browser, the active profile's.
-    (chatId) =>
-      partitionFor(chatId === OWN_BROWSER ? store.activeProfile().id : store.profileOf(chatId))
+    // Each chat's pages have its profile's logins, as has the user's own browser in a profile.
+    (chatId) => partitionFor(ownBrowserProfile(chatId) ?? store.profileOf(chatId))
   )
 
   browser.setSize(store.getState().browserSize ?? 'panel')
@@ -790,7 +793,8 @@ function registerBotsIpc(): void {
   )
   handle(
     'bots:import',
-    async () => {
+    async (profileId: string) => {
+      store.getProfile(profileId)
       const result = await dialog.showOpenDialog(mainWindow, {
         title: 'Import a bot',
         buttonLabel: 'Import',
@@ -800,7 +804,7 @@ function registerBotsIpc(): void {
       const file = result.filePaths[0]
       if (result.canceled || !file) return null
       try {
-        const project = await importBot(file, store.activeProfile().id)
+        const project = await importBot(file, profileId)
         stateChanged()
         return project
       } catch (error) {
@@ -816,12 +820,13 @@ function registerBotsIpc(): void {
   )
   // A bot file sent from a phone through the remote link, where there is no file dialog:
   // uploaded first (remote/server.ts), so only a file in the uploads folder is taken.
-  handle('bots:importUploaded', async (file: string) => {
+  handle('bots:importUploaded', async (file: string, profileId: string) => {
+    store.getProfile(profileId)
     const uploads = join(app.getPath('userData'), 'attachments')
     const folder = dirname(resolve(file))
     if (dirname(folder) !== uploads) throw new Error('Send the bot file first.')
     try {
-      const project = await importBot(file, store.activeProfile().id)
+      const project = await importBot(file, profileId)
       stateChanged()
       return project
     } finally {
@@ -849,9 +854,9 @@ function registerBotsIpc(): void {
   })
 }
 
-/** The project of a folder in the active profile: the one there already, or a new one named after it. */
-function projectAt(path: string): Project {
-  const profileId = store.activeProfile().id
+/** The project of a folder in a profile: the one there already, or a new one named after it. */
+function projectAt(path: string, profileId: string): Project {
+  store.getProfile(profileId)
   const existing = store
     .getState()
     .projects.find((p) => p.path === path && p.profileId === profileId)
@@ -987,19 +992,22 @@ function registerIpc(browser: BuiltinBrowser): void {
 
   handle(
     'project:add',
-    async () => {
+    async (profileId: string) => {
+      store.getProfile(profileId)
       const result = await dialog.showOpenDialog(mainWindow, {
         properties: ['openDirectory', 'createDirectory'],
         buttonLabel: 'Add project'
       })
       const path = result.filePaths[0]
       if (result.canceled || !path) return null
-      return projectAt(path)
+      return projectAt(path, profileId)
     },
     MAC_ONLY
   )
   // A folder by its typed path (folders.ts): also from the remote link, which has no folder dialog.
-  handle('project:addPath', async (typed: string) => projectAt(await folderAt(typed)))
+  handle('project:addPath', async (typed: string, profileId: string) =>
+    projectAt(await folderAt(typed), profileId)
+  )
   handle('project:folders', (typed: string) => folderSuggestions(typed))
   registerFileManager()
   terminals.register()
@@ -1014,7 +1022,6 @@ function registerIpc(browser: BuiltinBrowser): void {
     store.renameProfile(profileId, name)
     stateChanged()
   })
-  handle('profile:switch', (profileId: string) => switchProfile(profileId))
   handle(
     'profile:remove',
     async (profileId: string) => {
@@ -1036,22 +1043,13 @@ function registerIpc(browser: BuiltinBrowser): void {
       })
       if (response !== 0) return
       for (const chat of chats.filter((c) => ids.has(c.projectId))) await deleteChat(chat.id)
-      const wasActive = store.getState().profileId === profileId
+      browser.closeChat(ownBrowser(profileId))
       store.removeProfile(profileId)
-      if (wasActive) browser.reopen(OWN_BROWSER)
       stateChanged()
       await clearProfileData(profileId)
     },
     MAC_ONLY
   )
-
-  /** Show another profile; the user's own browser reopens with its tabs and logins. */
-  function switchProfile(profileId: string): void {
-    if (store.getState().profileId === profileId) return
-    store.setActiveProfile(profileId)
-    browser.reopen(OWN_BROWSER)
-    stateChanged()
-  }
 
   handle('project:remove', (projectId: string) => {
     store.removeProject(projectId)

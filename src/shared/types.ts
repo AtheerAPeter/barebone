@@ -202,7 +202,9 @@ export interface BotRoutine {
 /**
  * A profile: its own projects (with their chats) and its own browser, with
  * its own cookies and logins. Everything else (settings, providers, keys) is
- * the app's, shared by every profile. The window shows one profile at a time.
+ * the app's, shared by every profile. A window shows one profile at a time,
+ * which it picks for itself: the Mac's window and each phone on the remote link
+ * can each show another.
  */
 export interface Profile {
   id: string
@@ -215,11 +217,25 @@ export interface Profile {
 /** The profile every project made before profiles is in; its browser keeps the logins from then. */
 export const DEFAULT_PROFILE = 'default'
 
-/** The state as the window shows it: the active profile's projects, and their chats. */
-export function profileView(state: AppState): AppState {
-  const projects = state.projects.filter((p) => p.profileId === state.profileId)
+/** The state as a window shows it: one profile's projects, and their chats. */
+export interface ProfileView extends AppState {
+  /** The profile the window shows. */
+  profileId: string
+}
+
+/** The state in a profile; the first profile when that one is gone (or was never picked). */
+export function profileView(state: AppState, picked: string | undefined): ProfileView {
+  const profileId = state.profiles.some((p) => p.id === picked)
+    ? picked!
+    : (state.profiles[0]?.id ?? '')
+  const projects = state.projects.filter((p) => p.profileId === profileId)
   const ids = new Set(projects.map((p) => p.id))
-  return { ...state, projects, chats: state.chats.filter((c) => ids.has(c.projectId)) }
+  return {
+    ...state,
+    profileId,
+    projects,
+    chats: state.chats.filter((c) => ids.has(c.projectId))
+  }
 }
 
 export interface Project {
@@ -555,8 +571,6 @@ export function appName(state: Pick<AppState, 'name'>): string {
 export interface AppState {
   /** At least one; projects made before profiles are in DEFAULT_PROFILE. */
   profiles: Profile[]
-  /** The profile the window shows. */
-  profileId: string
   projects: Project[]
   chats: Chat[]
   /**
@@ -610,13 +624,23 @@ export interface Prompt {
   text: string
 }
 
+/** Before a profile's id, the key of its user's own browser (chats' keys are their ids, UUIDs). */
+const OWN_BROWSER_PREFIX = 'browser:'
+
 /**
- * The user's own browser, Browser in the sidebar: tabs of its own, kept by
- * the built-in browser (main/browser.ts) under this key, where each chat's
- * are kept under the chat's id. It is the active profile's, so it has the
- * same logins as that profile's chats.
+ * The user's own browser in a profile, Browser in the sidebar: tabs of its own,
+ * kept by the built-in browser (main/browser.ts) under this key, where each
+ * chat's are kept under the chat's id. Each profile has one, with the same
+ * logins as that profile's chats.
  */
-export const OWN_BROWSER = 'browser'
+export function ownBrowser(profileId: string): string {
+  return `${OWN_BROWSER_PREFIX}${profileId}`
+}
+
+/** The profile of a user's own browser, by its key; undefined for a chat's browser. */
+export function ownBrowserProfile(key: string): string | undefined {
+  return key.startsWith(OWN_BROWSER_PREFIX) ? key.slice(OWN_BROWSER_PREFIX.length) : undefined
+}
 
 export type DevicePlatform = 'ios' | 'android'
 

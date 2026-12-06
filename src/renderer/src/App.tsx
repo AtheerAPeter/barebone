@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AGENTS,
   appName,
-  OWN_BROWSER,
+  ownBrowser,
   profileView,
   waitingOn,
   type AgentStatus,
@@ -25,6 +25,7 @@ import { ProjectPicker } from './components/ProjectPicker'
 import { BotAvatar } from './components/BotAvatar'
 import { BotDashboard, BotMemory, BotTabs, type BotPaneName } from './components/BotPane'
 import { botColor, botStatus, BotsContext, nextRoutine } from './lib/bots'
+import { ProfileContext } from './lib/profile'
 import {
   BranchIcon,
   ChatIcon,
@@ -75,12 +76,19 @@ const VIEW_TITLES: Record<Exclude<View, 'chat'>, string> = {
 export default function App(): React.JSX.Element {
   const [fullState, setState] = useState<AppState>({
     profiles: [],
-    profileId: '',
     projects: [],
     chats: []
   })
+  /** The profile this window picked; other windows and phones on the link pick their own. */
+  const [pickedProfile, setPickedProfile] = useState<string | undefined>(() =>
+    readPref('profile', undefined)
+  )
   // The window shows one profile: its projects and their chats.
-  const state = useMemo(() => profileView(fullState), [fullState])
+  const state = useMemo(() => profileView(fullState, pickedProfile), [fullState, pickedProfile])
+  const profile = useMemo(
+    () => ({ id: state.profileId, pick: setPickedProfile }),
+    [state.profileId]
+  )
   const stateRef = useRef(state)
   useEffect(() => {
     stateRef.current = state
@@ -129,6 +137,7 @@ export default function App(): React.JSX.Element {
   }, [name])
 
   useEffect(() => writePref('selectedChat', selectedChatId), [selectedChatId])
+  useEffect(() => writePref('profile', pickedProfile), [pickedProfile])
   // Escape leaves a view for the chat, unless something there used the key. Not the
   // terminal, where Escape is the shell's (vim, less), nor the browser, where it is the page's.
   useEffect(() => {
@@ -223,9 +232,10 @@ export default function App(): React.JSX.Element {
   }, [speakingHere, speechLevel])
 
   // Each chat has its own browser page; the panel shows the selected chat's, and the
-  // Browser view the user's own (OWN_BROWSER).
+  // Browser view the user's own, the profile's (ownBrowser).
   const chatId = chat?.id
-  const browserKey = view === 'browser' ? OWN_BROWSER : chatId
+  const ownBrowserKey = ownBrowser(state.profileId)
+  const browserKey = view === 'browser' ? ownBrowserKey : chatId
   useEffect(() => {
     if (!REMOTE) window.api.browser.setChat(browserKey ?? null)
   }, [browserKey])
@@ -397,11 +407,13 @@ export default function App(): React.JSX.Element {
       window.api.onMenu((command) => {
         if (command === 'toggle-sidebar') setSidebarOpen((o) => !o)
         else if (command === 'toggle-browser') toggleBrowser(selectedChatRef.current)
-        else if (command === 'open-project') window.api.addProject()
+        else if (command === 'open-project') window.api.addProject(stateRef.current.profileId)
         else if (command === 'open-settings') setView('settings')
         else if (command === 'new-chat') quickNewChat()
         else if (command === 'import-bot') {
-          void window.api.bots.importFromFile().then((made) => made && openBot(made.id))
+          void window.api.bots
+            .importFromFile(stateRef.current.profileId)
+            .then((made) => made && openBot(made.id))
         }
       }),
     [quickNewChat, toggleBrowser, openBot]
@@ -429,384 +441,390 @@ export default function App(): React.JSX.Element {
   }
 
   return (
-    <div className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}`}>
-      {/* Stays mounted so hiding it can slide instead of cut. */}
-      <Sidebar
-        navRef={sidebarRef}
-        open={sidebarOpen}
-        peek={switching ? 'in' : peekOut ? 'out' : undefined}
-        picked={picked}
-        state={state}
-        selectedChatId={chat?.id}
-        view={view}
-        onSelectChat={(id) => {
-          setSelectedChatId(id)
-          setView('chat')
-          if (drawer) setSidebarOpen(false)
-        }}
-        onNewChat={quickNewChat}
-        onPickProject={openProjectPicker}
-        onNewChatIn={newChat}
-        onOpenBot={openBot}
-        onShow={(shown) => {
-          setView((v) => (v === shown ? 'chat' : shown))
-          if (drawer) setSidebarOpen(false)
-        }}
-        onHide={() => setSidebarOpen(false)}
-      />
-      {drawer && (
-        <div
-          ref={drawerScrimRef}
-          className={`drawer-scrim${sidebarOpen ? ' open' : ''}`}
-          aria-hidden={!sidebarOpen}
-          onClick={() => setSidebarOpen(false)}
+    <ProfileContext.Provider value={profile}>
+      <div className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}`}>
+        {/* Stays mounted so hiding it can slide instead of cut. */}
+        <Sidebar
+          navRef={sidebarRef}
+          open={sidebarOpen}
+          peek={switching ? 'in' : peekOut ? 'out' : undefined}
+          picked={picked}
+          state={state}
+          selectedChatId={chat?.id}
+          view={view}
+          onSelectChat={(id) => {
+            setSelectedChatId(id)
+            setView('chat')
+            if (drawer) setSidebarOpen(false)
+          }}
+          onNewChat={quickNewChat}
+          onPickProject={openProjectPicker}
+          onNewChatIn={newChat}
+          onOpenBot={openBot}
+          onShow={(shown) => {
+            setView((v) => (v === shown ? 'chat' : shown))
+            if (drawer) setSidebarOpen(false)
+          }}
+          onHide={() => setSidebarOpen(false)}
         />
-      )}
-      {drawer && remoteBrowserAllowed && (
-        <div ref={browserPeekRef} className="browser-swipe-peek" aria-hidden="true">
-          <GlobeIcon width={18} height={18} />
-          <span>Browser</span>
-        </div>
-      )}
-      {/* Hidden, not unmounted, while folded: the chat keeps its place and its live output. */}
-      {/* A bot's chat takes its color: the wash at the top, the user's messages and the accent. */}
-      <main
-        className={`main${bot && view === 'chat' ? ' bot-chat' : ''}`}
-        style={
-          bot && view === 'chat' ? ({ '--bot': botColor(bot) } as React.CSSProperties) : undefined
-        }
-        ref={mainRef}
-      >
-        <header className="topbar">
-          {/*
-           * With the sidebar hidden, its toggle and New chat move here, as in
-           * ChatGPT; in a chat on a phone, under the composer instead.
-           */}
-          {!sidebarOpen && !thumbBar && (
-            <>
-              <button
-                className="icon-btn"
-                title={`Show sidebar (${shortcut('B')})`}
-                onClick={() => setSidebarOpen(true)}
-              >
-                <SidebarIcon />
-              </button>
-              <button
-                className="icon-btn"
-                title={
-                  activeProject
-                    ? `New chat in ${activeProject.name} (${shortcut('N')}) — hold or right-click to pick project`
-                    : `New chat (${shortcut('N')})`
-                }
-                {...newChatPress}
-              >
-                <ComposeIcon />
-              </button>
-            </>
-          )}
-          {bot && view === 'chat' && <BotAvatar project={bot} size={26} chat={chat} />}
-          <div className="topbar-title">
-            {project && (view === 'skills' || (view === 'chat' && chat && !bot)) && (
-              <button
-                type="button"
-                className="topbar-project"
-                title="Switch project or start a chat in another project"
-                onClick={openProjectPicker}
-              >
-                <ProjectIcon project={project} size={16} />
-                <span className="topbar-project-name">{project.name}</span>
-                <ChevronDownIcon width={11} height={11} className="topbar-project-chevron" />
-              </button>
-            )}
-            <TopbarName
-              id={view === 'chat' ? chat?.id : view}
-              text={
-                view !== 'chat'
-                  ? VIEW_TITLES[view]
-                  : bot
-                    ? bot.name
-                    : chat
-                      ? chat.title
-                      : 'Barebone'
-              }
-            />
-          </div>
-          {/* While the bot works or waits for the user, it says so in its job's place. */}
-          {bot && view === 'chat' && (
-            <span className="bot-job">{botStatus(chat) ?? bot.bot?.job}</span>
-          )}
-          {bot && view === 'chat' && <NextRoutine project={bot} />}
-          {/* A narrow top bar shows only their marks; the titles say the rest. */}
-          {view === 'chat' && chat?.waiting && (
-            <span className="status-chip waiting" title="Needs you">
-              <span className="status-chip-label">Needs you</span>
-            </span>
-          )}
-          {view === 'chat' && chat?.running && !chat.waiting && (
-            <span className="status-chip running" title="Working">
-              <span className="spinner" />
-              <span className="status-chip-label">Working</span>
-            </span>
-          )}
-          {view === 'chat' && chat && speech.speaking?.chatId === chat.id && (
-            <button
-              className="status-chip speaking"
-              title="Stop speaking"
-              onClick={() => window.api.speech.stop(chat.id)}
-            >
-              <LevelMeter level={speech.level} />
-              <span className="status-chip-label">Speaking</span>
-            </button>
-          )}
-          {view === 'chat' && waitingFor && (
-            <span
-              className="status-chip running"
-              title={`${waitingFor}. It is woken when they end.`}
-            >
-              <span className="spinner background" />
-              <span className="status-chip-label">{waitingFor}</span>
-            </span>
-          )}
-          <span className="spacer" />
-          {/* Tells this page from the Mac's own window; a phone hides it (remote.css). */}
-          {REMOTE && (
-            <span className="remote-chip" title="Opened through the remote link">
-              Remote
-            </span>
-          )}
-          {botTabs && !narrowBar && botTabs}
-          {browserOpen && view === 'chat' && chat && (
-            <button
-              className="icon-btn"
-              title="Fold the chat into an orb over the browser"
-              onClick={() => setChatFolded(true)}
-            >
-              <OrbIcon />
-            </button>
-          )}
-          {view === 'chat' && chat && !bot && (
-            <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
-          )}
-          <div className="topbar-actions">
-            <button
-              className={`icon-btn${codeOpen ? ' on' : ''}`}
-              title="Source control and walkthroughs"
-              disabled={!chat}
-              onClick={() => toggleCode(chat?.id)}
-            >
-              <BranchIcon />
-            </button>
-            {!REMOTE && (
-              <button
-                className={`icon-btn${browserOpen ? ' on' : ''}`}
-                title={`Toggle browser (${shortcut('B', true)})`}
-                disabled={!chat}
-                onClick={() => toggleBrowser(chat?.id)}
-              >
-                <GlobeIcon />
-              </button>
-            )}
-            {REMOTE && remoteBrowserAllowed && (
-              <button
-                className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
-                title={
-                  chat?.running && chat.browserOpen ? 'Browser: the agent is using it' : 'Browser'
-                }
-                disabled={!chat}
-                onClick={() => toggleRemoteBrowser(chat?.id)}
-              >
-                <GlobeIcon />
-                {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
-                {chat?.running && chat.browserOpen && <span className="agent-dot" />}
-              </button>
-            )}
-          </div>
-        </header>
-        {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
-        {view === 'skills' ? (
-          <SkillsView key={project?.id} project={project} />
-        ) : view === 'files' ? (
-          <FilesView
-            onOpenProject={async (path) => newChat((await window.api.addProjectAt(path)).id)}
-          />
-        ) : view === 'terminal' ? (
-          <TerminalView />
-        ) : view === 'browser' ? (
-          // The user's own browser: the built-in one, with tabs of its own.
-          REMOTE ? (
-            <BrowserSheet
-              key={OWN_BROWSER}
-              chatId={OWN_BROWSER}
-              full
-              onClose={() => setView('chat')}
-            />
-          ) : (
-            <BrowserPanel full onClose={() => setView('chat')} />
-          )
-        ) : view === 'settings' ? (
-          <SettingsView
-            name={state.name}
-            instructions={state.instructions}
-            annotations={state.annotations === true}
-            recording={state.recording === true}
-            codeTours={state.codeTours === true}
-            mobile={state.mobile === true}
-            speech={state.speech !== false}
-            voices={{
-              off: state.voicesOff ?? [],
-              voiceFor: state.voiceFor ?? {},
-              supertonicInChats: state.supertonicInChats === true,
-              description: state.voiceDescription
-            }}
-            music={state.music === true}
-            profiles={state.profiles}
-            profileId={state.profileId}
-            onProvidersChange={() => readStatus('custom-api')}
-          />
-        ) : chat && project ? (
-          // The card a chat shows when it has made a bot opens it.
-          <BotsContext.Provider value={bots}>
-            <ChatView
-              key={`${chat.id}:${chat.agent}`}
-              chat={chat}
-              statuses={statuses}
-              projectPath={project.path}
-              onAgentChange={changeAgent}
-              onOptionChange={changeOption}
-              folded={folded}
-              speaking={speech.speaking?.chatId === chat.id}
-              onOpenBrowser={
-                remoteBrowserAllowed ? () => toggleRemoteBrowser(chat.id, true) : undefined
-              }
-              hidden={pane !== 'chat'}
-              composerLeading={
-                thumbBar && (
-                  <button className="icon-btn" title="Chats" onClick={() => setSidebarOpen(true)}>
-                    <ChatsIcon />
-                  </button>
-                )
-              }
-              composerSettingsSheet={thumbBar}
-              prompts={state.prompts ?? NO_PROMPTS}
-              composerTrailing={
-                thumbBar && (
-                  <button
-                    className="icon-btn"
-                    title={
-                      activeProject
-                        ? `New chat in ${activeProject.name} (hold to pick another project)`
-                        : 'New chat'
-                    }
-                    {...newChatPress}
-                  >
-                    <PlusIcon />
-                  </button>
-                )
-              }
-            />
-          </BotsContext.Provider>
-        ) : null}
-        {view === 'chat' && chat && bot && pane === 'dashboard' && (
-          <BotDashboard
-            key={bot.id}
-            project={bot}
-            onAsk={() => {
-              setBotPane(undefined)
-              void window.api.send(chat.id, 'Make your dashboard.')
-            }}
+        {drawer && (
+          <div
+            ref={drawerScrimRef}
+            className={`drawer-scrim${sidebarOpen ? ' open' : ''}`}
+            aria-hidden={!sidebarOpen}
+            onClick={() => setSidebarOpen(false)}
           />
         )}
-        {view === 'chat' && chat && bot && pane === 'memory' && (
-          <BotMemory key={bot.id} project={bot} />
+        {drawer && remoteBrowserAllowed && (
+          <div ref={browserPeekRef} className="browser-swipe-peek" aria-hidden="true">
+            <GlobeIcon width={18} height={18} />
+            <span>Browser</span>
+          </div>
         )}
-        {view === 'chat' && !(chat && project) && (
-          <div className="welcome">
-            <ChatIcon width={28} height={28} />
-            {!project ? (
+        {/* Hidden, not unmounted, while folded: the chat keeps its place and its live output. */}
+        {/* A bot's chat takes its color: the wash at the top, the user's messages and the accent. */}
+        <main
+          className={`main${bot && view === 'chat' ? ' bot-chat' : ''}`}
+          style={
+            bot && view === 'chat' ? ({ '--bot': botColor(bot) } as React.CSSProperties) : undefined
+          }
+          ref={mainRef}
+        >
+          <header className="topbar">
+            {/*
+             * With the sidebar hidden, its toggle and New chat move here, as in
+             * ChatGPT; in a chat on a phone, under the composer instead.
+             */}
+            {!sidebarOpen && !thumbBar && (
               <>
-                <h2>Open a project to start</h2>
-                <p>Chats run OpenCode, Cline or Command Code inside a project folder.</p>
-                {REMOTE ? (
-                  // No folder dialog here: the picker opens a folder by its path.
-                  <button className="btn primary" onClick={() => setPicking(true)}>
-                    Open folder
-                  </button>
-                ) : (
-                  <button className="btn primary" onClick={() => window.api.addProject()}>
-                    Open folder
-                  </button>
-                )}
-              </>
-            ) : (
-              <>
-                <h2>Start a chat</h2>
-                <button className="btn primary" onClick={quickNewChat}>
-                  New chat
+                <button
+                  className="icon-btn"
+                  title={`Show sidebar (${shortcut('B')})`}
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <SidebarIcon />
+                </button>
+                <button
+                  className="icon-btn"
+                  title={
+                    activeProject
+                      ? `New chat in ${activeProject.name} (${shortcut('N')}) — hold or right-click to pick project`
+                      : `New chat (${shortcut('N')})`
+                  }
+                  {...newChatPress}
+                >
+                  <ComposeIcon />
                 </button>
               </>
             )}
-          </div>
-        )}
-      </main>
-      {picker.shown && (
-        <ProjectPicker
-          leaving={picker.leaving}
-          currentProjectId={activeProject?.id}
-          // A bot has its one conversation, opened from Bots in the sidebar.
-          projects={nonBotProjects}
-          onPick={(projectId) => {
-            setPicking(false)
-            newChat(projectId)
-          }}
-          onClose={() => setPicking(false)}
-        />
-      )}
-      {codeOpen && chat && project && (
-        <CodePanel
-          key={chat.id}
-          chatId={chat.id}
-          project={project}
-          workspaces={workspaces}
-          width={browserWidth}
-          onResize={setBrowserWidth}
-          onClose={() => toggleCode(chat.id, false)}
-          chatRef={mainRef}
-        />
-      )}
-      {remoteBrowserOpen && chat && (
-        <BrowserSheet
-          key={chat.id}
-          chatId={chat.id}
-          width={browserWidth}
-          onResize={setBrowserWidth}
-          chatRef={mainRef}
-          onClose={() => toggleRemoteBrowser(chat.id, false)}
-        />
-      )}
-      {browserOpen && (
-        <BrowserPanel
-          width={browserWidth}
-          onResize={setBrowserWidth}
-          onClose={() => toggleBrowser(chat?.id, false)}
-          chatRef={mainRef}
-          chatFolded={folded}
-          onFoldChat={() => setChatFolded(true)}
-          leading={
-            // The chat's top bar is folded away with it, and its sidebar button too.
-            folded &&
-            !sidebarOpen && (
+            {bot && view === 'chat' && <BotAvatar project={bot} size={26} chat={chat} />}
+            <div className="topbar-title">
+              {project && (view === 'skills' || (view === 'chat' && chat && !bot)) && (
+                <button
+                  type="button"
+                  className="topbar-project"
+                  title="Switch project or start a chat in another project"
+                  onClick={openProjectPicker}
+                >
+                  <ProjectIcon project={project} size={16} />
+                  <span className="topbar-project-name">{project.name}</span>
+                  <ChevronDownIcon width={11} height={11} className="topbar-project-chevron" />
+                </button>
+              )}
+              <TopbarName
+                id={view === 'chat' ? chat?.id : view}
+                text={
+                  view !== 'chat'
+                    ? VIEW_TITLES[view]
+                    : bot
+                      ? bot.name
+                      : chat
+                        ? chat.title
+                        : 'Barebone'
+                }
+              />
+            </div>
+            {/* While the bot works or waits for the user, it says so in its job's place. */}
+            {bot && view === 'chat' && (
+              <span className="bot-job">{botStatus(chat) ?? bot.bot?.job}</span>
+            )}
+            {bot && view === 'chat' && <NextRoutine project={bot} />}
+            {/* A narrow top bar shows only their marks; the titles say the rest. */}
+            {view === 'chat' && chat?.waiting && (
+              <span className="status-chip waiting" title="Needs you">
+                <span className="status-chip-label">Needs you</span>
+              </span>
+            )}
+            {view === 'chat' && chat?.running && !chat.waiting && (
+              <span className="status-chip running" title="Working">
+                <span className="spinner" />
+                <span className="status-chip-label">Working</span>
+              </span>
+            )}
+            {view === 'chat' && chat && speech.speaking?.chatId === chat.id && (
+              <button
+                className="status-chip speaking"
+                title="Stop speaking"
+                onClick={() => window.api.speech.stop(chat.id)}
+              >
+                <LevelMeter level={speech.level} />
+                <span className="status-chip-label">Speaking</span>
+              </button>
+            )}
+            {view === 'chat' && waitingFor && (
+              <span
+                className="status-chip running"
+                title={`${waitingFor}. It is woken when they end.`}
+              >
+                <span className="spinner background" />
+                <span className="status-chip-label">{waitingFor}</span>
+              </span>
+            )}
+            <span className="spacer" />
+            {/* Tells this page from the Mac's own window; a phone hides it (remote.css). */}
+            {REMOTE && (
+              <span className="remote-chip" title="Opened through the remote link">
+                Remote
+              </span>
+            )}
+            {botTabs && !narrowBar && botTabs}
+            {browserOpen && view === 'chat' && chat && (
               <button
                 className="icon-btn"
-                title={`Show sidebar (${shortcut('B')})`}
-                onClick={() => setSidebarOpen(true)}
+                title="Fold the chat into an orb over the browser"
+                onClick={() => setChatFolded(true)}
               >
-                <SidebarIcon />
+                <OrbIcon />
               </button>
+            )}
+            {view === 'chat' && chat && !bot && (
+              <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
+            )}
+            <div className="topbar-actions">
+              <button
+                className={`icon-btn${codeOpen ? ' on' : ''}`}
+                title="Source control and walkthroughs"
+                disabled={!chat}
+                onClick={() => toggleCode(chat?.id)}
+              >
+                <BranchIcon />
+              </button>
+              {!REMOTE && (
+                <button
+                  className={`icon-btn${browserOpen ? ' on' : ''}`}
+                  title={`Toggle browser (${shortcut('B', true)})`}
+                  disabled={!chat}
+                  onClick={() => toggleBrowser(chat?.id)}
+                >
+                  <GlobeIcon />
+                </button>
+              )}
+              {REMOTE && remoteBrowserAllowed && (
+                <button
+                  className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
+                  title={
+                    chat?.running && chat.browserOpen ? 'Browser: the agent is using it' : 'Browser'
+                  }
+                  disabled={!chat}
+                  onClick={() => toggleRemoteBrowser(chat?.id)}
+                >
+                  <GlobeIcon />
+                  {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
+                  {chat?.running && chat.browserOpen && <span className="agent-dot" />}
+                </button>
+              )}
+            </div>
+          </header>
+          {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
+          {view === 'skills' ? (
+            <SkillsView key={project?.id} project={project} />
+          ) : view === 'files' ? (
+            <FilesView
+              onOpenProject={async (path) =>
+                newChat((await window.api.addProjectAt(path, state.profileId)).id)
+              }
+            />
+          ) : view === 'terminal' ? (
+            <TerminalView />
+          ) : view === 'browser' ? (
+            // The user's own browser: the built-in one, with tabs of its own.
+            REMOTE ? (
+              <BrowserSheet
+                key={ownBrowserKey}
+                chatId={ownBrowserKey}
+                full
+                onClose={() => setView('chat')}
+              />
+            ) : (
+              <BrowserPanel full onClose={() => setView('chat')} />
             )
-          }
-        />
-      )}
-    </div>
+          ) : view === 'settings' ? (
+            <SettingsView
+              name={state.name}
+              instructions={state.instructions}
+              annotations={state.annotations === true}
+              recording={state.recording === true}
+              codeTours={state.codeTours === true}
+              mobile={state.mobile === true}
+              speech={state.speech !== false}
+              voices={{
+                off: state.voicesOff ?? [],
+                voiceFor: state.voiceFor ?? {},
+                supertonicInChats: state.supertonicInChats === true,
+                description: state.voiceDescription
+              }}
+              music={state.music === true}
+              profiles={state.profiles}
+              onProvidersChange={() => readStatus('custom-api')}
+            />
+          ) : chat && project ? (
+            // The card a chat shows when it has made a bot opens it.
+            <BotsContext.Provider value={bots}>
+              <ChatView
+                key={`${chat.id}:${chat.agent}`}
+                chat={chat}
+                statuses={statuses}
+                projectPath={project.path}
+                onAgentChange={changeAgent}
+                onOptionChange={changeOption}
+                folded={folded}
+                speaking={speech.speaking?.chatId === chat.id}
+                onOpenBrowser={
+                  remoteBrowserAllowed ? () => toggleRemoteBrowser(chat.id, true) : undefined
+                }
+                hidden={pane !== 'chat'}
+                composerLeading={
+                  thumbBar && (
+                    <button className="icon-btn" title="Chats" onClick={() => setSidebarOpen(true)}>
+                      <ChatsIcon />
+                    </button>
+                  )
+                }
+                composerSettingsSheet={thumbBar}
+                prompts={state.prompts ?? NO_PROMPTS}
+                composerTrailing={
+                  thumbBar && (
+                    <button
+                      className="icon-btn"
+                      title={
+                        activeProject
+                          ? `New chat in ${activeProject.name} (hold to pick another project)`
+                          : 'New chat'
+                      }
+                      {...newChatPress}
+                    >
+                      <PlusIcon />
+                    </button>
+                  )
+                }
+              />
+            </BotsContext.Provider>
+          ) : null}
+          {view === 'chat' && chat && bot && pane === 'dashboard' && (
+            <BotDashboard
+              key={bot.id}
+              project={bot}
+              onAsk={() => {
+                setBotPane(undefined)
+                void window.api.send(chat.id, 'Make your dashboard.')
+              }}
+            />
+          )}
+          {view === 'chat' && chat && bot && pane === 'memory' && (
+            <BotMemory key={bot.id} project={bot} />
+          )}
+          {view === 'chat' && !(chat && project) && (
+            <div className="welcome">
+              <ChatIcon width={28} height={28} />
+              {!project ? (
+                <>
+                  <h2>Open a project to start</h2>
+                  <p>Chats run OpenCode, Cline or Command Code inside a project folder.</p>
+                  {REMOTE ? (
+                    // No folder dialog here: the picker opens a folder by its path.
+                    <button className="btn primary" onClick={() => setPicking(true)}>
+                      Open folder
+                    </button>
+                  ) : (
+                    <button
+                      className="btn primary"
+                      onClick={() => window.api.addProject(state.profileId)}
+                    >
+                      Open folder
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <h2>Start a chat</h2>
+                  <button className="btn primary" onClick={quickNewChat}>
+                    New chat
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </main>
+        {picker.shown && (
+          <ProjectPicker
+            leaving={picker.leaving}
+            currentProjectId={activeProject?.id}
+            // A bot has its one conversation, opened from Bots in the sidebar.
+            projects={nonBotProjects}
+            onPick={(projectId) => {
+              setPicking(false)
+              newChat(projectId)
+            }}
+            onClose={() => setPicking(false)}
+          />
+        )}
+        {codeOpen && chat && project && (
+          <CodePanel
+            key={chat.id}
+            chatId={chat.id}
+            project={project}
+            workspaces={workspaces}
+            width={browserWidth}
+            onResize={setBrowserWidth}
+            onClose={() => toggleCode(chat.id, false)}
+            chatRef={mainRef}
+          />
+        )}
+        {remoteBrowserOpen && chat && (
+          <BrowserSheet
+            key={chat.id}
+            chatId={chat.id}
+            width={browserWidth}
+            onResize={setBrowserWidth}
+            chatRef={mainRef}
+            onClose={() => toggleRemoteBrowser(chat.id, false)}
+          />
+        )}
+        {browserOpen && (
+          <BrowserPanel
+            width={browserWidth}
+            onResize={setBrowserWidth}
+            onClose={() => toggleBrowser(chat?.id, false)}
+            chatRef={mainRef}
+            chatFolded={folded}
+            onFoldChat={() => setChatFolded(true)}
+            leading={
+              // The chat's top bar is folded away with it, and its sidebar button too.
+              folded &&
+              !sidebarOpen && (
+                <button
+                  className="icon-btn"
+                  title={`Show sidebar (${shortcut('B')})`}
+                  onClick={() => setSidebarOpen(true)}
+                >
+                  <SidebarIcon />
+                </button>
+              )
+            }
+          />
+        )}
+      </div>
+    </ProfileContext.Provider>
   )
 }
 

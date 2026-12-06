@@ -1,7 +1,7 @@
 import { powerSaveBlocker } from 'electron'
 import { renderUnicodeCompact } from 'uqr'
 import {
-  OWN_BROWSER,
+  ownBrowserProfile,
   type AppState,
   type RemotePairing,
   type RemoteStatus
@@ -62,8 +62,13 @@ export class RemoteLink {
   start(browser: BuiltinBrowser): void {
     this.browser = new RemoteBrowser(browser, {
       // A chat's browser, or the user's own (Browser in the sidebar).
-      chatExists: (chatId) =>
-        chatId === OWN_BROWSER || this.host.state().chats.some((chat) => chat.id === chatId),
+      chatExists: (chatId) => {
+        const { profiles, chats } = this.host.state()
+        const profileId = ownBrowserProfile(chatId)
+        return profileId
+          ? profiles.some((p) => p.id === profileId)
+          : chats.some((chat) => chat.id === chatId)
+      },
       sendTo: (caller, channel, args) => this.server?.sendTo(caller, channel, args) ?? false,
       sendBinary: (caller, data) => this.server?.sendBinary(caller, data) ?? false,
       deviceOf: (caller) => this.server?.deviceOf(caller)

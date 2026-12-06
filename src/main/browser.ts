@@ -16,7 +16,7 @@ import { extname, basename, join } from 'node:path'
 import {
   BROWSER_SIZES,
   DEFAULT_PROFILE,
-  OWN_BROWSER,
+  ownBrowserProfile,
   type BrowserSize,
   type BrowserState,
   type PageViewport,
@@ -349,7 +349,7 @@ export class BuiltinBrowser {
       get(chatId: string): SavedTabs | undefined
       set(chatId: string, tabs: SavedTabs): void
     },
-    /** The partition of a chat's profile (see partitionFor); for OWN_BROWSER, the active profile's. */
+    /** The partition of a chat's profile (see partitionFor), or of a user's own browser's (ownBrowser). */
     private readonly partitionOf: (chatId: string) => string
   ) {
     ipcMain.on('page:dialog', (event, type, message) => this.onPageDialog(event, type, message))
@@ -801,7 +801,7 @@ export class BuiltinBrowser {
     const before = BROWSER_SIZES[this.size]
     this.size = size
     for (const [chatId, browser] of this.chats) {
-      if (chatId === OWN_BROWSER) continue
+      if (ownBrowserProfile(chatId)) continue
       for (const tab of browser.tabs) {
         // A tab not loaded yet gets the size as it loads.
         if (tab.viewport || tab.unloaded) continue
@@ -814,7 +814,7 @@ export class BuiltinBrowser {
   /** The size a tab's page is laid out at: an agent's or a device's, else the user's; none fills the panel. */
   private sizeOf(chatId: string, tab: ChatPage): PageViewport | undefined {
     if (tab.viewport) return tab.viewport
-    return chatId === OWN_BROWSER ? undefined : BROWSER_SIZES[this.size]
+    return ownBrowserProfile(chatId) ? undefined : BROWSER_SIZES[this.size]
   }
 
   /**
@@ -1108,7 +1108,7 @@ export class BuiltinBrowser {
   state(chatId = this.activeChat): BrowserState {
     const browser = chatId ? this.chats.get(chatId) : undefined
     const contents = browser?.active?.contents
-    const size = chatId === OWN_BROWSER ? undefined : this.size
+    const size = chatId && ownBrowserProfile(chatId) ? undefined : this.size
     if (!browser || !contents) {
       const saved = chatId ? this.savedTabs.get(chatId) : undefined
       return { ...EMPTY_STATE, size, url: saved?.urls[saved.active] ?? '' }
@@ -1136,22 +1136,9 @@ export class BuiltinBrowser {
     }
   }
 
-  /** Close a deleted chat's browser. */
+  /** Close a deleted chat's browser, or a removed profile's user's own. */
   closeChat(chatId: string): void {
     this.closeBrowser(chatId)
-  }
-
-  /**
-   * Open a chat's browser anew, from its saved tabs, if it is open: the user's
-   * own browser when the active profile changed, so it has that profile's tabs
-   * and logins.
-   */
-  reopen(chatId: string): void {
-    if (!this.chats.has(chatId)) return
-    this.closeBrowser(chatId)
-    if (chatId === this.activeChat && this.panelBounds) this.browserFor(chatId)
-    this.layout()
-    this.emitState()
   }
 
   /**

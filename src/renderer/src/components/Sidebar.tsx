@@ -47,6 +47,7 @@ import {
 } from './icons'
 import { uploadFile } from '../remote/upload'
 import { errorMessage } from '../lib/errors'
+import { useProfile } from '../lib/profile'
 
 /** Settled chats listed before "Show more", and how many each click adds. */
 const SETTLED_PAGE = 20
@@ -159,6 +160,8 @@ export function Sidebar({
   /** Where the More menu (Skills, Files, Terminal, Browser…) is open, while it is. */
   const [more, setMore] = useState<MenuAt>()
   const moreMenu = useLeaving(more)
+  /** The profile this window shows; picking another changes only this window's. */
+  const shownProfile = useProfile()
   /** Through the link there is no file dialog: the phone picks the bot file here and sends it. */
   const botFileRef = useRef<HTMLInputElement>(null)
   const theme = useThemeSwitch()
@@ -286,13 +289,17 @@ export function Sidebar({
   /** The Mac asks for the file in its own dialog (and says itself when the file is not a bot). */
   function importBot(): void {
     if (window.api.remote) botFileRef.current?.click()
-    else void window.api.bots.importFromFile().then((made) => made && onOpenBot(made.id))
+    else {
+      void window.api.bots
+        .importFromFile(shownProfile.id)
+        .then((made) => made && onOpenBot(made.id))
+    }
   }
 
   async function importBotFile(file: File): Promise<void> {
     try {
       const { path } = await uploadFile(file)
-      onOpenBot((await window.api.bots.importUploaded(path)).id)
+      onOpenBot((await window.api.bots.importUploaded(path, shownProfile.id)).id)
     } catch (e) {
       alert(`The bot could not be imported: ${errorMessage(e)}`)
     }
@@ -804,7 +811,7 @@ export function Sidebar({
             <button
               className="icon-btn side-tool"
               title="Open project"
-              onClick={() => window.api.addProject()}
+              onClick={() => window.api.addProject(shownProfile.id)}
             >
               <FolderPlusIcon width={17} height={17} />
             </button>
@@ -859,8 +866,8 @@ export function Sidebar({
               ? [
                   ...state.profiles.map((profile) => ({
                     name: profile.name,
-                    icon: profile.id === state.profileId ? <CheckIcon /> : <ProfileIcon />,
-                    onSelect: () => void window.api.profiles.switch(profile.id)
+                    icon: profile.id === shownProfile.id ? <CheckIcon /> : <ProfileIcon />,
+                    onSelect: () => shownProfile.pick(profile.id)
                   })),
                   null
                 ]

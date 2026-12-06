@@ -311,20 +311,20 @@ export function makeApi(t: Transport) {
       check: (id: string): Promise<CustomProviderCheck> => invoke('providers:check', id)
     },
 
-    /** Profiles: each has its own projects, chats and browser logins; the window shows one. */
+    /** Profiles: each has its own projects, chats and browser logins; a window shows the one it picked. */
     profiles: {
       add: (name: string): Promise<Profile> => invoke('profile:add', name),
       rename: (profileId: string, name: string): Promise<void> =>
         invoke('profile:rename', profileId, name),
-      /** Show this profile's projects and chats; the user's own browser takes its logins. */
-      switch: (profileId: string): Promise<void> => invoke('profile:switch', profileId),
       /** Delete a profile with its projects and chats, once the user confirms on the Mac. */
       remove: (profileId: string): Promise<void> => invoke('profile:remove', profileId)
     },
 
-    addProject: (): Promise<Project | null> => invoke('project:add'),
-    /** The project of a folder by its path ("~/projects/app"); rejects when there is no folder there. */
-    addProjectAt: (path: string): Promise<Project> => invoke('project:addPath', path),
+    /** The project of a folder the user chooses, in a profile. */
+    addProject: (profileId: string): Promise<Project | null> => invoke('project:add', profileId),
+    /** The project of a folder by its path ("~/projects/app") in a profile; rejects when there is no folder there. */
+    addProjectAt: (path: string, profileId: string): Promise<Project> =>
+      invoke('project:addPath', path, profileId),
     /** The folders a typed path could mean, for the project picker. */
     folders: (typed: string): Promise<FolderSuggestions> => invoke('project:folders', typed),
     removeProject: (projectId: string): Promise<void> => invoke('project:remove', projectId),
@@ -544,9 +544,11 @@ export function makeApi(t: Transport) {
       /** Delete the bot once the user confirms: its chats and routines, and its folder to the Trash. */
       remove: (projectId: string): Promise<void> => invoke('bots:delete', projectId),
       /** Make a bot from such a file, which the user chooses; null when they chose none or it failed. */
-      importFromFile: (): Promise<Project | null> => invoke('bots:import'),
+      importFromFile: (profileId: string): Promise<Project | null> =>
+        invoke('bots:import', profileId),
       /** Make a bot from a file sent through the remote link (remote/upload.ts), given by its path there. */
-      importUploaded: (file: string): Promise<Project> => invoke('bots:importUploaded', file),
+      importUploaded: (file: string, profileId: string): Promise<Project> =>
+        invoke('bots:importUploaded', file, profileId),
       /** Tell when anything in the bot's folder changes, and what, until unwatch. */
       watch: (projectId: string): Promise<void> => invoke('bots:watch', projectId),
       unwatch: (projectId: string): Promise<void> => invoke('bots:unwatch', projectId),

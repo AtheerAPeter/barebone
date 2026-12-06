@@ -97,8 +97,12 @@ function loadState(): AppState {
  * projects, and the tabs of the user's own browser, go in the default profile,
  * whose browser keeps the logins from then (see partitionFor in browser.ts).
  */
-function withProfiles(saved: Partial<AppState> & { browserTabs?: SavedTabs }): AppState {
+function withProfiles(
+  saved: Partial<AppState> & { browserTabs?: SavedTabs; profileId?: string }
+): AppState {
   const { browserTabs, ...rest } = saved
+  // The profile every window showed, saved before each window picked its own.
+  delete rest.profileId
   const profiles: Profile[] = saved.profiles?.length
     ? saved.profiles
     : [{ id: DEFAULT_PROFILE, name: 'Default', createdAt: Date.now(), browserTabs }]
@@ -106,10 +110,7 @@ function withProfiles(saved: Partial<AppState> & { browserTabs?: SavedTabs }): A
     ...p,
     profileId: p.profileId ?? DEFAULT_PROFILE
   }))
-  const profileId = profiles.some((p) => p.id === saved.profileId)
-    ? saved.profileId!
-    : profiles[0].id
-  return { ...rest, profiles, profileId, projects, chats: saved.chats ?? [] }
+  return { ...rest, profiles, projects, chats: saved.chats ?? [] }
 }
 
 /** Say that the saved projects and chats could not be read, if so (see loadState). */
@@ -284,11 +285,6 @@ export function setRecording(on: boolean): void {
   scheduleFlush()
 }
 
-/** The profile the window shows. */
-export function activeProfile(): Profile {
-  return state.profiles.find((p) => p.id === state.profileId)!
-}
-
 /** The profile a chat is in: its project's. */
 export function profileOf(chatId: string): string {
   return getProject(getChat(chatId).projectId).profileId
@@ -318,16 +314,9 @@ export function renameProfile(profileId: string, name: string): void {
   scheduleFlush()
 }
 
-/** Show a profile in the window. */
-export function setActiveProfile(profileId: string): void {
-  state.profileId = getProfile(profileId).id
-  scheduleFlush()
-}
-
 /**
  * Remove a profile and its projects with their chats; stop the chats first
- * (see deleteChat in index.ts). The last profile stays. If it was the active
- * one, the first left becomes active.
+ * (see deleteChat in index.ts). The last profile stays.
  */
 export function removeProfile(profileId: string): void {
   getProfile(profileId)
@@ -336,19 +325,21 @@ export function removeProfile(profileId: string): void {
     removeProject(project.id)
   }
   state.profiles = state.profiles.filter((p) => p.id !== profileId)
-  if (state.profileId === profileId) state.profileId = state.profiles[0].id
   scheduleFlush()
 }
 
-function getProfile(profileId: string): Profile {
+export function getProfile(profileId: string): Profile {
   const profile = state.profiles.find((p) => p.id === profileId)
   if (!profile) throw new Error(`Unknown profile ${profileId}`)
   return profile
 }
 
-/** Keep the tabs of the user's own browser (OWN_BROWSER), which is the active profile's. */
-export function setBrowserTabs(tabs: SavedTabs): void {
-  activeProfile().browserTabs = tabs
+/** Keep the tabs of a profile's user's own browser (ownBrowser in shared/types). */
+export function setBrowserTabs(profileId: string, tabs: SavedTabs): void {
+  const profile = state.profiles.find((p) => p.id === profileId)
+  // A removed profile's browser may still be closing its pages.
+  if (!profile) return
+  profile.browserTabs = tabs
   scheduleFlush()
 }
 

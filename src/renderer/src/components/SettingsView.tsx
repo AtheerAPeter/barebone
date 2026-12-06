@@ -12,6 +12,7 @@ import {
 } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { isMac, TALK_KEY } from '../lib/platform'
+import { useProfile } from '../lib/profile'
 import { useRemoteStatus } from '../lib/remote'
 import { useTelegramStatus } from '../lib/telegram'
 import { useLook } from '../lib/look'
@@ -108,7 +109,6 @@ export function SettingsView({
   voices,
   music,
   profiles,
-  profileId,
   onProvidersChange
 }: {
   name: string | undefined
@@ -121,12 +121,12 @@ export function SettingsView({
   voices: Voices
   music: boolean
   profiles: Profile[]
-  /** The profile the window shows. */
-  profileId: string
   onProvidersChange: () => void
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [section, setSection] = useState<Group>('General')
+  /** The profile this window shows. */
+  const profile = useProfile()
   /** The setting whose fields are open in a dialog. */
   const [open, setOpen] = useState<string>()
   const [hints, setHints] = useState<KeyHints>({})
@@ -236,13 +236,14 @@ export function SettingsView({
           Each profile has its own projects and chats, and its own built-in browser, with its own
           cookies and logins: a site you sign in to in one profile stays signed out in the others.
           Settings, providers and keys are shared. Chats in other profiles keep working while you
-          switch; the gear menu in the sidebar switches too.
+          switch; the gear menu in the sidebar switches too. Switching changes only this window: a
+          phone on the remote link shows the profile it picked.
         </p>
       ),
-      status: profiles.find((p) => p.id === profileId)?.name,
+      status: profiles.find((p) => p.id === profile.id)?.name,
       panel: {
         label: 'Manage',
-        body: <ProfilesBody profiles={profiles} profileId={profileId} />
+        body: <ProfilesBody profiles={profiles} />
       }
     },
     {

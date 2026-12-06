@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NAME_MAX, type Profile } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
+import { useProfile } from '../lib/profile'
 import { RowMenu } from './RowMenu'
 
 /**
@@ -8,14 +9,9 @@ import { RowMenu } from './RowMenu'
  * renamed, switched to and deleted here. It is the body of Settings' Profiles
  * row; the explanation sits above it.
  */
-export function ProfilesBody({
-  profiles,
-  profileId
-}: {
-  profiles: Profile[]
-  /** The profile the window shows. */
-  profileId: string
-}): React.JSX.Element {
+export function ProfilesBody({ profiles }: { profiles: Profile[] }): React.JSX.Element {
+  /** The profile this window shows; switching changes only this window's. */
+  const shown = useProfile()
   /** The profile being renamed, or 'new' while one is added. */
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState<string>()
@@ -49,14 +45,10 @@ export function ProfilesBody({
             <div className="provider-row" key={profile.id}>
               <div className="provider-row-text">
                 <span className="provider-row-name">{profile.name}</span>
-                {profile.id === profileId && <span className="provider-row-detail">In use</span>}
+                {profile.id === shown.id && <span className="provider-row-detail">In use</span>}
               </div>
-              {profile.id !== profileId && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => act(() => window.api.profiles.switch(profile.id))}
-                >
+              {profile.id !== shown.id && (
+                <button type="button" className="btn" onClick={() => shown.pick(profile.id)}>
                   Switch
                 </button>
               )}

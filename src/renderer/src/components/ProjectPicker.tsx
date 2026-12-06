@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import type { FolderSuggestions, Project } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { useOverlay } from '../lib/overlays'
+import { useProfile } from '../lib/profile'
 import { shortcut, shortcutHeld } from '../lib/platform'
 import { menusAsSheets, touchScreen } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
@@ -67,6 +68,8 @@ export function ProjectPicker({
   const backdropRef = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLDivElement>(null)
   const asSheet = menusAsSheets()
+  /** A folder opened here is a project in the profile this window shows. */
+  const profile = useProfile()
   useOverlay(ref, true)
   useSheetSwipe(ref, { enabled: asSheet && !leaving, onDismiss: onClose, scrimRef: backdropRef })
 
@@ -103,7 +106,7 @@ export function ProjectPicker({
   async function openFolder(path: string): Promise<void> {
     setError(undefined)
     try {
-      onPick((await window.api.addProjectAt(path)).id)
+      onPick((await window.api.addProjectAt(path, profile.id)).id)
     } catch (e) {
       setError(errorMessage(e))
     }
@@ -126,7 +129,7 @@ export function ProjectPicker({
     if (i < 0) return
     if (i < shown.length) return onPick(shown[i].id)
     if (!canOpen) return goInto('~')
-    const added = await window.api.addProject()
+    const added = await window.api.addProject(profile.id)
     if (added) onPick(added.id)
   }
 
