@@ -72,8 +72,9 @@ const BROADCAST = new Set([
   'bots:changed',
   // The user's look.css: the pages draw it as the Mac's window does.
   'look:changed',
-  // On a server its paired devices set the link up (remote/index.ts); a Mac's are not told.
-  ...(HEADLESS ? ['remote:status'] : [])
+  // On a server its paired devices set the link up (remote/index.ts) and update it
+  // (main/updates.ts); a Mac's are not told.
+  ...(HEADLESS ? ['remote:status', 'update:available'] : [])
 ])
 
 /** What a bot's dashboard asks its folder with: its files, a record to save, and the browser's question before that. */

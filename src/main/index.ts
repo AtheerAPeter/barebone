@@ -2,6 +2,7 @@
 import './former-name'
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeTheme, protocol } from 'electron'
 import { handle, handleAs, listen, MAC_ONLY, onCallerGone, type Caller } from './remote/registry'
+import { HEADLESS } from './remote/config'
 import { Terminals } from './terminals'
 import { registerFileManager } from './file-manager'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
@@ -944,8 +945,9 @@ function registerIpc(browser: BuiltinBrowser): void {
   handle('state:get', () => store.getState())
   handle('app:version', () => app.getVersion())
   handle('update:available', () => availableUpdate())
-  handle('update:check', () => checkForUpdates(), MAC_ONLY)
-  handle('update:install', () => installUpdate(), MAC_ONLY)
+  // On a server its paired devices are the only way to update it.
+  handle('update:check', () => checkForUpdates(), HEADLESS ? undefined : MAC_ONLY)
+  handle('update:install', () => installUpdate(), HEADLESS ? undefined : MAC_ONLY)
   handle('exa:keyHint', () => exaKeyHint())
   handle('exa:setKey', (key: string | null) => setExaKey(key))
   handle('voice:keyHint', () => voiceKeyHint())
