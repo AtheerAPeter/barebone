@@ -2063,6 +2063,8 @@ html.remote .remote-browser.wide .rb-notice {
     flex-direction: column;
     overflow: hidden;
     padding-top: 4px;
+    /* Pinned to both sides here: the Mac's centering shift (styles.css) would push it half off. */
+    transform: none;
   }
 
   html.remote .settings-dialog-body {
