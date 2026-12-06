@@ -626,7 +626,9 @@ export default function App(): React.JSX.Element {
         {view === 'skills' ? (
           <SkillsView key={project?.id} project={project} />
         ) : view === 'files' ? (
-          <FilesView />
+          <FilesView
+            onOpenProject={async (path) => newChat((await window.api.addProjectAt(path)).id)}
+          />
         ) : view === 'terminal' ? (
           <TerminalView />
         ) : view === 'browser' ? (

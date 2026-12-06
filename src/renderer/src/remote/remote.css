@@ -2081,6 +2081,12 @@ html.remote .remote-browser.wide .rb-notice {
     justify-content: center;
   }
 
+  html.remote .btn.palette-open {
+    height: 40px;
+    padding: 0 18px;
+    font-size: 15px;
+  }
+
   /* Liquid Glass on every bottom sheet menu & picker. */
   html.remote .picker-menu,
   html.remote .picker-menu[data-side='below'],

@@ -55,7 +55,12 @@ const LONG_PRESS_MS = 500
 
 const fm = (): typeof window.api.fileManager => window.api.fileManager
 
-export function FilesView(): React.JSX.Element {
+export function FilesView({
+  onOpenProject
+}: {
+  /** Open a folder as a project and start a chat there. */
+  onOpenProject: (path: string) => Promise<void>
+}): React.JSX.Element {
   const [home, setHome] = useState<string>()
   const [favorites, setFavorites] = useState<string[]>([])
   const [listing, setListing] = useState<FolderListing>()
@@ -201,6 +206,10 @@ export function FilesView(): React.JSX.Element {
     const path = join(folder ?? '/', entry.name)
     return tidy([
       { name: 'Open', onSelect: () => open(entry) },
+      entry.folder && {
+        name: 'Open as Project',
+        onSelect: () => void change(() => onOpenProject(path))
+      },
       null,
       { name: 'Rename', onSelect: () => setPrompt({ kind: 'rename', entry }) },
       { name: 'Move to…', onSelect: () => setPrompt({ kind: 'move', entry }) },
@@ -216,6 +225,10 @@ export function FilesView(): React.JSX.Element {
   /** What can be done in the folder itself: its menu, and the toolbar's ⋯. */
   const folderMenu = (): MenuEntries =>
     tidy([
+      folder
+        ? { name: 'Open as Project', onSelect: () => void change(() => onOpenProject(folder)) }
+        : false,
+      null,
       { name: 'New Folder', onSelect: () => setPrompt({ kind: 'new-folder' }) },
       { name: 'Upload Files…', onSelect: () => uploadRef.current?.click() },
       null,

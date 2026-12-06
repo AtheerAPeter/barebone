@@ -8034,6 +8034,14 @@ button,
   height: 16px;
 }
 
+/* A folder's Open, which opens it as a project; a click elsewhere on its row goes into it. */
+.btn.palette-open {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 .palette .project-style {
   margin: 2px 10px 6px 44px;
 }
