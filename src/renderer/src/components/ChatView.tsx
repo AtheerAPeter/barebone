@@ -11,6 +11,7 @@ import type {
   FormField,
   OrbLine,
   OrbState,
+  Prompt,
   Skill
 } from '../../../shared/types'
 import { AGENTS, formDefaults } from '../../../shared/types'
@@ -38,7 +39,8 @@ import { BotsContext } from '../lib/bots'
 import { ChatImages } from '../lib/chat-images'
 import { elapsed } from '../lib/time'
 import type { VoiceState } from '../lib/voice'
-import { Composer } from './Composer'
+import { Composer, type ComposerHandle } from './Composer'
+import { PinnedPrompts } from './PinnedPrompts'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
 import { touchScreen } from '../lib/touch'
@@ -84,6 +86,8 @@ interface ChatViewProps {
   composerTrailing?: React.ReactNode
   /** The chat's settings behind one button, in a sheet (Composer). */
   composerSettingsSheet?: boolean
+  /** The user's prompts, above the composer. */
+  prompts: Prompt[]
 }
 
 export function ChatView({
@@ -98,8 +102,10 @@ export function ChatView({
   hidden = false,
   composerLeading,
   composerTrailing,
-  composerSettingsSheet
+  composerSettingsSheet,
+  prompts
 }: ChatViewProps): React.JSX.Element {
+  const composerRef = useRef<ComposerHandle>(null)
   const [items, setItems] = useState<ChatItem[]>([])
   const [options, setOptions] = useState<AgentOption[]>()
   const [optionsError, setOptionsError] = useState<string>()
@@ -336,6 +342,7 @@ export function ChatView({
             <PullIcon width={18} height={18} />
           </button>
         )}
+        <PinnedPrompts prompts={prompts} onSend={(text) => composerRef.current?.send(text)} />
         {chat.background && <BackgroundStrip chatId={chat.id} background={chat.background} />}
         {chat.running && waitsForClick && onOpenBrowser && (
           <div className="background-strip">
@@ -352,6 +359,7 @@ export function ChatView({
           <TodoStrip entries={plan.entries} />
         )}
         <Composer
+          ref={composerRef}
           chat={chat}
           statuses={statuses}
           options={options}

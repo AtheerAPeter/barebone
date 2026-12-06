@@ -3227,6 +3227,126 @@ img.project-icon {
 }
 
 /*
+ * The user's prompts, small buttons over the composer: a click sends one. Then
+ * two circles: + adds a prompt, the pencil edits them (× on each deletes it).
+ */
+.pinned-prompts {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: var(--chat-width);
+  margin: 0 auto 4px;
+  padding: 0 4px;
+}
+
+/*
+ * The prompts scroll sideways, and fade out at an edge with more past it
+ * (PinnedPrompts measures which). The fade widths are typed, so they ease.
+ */
+@property --fade-start {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
+.pinned-prompts-list {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  /* Room for the focus ring, which the scrolling row would clip. */
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--fade-start),
+    #000 calc(100% - var(--fade-end)),
+    transparent
+  );
+  transition:
+    --fade-start 150ms ease,
+    --fade-end 150ms ease;
+}
+
+.pinned-prompts-list.more-start {
+  --fade-start: 48px;
+}
+
+.pinned-prompts-list.more-end {
+  --fade-end: 48px;
+}
+
+.btn.pinned-prompt {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 12px;
+  color: var(--text-soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.btn.pinned-prompt:hover {
+  color: var(--text);
+}
+
+/* Editing: the name opens the prompt, × deletes it. */
+.btn.pinned-prompt.editing {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 12px;
+}
+
+.pinned-prompt.editing > button {
+  height: 100%;
+}
+
+.pinned-prompt.editing > .pinned-prompt-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--text-muted);
+  border-radius: 50%;
+}
+
+.pinned-prompt.editing > .pinned-prompt-remove:hover {
+  background: var(--fill);
+  color: var(--text);
+}
+
+.btn.prompt-circle {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--text-muted);
+  border-radius: 50%;
+}
+
+.btn.prompt-circle:hover,
+.btn.prompt-circle.on {
+  color: var(--text);
+}
+
+.btn.prompt-circle.on {
+  background: var(--raised);
+}
+
+.pinned-prompts > .composer-error {
+  flex-shrink: 0;
+}
+
+/*
  * The user's messages sent while the agent works, until they join the chat:
  * a strip docked on the composer's top edge like the background strip, one
  * row each, its text over what it waits for.
@@ -6591,7 +6711,8 @@ a.workspace-review:hover {
   gap: 8px;
 }
 
-.settings-instructions textarea {
+.settings-instructions textarea,
+.prompt-form input {
   padding: 10px 14px;
   border: 0;
   outline: none;
@@ -6602,11 +6723,13 @@ a.workspace-review:hover {
   border-radius: var(--radius-lg);
 }
 
-.settings-instructions textarea::placeholder {
+.settings-instructions textarea::placeholder,
+.prompt-form input::placeholder {
   color: var(--placeholder);
 }
 
-.settings-instructions textarea:focus {
+.settings-instructions textarea:focus,
+.prompt-form input:focus {
   box-shadow:
     var(--glass-rim),
     0 0 0 4px var(--focus-ring);

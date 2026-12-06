@@ -24,6 +24,7 @@ import type {
   OrbState,
   WalkControl,
   Project,
+  Prompt,
   Rect,
   SkillScope,
   Theme,
@@ -875,6 +876,15 @@ function registerIpc(browser: BuiltinBrowser): void {
   })
   handle('instructions:set', (text: string) => {
     store.setInstructions(text)
+    stateChanged()
+  })
+  handle('prompts:save', (prompt: Omit<Prompt, 'id'> & { id?: string }) => {
+    const id = store.savePrompt(prompt)
+    stateChanged()
+    return id
+  })
+  handle('prompts:remove', (id: string) => {
+    store.removePrompt(id)
     stateChanged()
   })
   handle('annotations:set', (on: boolean) => {

@@ -598,6 +598,16 @@ export interface AppState {
   settledByUser?: boolean
   /** True when the user turned their custom look off (View → Custom Look); on when missing. */
   customLookOff?: boolean
+  /** The prompts above the composer, a click sends one; the defaults when missing (main/store). */
+  prompts?: Prompt[]
+}
+
+/** A prompt kept above the composer, to send again with a click. */
+export interface Prompt {
+  id: string
+  /** What its button says. */
+  name: string
+  text: string
 }
 
 /**

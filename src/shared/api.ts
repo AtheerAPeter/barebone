@@ -29,6 +29,7 @@ import type {
   OrbState,
   Profile,
   Project,
+  Prompt,
   RecordingRequest,
   RemoteBrowserView,
   RemotePairing,
@@ -106,6 +107,13 @@ export function makeApi(t: Transport) {
     setName: (name: string): Promise<void> => invoke('name:set', name),
     /** Save the instructions the app's own agent gets in new chats; empty removes them. */
     setInstructions: (text: string): Promise<void> => invoke('instructions:set', text),
+    /** The prompts above the composer (AppState.prompts). */
+    prompts: {
+      /** Add a prompt, or change the one with its id; resolves to its id. */
+      save: (prompt: Omit<Prompt, 'id'> & { id?: string }): Promise<string> =>
+        invoke('prompts:save', prompt),
+      remove: (id: string): Promise<void> => invoke('prompts:remove', id)
+    },
     /** Give agents the browser tools that draw on pages, and their skill, or take them away. */
     setAnnotations: (on: boolean): Promise<void> => invoke('annotations:set', on),
     /** Give agents the browser tools that record a tab as a video, or take them away. */

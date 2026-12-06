@@ -24,6 +24,7 @@ import {
   type ChatPermissions,
   type Profile,
   type Project,
+  type Prompt,
   type SavedTabs,
   type Theme,
   type VoiceModelId
@@ -174,6 +175,9 @@ if (!state.settledByUser) {
   writeJson(statePath, state)
 }
 
+// The prompts above the composer start with Resume. Seeded once: deleting it leaves the list empty.
+state.prompts ??= [{ id: 'resume', name: 'Resume', text: 'Continue where you left off.' }]
+
 const messages = new Map<string, ChatItem[]>()
 /**
  * Each project's prompt history (see shared/prompt-history.ts), built on the
@@ -241,6 +245,24 @@ export function setName(name: string): void {
 /** Save the user's instructions; empty removes them. */
 export function setInstructions(text: string): void {
   state.instructions = text.trim() || undefined
+  scheduleFlush()
+}
+
+/** Add a prompt above the composer, or change the one with its id. Returns its id. */
+export function savePrompt(prompt: Omit<Prompt, 'id'> & { id?: string }): string {
+  const name = prompt.name.trim()
+  const text = prompt.text.trim()
+  if (!name || !text) throw new Error('A prompt needs a name and a text.')
+  const saved: Prompt = { id: prompt.id ?? crypto.randomUUID(), name, text }
+  const prompts = state.prompts ?? []
+  const index = prompts.findIndex((p) => p.id === saved.id)
+  state.prompts = index < 0 ? [...prompts, saved] : prompts.with(index, saved)
+  scheduleFlush()
+  return saved.id
+}
+
+export function removePrompt(id: string): void {
+  state.prompts = (state.prompts ?? []).filter((p) => p.id !== id)
   scheduleFlush()
 }
 

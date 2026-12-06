@@ -1097,6 +1097,27 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 14px;
   }
 
+  /* The prompts over the composer, and their + and pencil: thumb-sized too. */
+  html.remote .btn.pinned-prompt {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+
+  html.remote .btn.pinned-prompt.editing {
+    padding: 0 4px 0 14px;
+  }
+
+  html.remote .pinned-prompt.editing > .pinned-prompt-remove {
+    width: 28px;
+    height: 28px;
+  }
+
+  html.remote .btn.prompt-circle {
+    width: 36px;
+    height: 36px;
+  }
+
   /* The composer: a 17px field in a taller pill, with 42–44px ends. */
   html.remote .composer-wrap {
     padding: 0 12px max(12px, env(safe-area-inset-bottom));

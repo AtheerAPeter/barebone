@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import {
   AGENTS,
   autoModeOn,
@@ -67,6 +75,13 @@ interface ComposerProps {
    * one button in the settings row, in a sheet from the bottom: a phone's.
    */
   settingsSheet?: boolean
+  ref?: React.Ref<ComposerHandle>
+}
+
+/** What the composer lets ChatView do to it. */
+export interface ComposerHandle {
+  /** Send one of the prompts above the composer as Enter would; what is typed stays. */
+  send: (prompt: string) => void
 }
 
 /** How much the agent may do without asking, per chat. */
@@ -144,7 +159,8 @@ export function Composer({
   onVoiceChange,
   leading,
   trailing,
-  settingsSheet = false
+  settingsSheet = false,
+  ref
 }: ComposerProps): React.JSX.Element {
   // ChatView is keyed by chat, so each chat's composer starts from its saved draft.
   const [text, setText] = useState(chat.draft ?? '')
@@ -444,6 +460,14 @@ export function Composer({
     const timer = setInterval(() => window.api.orb.level(level.current), LEVEL_MS)
     return () => clearInterval(timer)
   }, [folded, voice.state, level])
+
+  useImperativeHandle(ref, () => ({
+    send(prompt) {
+      if (status?.available === false) return
+      window.api.send(chat.id, prompt, [], false)
+      setHistory((current) => addPrompt(current, prompt))
+    }
+  }))
 
   /** Take a waiting message back into the composer, before what is typed there, to edit it. */
   async function editWaiting(id: string): Promise<void> {

@@ -8,7 +8,8 @@ import {
   type AgentStatus,
   type AgentId,
   type AppState,
-  type Project
+  type Project,
+  type Prompt
 } from '../../shared/types'
 import { Sidebar, type View } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
@@ -55,6 +56,9 @@ const PEEK_OUT_MS = 140
 
 /** In a browser through the remote link (main/remote); the browser panel is the Mac's own. */
 const REMOTE = window.api.remote
+
+/** The same empty list each render, so the chat does not redraw for a new one. */
+const NO_PROMPTS: Prompt[] = []
 
 /** The narrowest top bar that fits a bot's switch beside its name; below it the switch gets a row of its own. */
 const BOT_TABS_BESIDE = 600
@@ -681,6 +685,7 @@ export default function App(): React.JSX.Element {
                 )
               }
               composerSettingsSheet={thumbBar}
+              prompts={state.prompts ?? NO_PROMPTS}
               composerTrailing={
                 thumbBar && (
                   <button
