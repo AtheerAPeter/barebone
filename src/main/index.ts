@@ -6,7 +6,8 @@ import { HEADLESS } from './remote/config'
 import { Terminals } from './terminals'
 import { registerFileManager } from './file-manager'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import appIcon from '../../resources/icon.png?asset'
 import type {
@@ -813,6 +814,20 @@ function registerBotsIpc(): void {
     },
     MAC_ONLY
   )
+  // A bot file sent from a phone through the remote link, where there is no file dialog:
+  // uploaded first (remote/server.ts), so only a file in the uploads folder is taken.
+  handle('bots:importUploaded', async (file: string) => {
+    const uploads = join(app.getPath('userData'), 'attachments')
+    const folder = dirname(resolve(file))
+    if (dirname(folder) !== uploads) throw new Error('Send the bot file first.')
+    try {
+      const project = await importBot(file, store.activeProfile().id)
+      stateChanged()
+      return project
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
 
   // A bot's folder is watched while its dashboard or memory is open anywhere, so they show changes.
   const watching = new Map<string, { stop: () => void; by: Set<Caller> }>()

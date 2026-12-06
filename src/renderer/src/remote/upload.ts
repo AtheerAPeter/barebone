@@ -1,7 +1,7 @@
 import type { Attachment } from '../../../shared/types'
 
 /** Send a file to the Mac, where agents can read it; its attachment, with the path there. */
-export async function uploadFile(file: File): Promise<Attachment> {
+export async function uploadFile(file: File): Promise<Attachment & { path: string }> {
   const response = await fetch(`/api/upload?name=${encodeURIComponent(file.name || 'file')}`, {
     method: 'POST',
     body: file,

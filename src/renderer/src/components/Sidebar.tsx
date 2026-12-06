@@ -42,8 +42,11 @@ import {
   SettingsIcon,
   SidebarIcon,
   TerminalIcon,
-  TreeIcon
+  TreeIcon,
+  UploadIcon
 } from './icons'
+import { uploadFile } from '../remote/upload'
+import { errorMessage } from '../lib/errors'
 
 /** Settled chats listed before "Show more", and how many each click adds. */
 const SETTLED_PAGE = 20
@@ -156,6 +159,8 @@ export function Sidebar({
   /** Where the More menu (Skills, Files, Terminal, Browser…) is open, while it is. */
   const [more, setMore] = useState<MenuAt>()
   const moreMenu = useLeaving(more)
+  /** Through the link there is no file dialog: the phone picks the bot file here and sends it. */
+  const botFileRef = useRef<HTMLInputElement>(null)
   const theme = useThemeSwitch()
   /** On a phone through the link the sidebar is an interactive Liquid Glass left drawer. */
   const isDrawer = useMedia(PHONE) && window.api.remote
@@ -276,6 +281,21 @@ export function Sidebar({
 
   function toggleProject(projectId: string): void {
     setOpenProjects((current) => toggled(current, projectId))
+  }
+
+  /** The Mac asks for the file in its own dialog (and says itself when the file is not a bot). */
+  function importBot(): void {
+    if (window.api.remote) botFileRef.current?.click()
+    else void window.api.bots.importFromFile().then((made) => made && onOpenBot(made.id))
+  }
+
+  async function importBotFile(file: File): Promise<void> {
+    try {
+      const { path } = await uploadFile(file)
+      onOpenBot((await window.api.bots.importUploaded(path)).id)
+    } catch (e) {
+      alert(`The bot could not be imported: ${errorMessage(e)}`)
+    }
   }
 
   /**
@@ -817,6 +837,17 @@ export function Sidebar({
         </div>
         {sheet && settledSheet()}
       </div>
+      {/* No accept filter: iOS greys out files of an extension it does not know. The Mac checks the file. */}
+      <input
+        ref={botFileRef}
+        type="file"
+        hidden
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0]
+          e.currentTarget.value = ''
+          if (file) void importBotFile(file)
+        }}
+      />
       {moreMenu.shown && (
         <PopupMenu
           at={moreMenu.shown}
@@ -835,6 +866,7 @@ export function Sidebar({
                 ]
               : []),
             { name: 'Skills', icon: <BookIcon />, onSelect: () => onShow('skills') },
+            { name: 'Import bot…', icon: <UploadIcon />, onSelect: importBot },
             null,
             {
               name: byProject ? 'Group by status' : 'Group by project',

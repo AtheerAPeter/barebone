@@ -545,6 +545,8 @@ export function makeApi(t: Transport) {
       remove: (projectId: string): Promise<void> => invoke('bots:delete', projectId),
       /** Make a bot from such a file, which the user chooses; null when they chose none or it failed. */
       importFromFile: (): Promise<Project | null> => invoke('bots:import'),
+      /** Make a bot from a file sent through the remote link (remote/upload.ts), given by its path there. */
+      importUploaded: (file: string): Promise<Project> => invoke('bots:importUploaded', file),
       /** Tell when anything in the bot's folder changes, and what, until unwatch. */
       watch: (projectId: string): Promise<void> => invoke('bots:watch', projectId),
       unwatch: (projectId: string): Promise<void> => invoke('bots:unwatch', projectId),
