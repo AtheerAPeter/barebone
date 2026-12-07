@@ -22,6 +22,19 @@ html.remote body {
   background: var(--panel-main);
 }
 
+/*
+ * Installed on the home screen, iOS makes the viewport a status bar shorter
+ * than the screen, so the app would end above the bottom; the large viewport
+ * is the whole screen.
+ */
+@media (display-mode: standalone) {
+  html.remote,
+  html.remote body,
+  html.remote #root {
+    height: 100lvh;
+  }
+}
+
 html.remote body {
   /* Replies can be selected and copied, as on any page. */
   user-select: text;
@@ -1122,7 +1135,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   /* The composer: a 17px field in a taller pill, with 42–44px ends. */
   html.remote .composer-wrap {
-    padding: 0 12px max(12px, env(safe-area-inset-bottom));
+    padding: 0 12px max(12px, env(safe-area-inset-bottom) - 16px);
   }
 
   html.remote .composer {
@@ -2132,6 +2145,8 @@ html.remote .remote-browser.wide .rb-notice {
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
     scroll-snap-type: x proximity;
+    /* Snapped tiles keep the strip's padding, so the first one's ring is not cut. */
+    scroll-padding-inline: 10px;
     border-bottom: 0.5px solid var(--lg-border, var(--border));
   }
 
