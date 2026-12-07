@@ -15,6 +15,23 @@
  * Light is the same design in white.
  */
 
+/*
+ * Arabic letters in Alexandria, bundled so it works offline and on the phone.
+ * Only its Arabic file, limited to the Arabic blocks and the joiners that
+ * shape them, so English keeps the system font.
+ */
+@font-face {
+  font-family: 'Alexandria Arabic';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/alexandria/files/alexandria-arabic-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FEFF,
+    U+102E0-102FF, U+10E60-10E7F, U+10EC0-10EFF, U+1EE00-1EEFF;
+}
+
 :root {
   /* Text on the accent is white; --accent-text is the shade readable as text. */
   --accent: #2f6fed;
@@ -163,7 +180,14 @@
   --chat-width: 768px;
   /* The sidebar's width, which it also slides out by when hidden. */
   --sidebar-width: 260px;
-  --sans: ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, Arial, sans-serif;
+  /*
+   * Arabic first, which covers Arabic letters only. No Arial: system-ui has no
+   * Arabic or Hebrew letters, so Chromium takes them from the next family that
+   * has them, and Arial's are small and cramped. Without it Hebrew gets the
+   * system's own (SF Hebrew on macOS).
+   */
+  --sans:
+    'Alexandria Arabic', ui-sans-serif, -apple-system, system-ui, 'Segoe UI', Helvetica, sans-serif;
   --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
   color-scheme: light;
 }
@@ -1696,6 +1720,8 @@ img.project-icon {
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  /* Each line in its own language's direction: Arabic right to left, English left to right. */
+  unicode-bidi: plaintext;
   /* A tight corner at the speaker's side. */
   border-radius: var(--radius-bubble) var(--radius-bubble) 8px var(--radius-bubble);
   box-shadow: var(--bubble-edge);
@@ -1720,6 +1746,7 @@ img.project-icon {
 /* A short thought between tool calls: the agent telling what it does, so it reads like its messages. */
 .note {
   padding: 0 4px;
+  unicode-bidi: plaintext;
 }
 
 .thinking-body {
@@ -2709,9 +2736,10 @@ img.project-icon {
   margin: 0 0 14px;
 }
 
+/* Start-side, so an Arabic list hangs its bullets on the right. */
 .markdown ul,
 .markdown ol {
-  padding-left: 24px;
+  padding-inline-start: 24px;
 }
 
 .markdown li + li {
@@ -2778,8 +2806,9 @@ img.project-icon {
 /* A quote hangs off an accent hairline; a rule is a hairline with room. */
 .markdown blockquote {
   margin: 0 0 14px;
-  padding: 2px 0 2px 14px;
-  border-left: 3px solid var(--border-strong);
+  padding-block: 2px;
+  padding-inline: 14px 0;
+  border-inline-start: 3px solid var(--border-strong);
   color: var(--text-soft);
 }
 
@@ -2835,7 +2864,7 @@ img.project-icon {
 
 .markdown th {
   font-weight: 600;
-  text-align: left;
+  text-align: start;
   /* A quiet header band separates the labels from the values without a glyph. */
   background: var(--fill);
 }
@@ -3639,6 +3668,12 @@ img.project-icon {
   background: transparent;
   font-size: 16px;
   line-height: 24px;
+}
+
+/* Each line in its own language's direction, as the message will show once sent. */
+.composer textarea,
+.composer-suggestion {
+  unicode-bidi: plaintext;
 }
 
 /* One line, cut with an ellipsis: wrapped, it would make an empty composer two lines tall. */
