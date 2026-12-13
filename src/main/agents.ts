@@ -41,26 +41,24 @@ import {
   browserMcpEndpoint,
   browserMcpServer,
   BROWSER_GUIDANCE,
+  BROWSER_SERVER,
+  chatKey,
   chatsMcpEndpoint,
   chatsMcpServer,
+  CHATS_GUIDANCE,
+  CHATS_SERVER,
   devicesMcpEndpoint,
   devicesMcpServer,
-  SERVER_NAME as BROWSER_SERVER
-} from './browser-mcp'
-import { SERVER_NAME as DEVICES_SERVER } from './devices-mcp'
-import {
-  chatKey,
-  CHATS_GUIDANCE,
+  DEVICES_SERVER,
   formatDuration,
   fromChatPrompt,
   MAX_FROM_CHATS,
-  SERVER_NAME as CHATS_SERVER,
   type ChatListing,
   type ChatsApi,
   type ModelChoice,
   type ModelsListing,
   type Timer
-} from './chats-mcp'
+} from './mcp-hub'
 import { listSkills, REMOTE_SKILL } from './skills'
 import * as bots from './bots'
 import { resolveProjectFile } from './files'
@@ -84,6 +82,7 @@ import {
   approvalText,
   approve,
   APPROVAL_WAIT_MS,
+  clearApproval,
   type Approval,
   type ApprovalOptions
 } from './approvals'
@@ -867,6 +866,12 @@ class AgentProcess implements AgentBackend {
     this.stoppingOwn.clear()
     this.backgroundWork.clear()
     this.reports.clear()
+    this.commandOutputs.clear()
+    this.retryNotices.clear()
+    this.stalled.clear()
+    this.activity.clear()
+    this.firstPromptInstructions.clear()
+    this.stopBeforeSend.clear()
     this.notedSessions.clear()
     this.compacted.clear()
     // Subagents still at work (in the background) ended with the process.
@@ -1261,6 +1266,11 @@ class AgentProcess implements AgentBackend {
     await this.opening.get(chatId)?.catch(() => undefined)
     const chat = store.getChat(chatId)
     this.options.delete(chatId)
+    this.retryNotices.delete(chatId)
+    this.stalled.delete(chatId)
+    this.activity.delete(chatId)
+    this.firstPromptInstructions.delete(chatId)
+    this.stopBeforeSend.delete(chatId)
     const connection = this.connection
     if (!chat.sessionId || !connection) return
     const sessionId = chat.sessionId
@@ -1497,7 +1507,7 @@ class AgentProcess implements AgentBackend {
       this.stop(
         `${this.agent} did not stop a chat's turn within ${CANCEL_TIMEOUT_MS / 1000} seconds, so it was restarted, which ended every chat it was working in. Send your message again to continue.`
       )
-    }, CANCEL_TIMEOUT_MS)
+    }, CANCEL_TIMEOUT_MS).unref()
   }
 
   private emit(chatId: string, item: ChatItem): void {
@@ -1787,8 +1797,14 @@ class AgentProcess implements AgentBackend {
   ): string | undefined {
     const chunk = meta?.terminal_output_delta as { data?: unknown } | undefined
     const exit = meta?.terminal_exit as { exit_code?: unknown } | undefined
+    const MAX_COMMAND_OUTPUT = 128 * 1024
     let printed = this.commandOutputs.get(toolCallId)
-    if (typeof chunk?.data === 'string') printed = (printed ?? '') + chunk.data
+    if (typeof chunk?.data === 'string') {
+      printed = (printed ?? '') + chunk.data
+      if (printed.length > MAX_COMMAND_OUTPUT) {
+        printed = printed.slice(-MAX_COMMAND_OUTPUT)
+      }
+    }
     if (typeof exit?.exit_code === 'number' && exit.exit_code !== 0) {
       printed = `${printed?.trimEnd() ?? ''}\nExit code ${exit.exit_code}`.trimStart()
     }
@@ -2518,6 +2534,14 @@ export class AgentManager implements ChatsApi {
     this.clearTimer(chatId)
     this.owesReport.delete(chatId)
     this.turnEnds.delete(chatId)
+    this.seesWindow.delete(chatId)
+    this.ownTurns.delete(chatId)
+    this.steering.delete(chatId)
+    this.joining.delete(chatId)
+    this.approvals.get(chatId)?.abort()
+    this.approvals.delete(chatId)
+    this.recentChats = this.recentChats.filter((id) => id !== chatId)
+    clearApproval(chatId)
     const chat = store.getChat(chatId)
     if (chat.running) await this.cancel(chatId)
     await this.processFor(chatId).release(chatId)

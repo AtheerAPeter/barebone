@@ -4,7 +4,6 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { commandVersion } from '../shell-env'
 import { getJson, MODELS_DEV_URL, readJson, savedCatalog } from './catalog'
-import { opencodeMcpServers, opencodeV2McpServers } from './mcp-config'
 import type { Provider, Source } from './provider'
 import type { Model } from './wire'
 
@@ -369,6 +368,7 @@ export const openCode: Provider = {
     return recent ? { source: recent.providerID, model: recent.modelID } : undefined
   },
   async mcpServers(cwd) {
+    const { opencodeMcpServers, opencodeV2McpServers } = await import('./mcp-config')
     return ((await opencodeMajor()) ?? 1) >= 2 ? opencodeV2McpServers(cwd) : opencodeMcpServers(cwd)
   }
 }

@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -30,6 +31,7 @@ import { touchScreen } from '../lib/touch'
 import { useLeaving } from '../lib/leaving'
 import { useSheetSwipe } from '../lib/gestures'
 import { addPrompt } from '../../../shared/prompt-history'
+import { getCachedHistory, setCachedHistory } from '../lib/chat-cache'
 import { LevelMeter } from './LevelMeter'
 import { LimitsMeter } from './LimitsMeter'
 import { writePref } from '../lib/prefs'
@@ -103,10 +105,10 @@ const AUTO_MODE = {
     'Claude Code checks each action and blocks risky ones; asks you when it keeps blocking'
 }
 
+const CLAUDE_PERMISSION_MODES = [PERMISSION_MODES[0], AUTO_MODE, ...PERMISSION_MODES.slice(1)]
+
 function permissionModes(chat: Chat): typeof PERMISSION_MODES {
-  return chat.agent === 'claude'
-    ? [PERMISSION_MODES[0], AUTO_MODE, ...PERMISSION_MODES.slice(1)]
-    : PERMISSION_MODES
+  return chat.agent === 'claude' ? CLAUDE_PERMISSION_MODES : PERMISSION_MODES
 }
 
 function permissionMode(chat: Chat): string {
@@ -145,7 +147,7 @@ function promptSuggestion(history: string[], text: string): string {
   return ''
 }
 
-export function Composer({
+export const Composer = memo(function Composer({
   chat,
   statuses,
   options,
@@ -243,12 +245,16 @@ export function Composer({
   const menuOpen = trigger !== undefined && menuDismissed !== `${caret}:${text}`
 
   // What the user sent in this project's chats, for completing what they type.
-  const [history, setHistory] = useState<string[]>([])
+  const [history, setHistory] = useState<string[]>(() => getCachedHistory(chat.projectId) ?? [])
   useEffect(() => {
     let cancelled = false
     window.api.promptHistory(chat.projectId).then((saved) => {
-      // Anything sent before the history arrived stays on top of it.
-      if (!cancelled) setHistory((sent) => sent.reduceRight(addPrompt, saved))
+      if (cancelled) return
+      setHistory((sent) => {
+        const merged = sent.reduceRight(addPrompt, saved)
+        setCachedHistory(chat.projectId, merged)
+        return merged
+      })
     })
     return () => {
       cancelled = true
@@ -325,7 +331,8 @@ export function Composer({
     requestAnimationFrame(() => textareaRef.current?.setSelectionRange(next.length, next.length))
   }
 
-  // Grow with content, the suggestion included, up to a limit.
+  // Cache one-line height so resize() avoids calling getComputedStyle() on every keystroke.
+  const oneLineRef = useRef<number | null>(null)
   const resize = useCallback(() => {
     const el = textareaRef.current
     if (!el) return
@@ -337,9 +344,15 @@ export function Composer({
     }
     el.style.height = 'auto'
     if (shown) shown.style.height = 'auto'
-    const style = getComputedStyle(el)
-    const oneLine =
-      parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+    let oneLine = oneLineRef.current
+    if (oneLine === null) {
+      const style = getComputedStyle(el)
+      oneLine =
+        parseFloat(style.lineHeight) +
+        parseFloat(style.paddingTop) +
+        parseFloat(style.paddingBottom)
+      oneLineRef.current = oneLine
+    }
     const content = Math.max(el.scrollHeight, shown?.scrollHeight ?? 0)
     const wraps = content > oneLine + 1
     setExpanded((was) => el.value !== '' && (was || wraps))
@@ -361,17 +374,21 @@ export function Composer({
     const el = textareaRef.current
     if (!el) return
     let width = el.clientWidth
+    const onResize = (): void => {
+      oneLineRef.current = null
+      resize()
+    }
     const observer = new ResizeObserver(() => {
       if (el.clientWidth === width) return
       width = el.clientWidth
-      resize()
+      onResize()
     })
     observer.observe(el)
     const media = window.matchMedia('(max-width: 700px)')
-    media.addEventListener('change', resize)
+    media.addEventListener('change', onResize)
     return () => {
       observer.disconnect()
-      media.removeEventListener('change', resize)
+      media.removeEventListener('change', onResize)
     }
   }, [resize])
 
@@ -421,7 +438,11 @@ export function Composer({
   function submit(queued = false): void {
     if (!canSend) return
     window.api.send(chat.id, text.trim(), attachments, queued)
-    setHistory((current) => addPrompt(current, text))
+    setHistory((current) => {
+      const next = addPrompt(current, text)
+      setCachedHistory(chat.projectId, next)
+      return next
+    })
     setText('')
     setAttachments([])
     setCaret(0)
@@ -465,7 +486,11 @@ export function Composer({
     send(prompt) {
       if (status?.available === false) return
       window.api.send(chat.id, prompt, [], false)
-      setHistory((current) => addPrompt(current, prompt))
+      setHistory((current) => {
+        const next = addPrompt(current, prompt)
+        setCachedHistory(chat.projectId, next)
+        return next
+      })
     }
   }))
 
@@ -491,26 +516,39 @@ export function Composer({
    * Anything else the agent offers is ignored, including mode: chats always
    * run in build mode.
    */
-  const effort = options?.find((o) => o.category === 'thought_level')
-  const switches = options?.filter((o) => o.type === 'boolean') ?? []
-  const persona = options?.find((o) => o.category === 'agent' && o.type !== 'boolean')
+  const effort = useMemo(() => options?.find((o) => o.category === 'thought_level'), [options])
+  const switches = useMemo(() => options?.filter((o) => o.type === 'boolean') ?? [], [options])
+  const persona = useMemo(
+    () => options?.find((o) => o.category === 'agent' && o.type !== 'boolean'),
+    [options]
+  )
+  const personaValues = useMemo(
+    () =>
+      persona?.values.map((v) =>
+        v.value === 'default' ? { ...v, name: `Default ${persona.name.toLowerCase()}` } : v
+      ),
+    [persona]
+  )
   /** Who the message goes to: the agent, or for the custom providers the chat's provider. */
-  const source = modelOptions(options ?? []).source
+  const { source, model: modelOption } = useMemo(() => modelOptions(options ?? []), [options])
   const addressee =
     (chat.agent === 'custom-api' &&
       source?.values.find((v) => v.value === source.currentValue)?.name) ||
     AGENTS.find((a) => a.id === chat.agent)?.label
 
   /** Apply a model picked in the model picker, with its provider when it has one. */
-  async function pickModel(agent: AgentId, settings: [string, string][]): Promise<void> {
-    if (agent !== chat.agent) return onAgentChange(agent, Object.fromEntries(settings))
-    // In order: the model list depends on the provider set before it.
-    for (const [optionId, value] of settings) {
-      if (options?.find((o) => o.id === optionId)?.currentValue !== value) {
-        await onOptionChange(optionId, value)
+  const pickModel = useCallback(
+    async (agent: AgentId, settings: [string, string][]): Promise<void> => {
+      if (agent !== chat.agent) return onAgentChange(agent, Object.fromEntries(settings))
+      // In order: the model list depends on the provider set before it.
+      for (const [optionId, value] of settings) {
+        if (options?.find((o) => o.id === optionId)?.currentValue !== value) {
+          await onOptionChange(optionId, value)
+        }
       }
-    }
-  }
+    },
+    [chat.agent, onAgentChange, onOptionChange, options]
+  )
   const error = status?.error ?? optionsError
 
   /**
@@ -520,6 +558,17 @@ export function Composer({
    * permissions are icons: one row of buttons, as on a phone.
    */
   const thinking = !settingsSheet && (effort || switches.length > 0)
+  const modelBadge = useMemo(
+    () => (thinking && effort ? <EffortLevel option={effort} /> : undefined),
+    [thinking, effort]
+  )
+  const modelFooter = useMemo(
+    () =>
+      thinking ? (
+        <EffortControls option={effort} switches={switches} onChange={onOptionChange} titled />
+      ) : undefined,
+    [thinking, effort, switches, onOptionChange]
+  )
   const modelPicker = (
     <ModelPicker
       agent={chat.agent}
@@ -528,12 +577,8 @@ export function Composer({
       options={options}
       agentFixed={chat.running}
       onChange={pickModel}
-      badge={thinking && effort ? <EffortLevel option={effort} /> : undefined}
-      footer={
-        thinking ? (
-          <EffortControls option={effort} switches={switches} onChange={onOptionChange} titled />
-        ) : undefined
-      }
+      badge={modelBadge}
+      footer={modelFooter}
     />
   )
   const effortPicker = (effort || switches.length > 0) && (
@@ -544,16 +589,14 @@ export function Composer({
       showLevel={settingsSheet}
     />
   )
-  const personaPicker = persona && (
+  const personaPicker = persona && personaValues && (
     <Picker
       title={persona.name}
       icon={<PersonaIcon width={15} height={15} />}
       iconOnly={!settingsSheet}
       value={persona.currentValue}
       // Claude Code's "Default" says nothing on its own beside the other pickers.
-      values={persona.values.map((v) =>
-        v.value === 'default' ? { ...v, name: `Default ${persona.name.toLowerCase()}` } : v
-      )}
+      values={personaValues}
       onChange={(value) => void onOptionChange(persona.id, value)}
     />
   )
@@ -589,7 +632,6 @@ export function Composer({
     />
   )
   /** The model's name on the settings button, else the agent's. */
-  const modelOption = modelOptions(options ?? []).model
   const modelName =
     modelOption?.values.find((v) => v.value === modelOption.currentValue)?.name ??
     AGENTS.find((a) => a.id === chat.agent)?.label ??
@@ -892,7 +934,7 @@ export function Composer({
       )}
     </>
   )
-}
+})
 
 /** One of the settings sheet's rows: its name, and the setting's own picker. Tapping anywhere on the row opens it. */
 function SheetRow({

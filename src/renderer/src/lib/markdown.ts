@@ -9,7 +9,40 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+/** Bounded LRU cache for rendered markdown HTML so revisiting chats and re-renders are O(1). */
+const MAX_CACHE_ENTRIES = 400
+const MAX_CACHE_CHARS = 4_000_000
+const htmlCache = new Map<string, string>()
+let cachedChars = 0
+
+/** Reused detached container so renderMarkdown never allocates a fresh div per call. */
+let scratchRoot: HTMLDivElement | undefined
+
+function rememberHtml(source: string, output: string): void {
+  const cost = source.length + output.length
+  if (cost > MAX_CACHE_CHARS / 2) return
+  if (htmlCache.has(source)) {
+    const prev = htmlCache.get(source)!
+    cachedChars -= source.length + prev.length
+    htmlCache.delete(source)
+  }
+  htmlCache.set(source, output)
+  cachedChars += cost
+  while (htmlCache.size > MAX_CACHE_ENTRIES || cachedChars > MAX_CACHE_CHARS) {
+    const oldest = htmlCache.entries().next().value
+    if (!oldest) break
+    htmlCache.delete(oldest[0])
+    cachedChars -= oldest[0].length + oldest[1].length
+  }
+}
+
 export function renderMarkdown(source: string): string {
+  const cached = htmlCache.get(source)
+  if (cached !== undefined) {
+    htmlCache.delete(source)
+    htmlCache.set(source, cached)
+    return cached
+  }
   const html = marked.parse(source, { async: false, gfm: true, breaks: false })
   const fragment = DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true })
   // Each paragraph, list, quote and table reads in its own language's direction:
@@ -19,7 +52,10 @@ export function renderMarkdown(source: string): string {
   for (const block of fragment.children) {
     if (block.tagName !== 'PRE') block.setAttribute('dir', 'auto')
   }
-  const root = document.createElement('div')
-  root.append(fragment)
-  return root.innerHTML
+  scratchRoot ??= document.createElement('div')
+  scratchRoot.replaceChildren(fragment)
+  const output = scratchRoot.innerHTML
+  scratchRoot.replaceChildren()
+  rememberHtml(source, output)
+  return output
 }

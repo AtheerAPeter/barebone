@@ -12,13 +12,10 @@ import {
 } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { isMac, TALK_KEY } from '../lib/platform'
-import { useProfile } from '../lib/profile'
 import { useRemoteStatus } from '../lib/remote'
 import { useTelegramStatus } from '../lib/telegram'
 import { useLook } from '../lib/look'
 import { useUpdateInstall } from '../lib/update'
-import { PHONE, useMedia } from '../lib/touch'
-import { useHorizontalSwipe } from '../lib/gestures'
 import {
   CloseIcon,
   DownloadIcon,
@@ -28,6 +25,7 @@ import {
   PaletteIcon,
   PencilIcon,
   PhoneIcon,
+  PlayIcon,
   PlugIcon,
   ProfileIcon,
   RouteIcon,
@@ -46,11 +44,20 @@ import {
 import { ProfilesBody } from './ProfilesCard'
 import { ProvidersBody } from './ProvidersCard'
 import { RemoteLinkBody, SignedInBody } from './RemoteLinkCard'
-import { SettingsDialog, SettingsRow, Switch } from './SettingsRow'
+import { Setting, SubSetting, Switch } from './SettingsRow'
 
 /** The sections of Settings, in the order the side lists them. */
 const GROUPS = ['General', 'Agents', 'Abilities', 'Voice', 'Connections'] as const
 type Group = (typeof GROUPS)[number]
+
+/** What the side and the page call each section. */
+const SECTION_NAMES: Record<Group, string> = {
+  General: 'General',
+  Agents: 'Agent configuration',
+  Abilities: 'Agent tools',
+  Voice: 'Voice & audio',
+  Connections: 'Connections'
+}
 
 const GROUP_ICONS: Record<Group, ReactNode> = {
   General: <SlidersIcon />,
@@ -60,10 +67,7 @@ const GROUP_ICONS: Record<Group, ReactNode> = {
   Connections: <PlugIcon />
 }
 
-/**
- * One setting, as the page needs it: what it is called, what it does, what it
- * is now, its controls, and its fields if it has any.
- */
+/** One setting, as the page needs it: what it is called, how the search finds it, and its controls. */
 interface RowDef {
   id: string
   group: Group
@@ -73,16 +77,10 @@ interface RowDef {
   /** Words the search finds it by, beyond its name and summary. */
   keywords: string
   icon: ReactNode
-  /** What it does in full, in the info popover. */
-  info: ReactNode
-  /** What it is now, in words; a switch says it itself. */
-  status?: string
-  /** Missing something it needs to work, such as a key or a download. */
-  needs?: boolean
-  /** Its switch, if it has one. */
-  toggle?: ReactNode
-  /** Its fields, opened in a dialog by a button with this label. */
-  panel?: { label: string; body: ReactNode }
+  /** At the end of its line: a switch, a field, a button, or what it is now in words. */
+  control?: ReactNode
+  /** Under its line: a list, a text box, the lines of what it needs. */
+  detail?: ReactNode
 }
 
 /** The API keys main keeps, shown by their last four characters. */
@@ -93,9 +91,9 @@ interface KeyHints {
 }
 
 /**
- * Settings: every switch, key and link the app has, in sections listed at the
- * side. A line per setting: its name, what it is now, and its switch or the
- * button that opens its fields. What it does is behind the info button. The
+ * Settings: every switch, key and link the app has, on one page, in sections
+ * listed at the side. A line per setting, with its control at the end of the
+ * line and anything longer under it. Voice & audio has a page of its own. The
  * search looks through every section at once.
  */
 export function SettingsView({
@@ -125,12 +123,9 @@ export function SettingsView({
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [section, setSection] = useState<Group>('General')
-  /** The profile this window shows. */
-  const profile = useProfile()
-  /** The setting whose fields are open in a dialog. */
-  const [open, setOpen] = useState<string>()
+  /** The lists a new entry's form is open under. */
+  const [adding, setAdding] = useState<{ profiles?: boolean; providers?: boolean }>({})
   const [hints, setHints] = useState<KeyHints>({})
-  const [providers, setProviders] = useState<number>()
   const [version, setVersion] = useState<string>()
   const [downloads, setDownloads] = useState<Downloads>()
   /** What went wrong saving a switch, per setting. */
@@ -141,27 +136,11 @@ export function SettingsView({
   /** A browser through the remote link: it signs itself out, it cannot link this Mac. */
   const remoteClient = Boolean(window.api.remote)
   const pageRef = useRef<HTMLDivElement>(null)
-  const phone = useMedia(PHONE) && remoteClient
-
-  // Swipe left/right across Settings sections on a phone; swiping right on the first opens the sidebar.
-  useHorizontalSwipe(pageRef, {
-    enabled: phone && !query.trim() && !open,
-    canSwipe: (dir) => {
-      const idx = GROUPS.indexOf(section)
-      return dir === -1 ? idx < GROUPS.length - 1 : idx > 0
-    },
-    onSwipe: (dir) => {
-      const idx = GROUPS.indexOf(section)
-      const next = GROUPS[idx - dir]
-      if (next) setSection(next)
-    }
-  })
 
   useEffect(() => {
     window.api.exa.keyHint().then((hint) => setHints((h) => ({ ...h, exa: hint })))
     window.api.voice.keyHint().then((hint) => setHints((h) => ({ ...h, voice: hint })))
     window.api.telegram.keyHint().then((hint) => setHints((h) => ({ ...h, telegram: hint })))
-    window.api.providers.list().then((list) => setProviders(list.length))
     window.api.appVersion().then(setVersion)
     window.api.downloads.status().then(setDownloads)
     return window.api.downloads.onStatus(setDownloads)
@@ -169,11 +148,6 @@ export function SettingsView({
 
   function setHint(name: keyof KeyHints, hint: string | null): void {
     setHints((h) => ({ ...h, [name]: hint }))
-  }
-
-  function refreshProviders(): void {
-    window.api.providers.list().then((list) => setProviders(list.length))
-    onProvidersChange()
   }
 
   /** Saves a switch, and shows what went wrong under its row if it did. */
@@ -201,133 +175,96 @@ export function SettingsView({
     />
   )
 
-  // A key shows only once saved: the button says when one is missing.
-  const keyStatus = (hint: string | null | undefined): string | undefined =>
-    hint ? 'Key saved' : undefined
+  /** The button at the end of a list's line that opens the form for a new entry. */
+  const addButton = (list: 'profiles' | 'providers', label: string): ReactNode =>
+    !adding[list] && (
+      <button
+        type="button"
+        className="btn"
+        onClick={() => setAdding((open) => ({ ...open, [list]: true }))}
+      >
+        {label}
+      </button>
+    )
+  const stopAdding = (list: 'profiles' | 'providers') => (): void =>
+    setAdding((open) => ({ ...open, [list]: false }))
 
   const rows: RowDef[] = [
     {
       id: 'name',
       group: 'General',
-      name: 'Name',
-      summary: 'What this Barebone is called, to tell several apart.',
+      name: 'Instance name',
+      summary: 'The name shown when you open Barebone from a remote link.',
       keywords: 'name rename profile title home screen instance server',
       icon: <TagIcon />,
-      info: (
-        <p>
-          The title of the remote link&apos;s page, its tab, and the app&apos;s name when you add
-          the page to a phone&apos;s Home Screen. Name each Barebone you use, such as Home or
-          Server, to see at once which one is open. A Home Screen app keeps the name it was added
-          with.
-        </p>
-      ),
-      status: name ?? 'Barebone',
-      panel: { label: 'Edit', body: <NameForm saved={name ?? ''} /> }
+      control: <NameForm saved={name ?? ''} />
     },
     {
       id: 'profiles',
       group: 'General',
       name: 'Profiles',
-      summary: 'Keep projects, chats and browser logins apart, such as Work and Personal.',
+      summary: 'Keep work and personal projects, chats, and browser logins separate.',
       keywords: 'profile account switch work personal separate cookies logins sessions',
       icon: <ProfileIcon />,
-      info: (
-        <p>
-          Each profile has its own projects and chats, and its own built-in browser, with its own
-          cookies and logins: a site you sign in to in one profile stays signed out in the others.
-          Settings, providers and keys are shared. Chats in other profiles keep working while you
-          switch; the gear menu in the sidebar switches too. Switching changes only this window: a
-          phone on the remote link shows the profile it picked.
-        </p>
-      ),
-      status: profiles.find((p) => p.id === profile.id)?.name,
-      panel: {
-        label: 'Manage',
-        body: <ProfilesBody profiles={profiles} />
-      }
+      control: addButton('profiles', 'Add profile'),
+      detail: (
+        <ProfilesBody
+          profiles={profiles}
+          adding={adding.profiles === true}
+          onAdded={stopAdding('profiles')}
+        />
+      )
     },
     {
       id: 'look',
       group: 'General',
-      name: 'Custom look',
-      summary: 'Ask a chat to restyle Barebone: colors, layout, messages, tool calls, icons.',
+      name: 'Custom appearance',
+      summary: 'Ask a chat to customize the app’s colors, fonts, and layout.',
       keywords: 'look theme css style colors fonts layout appearance icons reset custom',
       icon: <PaletteIcon />,
-      info: (
-        <p>
-          Ask any chat to change how Barebone looks: its colors and fonts, where things sit, the
-          messages, tool calls and icons, the window&apos;s buttons. The chat writes a stylesheet,{' '}
-          <code>look.css</code>, and <code>look.json</code>, and the window changes as each is
-          saved. The remote link&apos;s pages get the same look. The switch turns it off and on
-          again; so does View → Custom Look in the menu bar, for when a look hides this page.
-        </p>
+      control: look?.files ? (
+        onOff('look', 'Custom appearance', look.on, (on) => window.api.look.setOn(on))
+      ) : (
+        <span className="setting-status">Default</span>
       ),
-      status: look && !look.files ? 'None yet' : undefined,
-      toggle:
-        look?.files && onOff('look', 'Custom look', look.on, (on) => window.api.look.setOn(on)),
-      panel: look?.files
-        ? {
-            label: 'Reset',
-            body: (
-              <>
-                <p>Go back to Barebone&apos;s own look. The look&apos;s files go to the Trash.</p>
-                <div className="settings-row">
-                  <button
-                    type="button"
-                    className="btn primary"
-                    onClick={() => {
-                      setOpen(undefined)
-                      void run('look', () => window.api.look.reset())
-                    }}
-                  >
-                    Reset to Barebone&apos;s look
-                  </button>
-                </div>
-              </>
-            )
-          }
-        : undefined
+      detail: look?.files && (
+        <SubSetting name="Barebone’s own look" note="The custom look’s files go to the Trash">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void run('look', () => window.api.look.reset())}
+          >
+            Reset
+          </button>
+        </SubSetting>
+      )
     },
     {
       id: 'updates',
       group: 'General',
-      name: 'Updates',
+      name: 'App updates',
       summary: CHECKS_UPDATES
-        ? 'Barebone checks for a newer release every few hours.'
+        ? 'Barebone checks for new versions automatically.'
         : 'Barebone is updated by installing its new build.',
       keywords: 'version update release install newer',
       icon: <DownloadIcon />,
-      info: (
-        <p>
-          {CHECKS_UPDATES
-            ? 'Barebone checks for a newer release every few hours, and can install it from here.'
-            : 'Barebone is updated by installing its new build in its place.'}
-        </p>
-      ),
-      status: version ? `v${version}` : undefined,
-      panel: CHECKS_UPDATES
-        ? { label: 'Check', body: <UpdatesBody version={version} /> }
-        : undefined
+      control: <UpdatesBody version={version} />
     },
     {
       id: 'providers',
       group: 'Agents',
-      name: 'Providers',
+      name: 'Model providers',
       summary: 'The APIs chats can run on. Each one adds its models to the model picker.',
       keywords: 'custom api key base url openai anthropic ollama openrouter models server',
       icon: <ServerIcon />,
-      info: (
-        <p>
-          Add any API that speaks OpenAI Chat Completions, OpenAI Responses or Anthropic Messages.
-          Its models show in the model picker under Custom providers, and chats on them run on the
-          app&apos;s own agent.
-        </p>
-      ),
-      status: providers ? `${providers} added` : undefined,
-      panel: {
-        label: providers ? 'Manage' : 'Add',
-        body: <ProvidersBody onChange={refreshProviders} />
-      }
+      control: addButton('providers', 'Add provider'),
+      detail: (
+        <ProvidersBody
+          adding={adding.providers === true}
+          onAdded={stopAdding('providers')}
+          onChange={onProvidersChange}
+        />
+      )
     },
     {
       id: 'instructions',
@@ -336,98 +273,30 @@ export function SettingsView({
       summary: 'One block of text every new chat is told before it starts.',
       keywords: 'prompt system agents claude codex rules language german',
       icon: <TextIcon />,
-      info: (
-        <p>
-          Given to every new chat, on every agent. Claude Code and Codex get them in their system
-          prompt, after their own; the app&apos;s own agent before the project&apos;s{' '}
-          <code>AGENTS.md</code> or <code>CLAUDE.md</code>, and its subagents too. Agents that take
-          no system prompt read them with the chat&apos;s first message. A chat keeps the
-          instructions it started with, so a change applies to chats started after it.
-        </p>
-      ),
-      status: instructions?.trim() ? 'Saved' : undefined,
-      panel: {
-        label: instructions?.trim() ? 'Edit' : 'Add',
-        body: <InstructionsForm saved={instructions ?? ''} />
-      }
+      detail: <InstructionsForm saved={instructions ?? ''} />
     },
     {
       id: 'annotations',
       group: 'Abilities',
-      name: 'Drawing on pages',
+      name: 'Browser annotations',
       summary: 'Agents can box, point and caption in the browser, then wait for your click.',
       keywords: 'browser draw arrows labels pointer tutorial annotations',
       icon: <PencilIcon />,
-      info: (
-        <>
-          <p>
-            Gives every agent browser tools that draw on the page in the browser panel (boxes and
-            arrows with labels, a pointer, and a caption card) and wait for your clicks. Agents use
-            them to teach and explain, and the built-in <code>browser-tutorial</code> skill shows
-            them how. Turned off, the tools and the skill stay out of the chats&apos; context.
-          </p>
-          <Scope />
-        </>
-      ),
-      toggle: onOff('annotations', 'Drawing on pages', annotations, window.api.setAnnotations)
+      control: onOff('annotations', 'Browser annotations', annotations, window.api.setAnnotations)
     },
     {
       id: 'recording',
       group: 'Abilities',
-      name: 'Recording videos',
+      name: 'Browser recording',
       summary: 'Agents can record a browser tab as an MP4, with their voice.',
       keywords: 'video mp4 demo walkthrough record screen tab thumbnails ffmpeg',
       icon: <VideoIcon />,
-      info: (
-        <>
-          <p>
-            Gives every agent browser tools that record a tab of the browser panel as an MP4 video,
-            for when you ask for a demo or a walkthrough. The video shows the page as you see it,
-            with what agents draw on it, and the agent&apos;s voice is its sound when speech is on.
-            The browser is signed in to your accounts, so what a page shows is in the video.
-          </p>
-          <Scope />
-        </>
-      ),
-      toggle: onOff('recording', 'Recording videos', recording, window.api.setRecording),
-      panel: {
-        label: 'Thumbnails',
-        body: (
-          <>
-            <p>
-              With ffmpeg on this Mac, every video gets a thumbnail: its best still, saved as a JPEG
-              beside it and put in as its first frame, so players and sites show that one.
-            </p>
-            <DownloadBody id="ffmpeg" what="ffmpeg" status={downloads?.ffmpeg} />
-          </>
-        )
-      }
-    },
-    {
-      id: 'music',
-      group: 'Abilities',
-      name: 'Music',
-      summary:
-        'Agents can make music on this Mac: a drum roll when a task is done, tracks for videos.',
-      keywords:
-        'music soundtrack background track stable audio video demo drum roll fanfare jingle',
-      icon: <MusicIcon />,
-      info: (
-        <p>
-          Agents make instrumental music from a description, with Stable Audio 3 Small on this Mac.
-          When an agent tells you out loud that a task is done, it can play a drum roll before the
-          news or a little tune under its words. It can also make a track to play quietly under the
-          voice of a video it records. The model is downloaded once
-          {downloads ? `, ${megabytes(downloads.music.total)}` : ''}.
-        </p>
-      ),
-      status: music && downloads?.music.state === 'missing' ? 'Not downloaded' : undefined,
-      needs: music && downloads?.music.state === 'missing',
-      toggle: onOff('music', 'Music', music, window.api.setMusic),
-      panel: {
-        label: 'Model',
-        body: <DownloadBody id="music" what="the music model" status={downloads?.music} />
-      }
+      control: onOff('recording', 'Browser recording', recording, window.api.setRecording),
+      detail: (
+        <SubSetting name="Video thumbnails" note={sized('Made with ffmpeg', downloads?.ffmpeg)}>
+          <DownloadBody id="ffmpeg" what="ffmpeg" status={downloads?.ffmpeg} />
+        </SubSetting>
+      )
     },
     {
       id: 'codeTours',
@@ -436,103 +305,60 @@ export function SettingsView({
       summary: 'Agents can walk you through code, stop after stop, in the code panel.',
       keywords: 'code tour route stops explain source panel narration',
       icon: <RouteIcon />,
-      info: (
-        <>
-          <p>
-            Gives every agent a tool that walks you through code in the code panel: how a feature
-            works, where data goes, or what your uncommitted changes do. The agent plans the whole
-            route, and it plays stop after stop, the voice saying each one when speech is on. The
-            code it passes through stays on screen, file by file, with short notes on its lines and
-            links showing where it goes next. You can pause it and step back and forth. Turned off,
-            the tool stays out of the chats&apos; context; source control in the panel works either
-            way.
-          </p>
-          <Scope />
-        </>
-      ),
-      toggle: onOff('codeTours', 'Code walkthroughs', codeTours, window.api.setCodeTours)
+      control: onOff('codeTours', 'Code walkthroughs', codeTours, window.api.setCodeTours)
     },
     {
       id: 'mobile',
       group: 'Abilities',
-      name: 'Mobile apps',
+      name: 'Mobile device control',
       summary: 'Agents can read and tap screens on simulators and emulators.',
       keywords: 'ios android simulator emulator device metro react native adb',
       icon: <PhoneIcon />,
-      info: (
-        <>
-          <p>
-            Gives every agent tools that run and test mobile apps on the iOS simulators and Android
-            emulators and phones on this computer: reading the screen, tapping, swiping and typing,
-            opening links and apps, device settings, the apps&apos; logs and crashes, and Metro for
-            React Native and Expo. You watch and use the devices in the Simulator app and the
-            emulator&apos;s own window; the tools work only while an agent uses them. Turned off,
-            the tools stay out of the chats&apos; context.
-          </p>
-          <Scope />
-        </>
-      ),
-      toggle: onOff('mobile', 'Mobile apps', mobile, window.api.setMobile),
-      panel: mobile ? { label: 'Tools', body: <MobileChecks /> } : undefined
+      control: onOff('mobile', 'Mobile device control', mobile, window.api.setMobile),
+      detail: mobile && <MobileChecks />
     },
     {
       id: 'voice',
       group: 'Voice',
-      name: 'Voice input',
+      name: 'Dictation',
       summary: `Hold ${TALK_KEY} or the mic to dictate; Whisper on Groq writes it out.`,
       keywords: 'speech to text dictate microphone whisper groq language arabic',
       icon: <MicIcon />,
-      info: (
-        <p>
-          Hold the microphone button in the composer, or the {TALK_KEY} key, while you speak. When
-          you let go, Whisper on Groq writes out what you said in the language you spoke, such as
-          Arabic, English or German. A click on the button records until the next click. The
-          recording is sent to Groq. It takes a Groq API key, free from{' '}
-          <code>console.groq.com</code>.
-        </p>
-      ),
-      status: keyStatus(hints.voice),
-      panel: {
-        label: hints.voice ? 'Manage' : 'Add key',
-        body: (
-          <KeyForm
-            label="Groq API key"
-            hint={hints.voice}
-            save={window.api.voice.setKey}
-            onSaved={(hint) => setHint('voice', hint)}
-          />
-        )
-      }
+      control: (
+        <KeyForm
+          label="Groq API key"
+          hint={hints.voice}
+          save={window.api.voice.setKey}
+          onSaved={(hint) => setHint('voice', hint)}
+        />
+      )
     },
     {
       id: 'speech',
       group: 'Voice',
-      name: 'Spoken messages',
+      name: 'Spoken replies',
       summary: 'Agents can say things out loud in a natural voice on this Mac.',
-      keywords: 'voice speak out loud supertonic voxcpm audio language arabic german',
+      keywords:
+        'voice speak out loud supertonic voxcpm audio language arabic german model download samples',
       icon: <SpeakerIcon />,
-      info: (
-        <p>
-          Agents can say things out loud, such as when they need you or finish a long task, in a
-          voice that runs on this Mac. Download a voice, turn it on, and pick which one speaks
-          Arabic and which every other language.
-        </p>
-      ),
-      status:
-        speech &&
-        downloads !== undefined &&
-        VOICES.every(({ id }) => downloads[id].state !== 'ready')
-          ? 'No voice yet'
-          : undefined,
-      needs:
-        speech &&
-        downloads !== undefined &&
-        VOICES.every(({ id }) => downloads[id].state !== 'ready'),
-      toggle: onOff('speech', 'Spoken messages', speech, window.api.speech.set),
-      panel: {
-        label: 'Voices',
-        body: <VoicesBody on={speech} voices={voices} downloads={downloads} />
-      }
+      control: onOff('speech', 'Spoken replies', speech, window.api.speech.set),
+      detail: <VoicesBody on={speech} voices={voices} downloads={downloads} />
+    },
+    {
+      id: 'music',
+      group: 'Voice',
+      name: 'Music generation',
+      summary:
+        'Agents can make music on this Mac: a drum roll when a task is done, tracks for videos.',
+      keywords:
+        'music soundtrack background track stable audio video demo drum roll fanfare jingle',
+      icon: <MusicIcon />,
+      control: onOff('music', 'Music generation', music, window.api.setMusic),
+      detail: (
+        <SubSetting name="Stable Audio 3 Small" note={sized('Runs on this Mac', downloads?.music)}>
+          <DownloadBody id="music" what="the music model" status={downloads?.music} />
+        </SubSetting>
+      )
     },
     {
       id: 'search',
@@ -541,58 +367,31 @@ export function SettingsView({
       summary: 'Chats look things up on the web through Exa.',
       keywords: 'web lookup exa search key internet',
       icon: <SearchIcon />,
-      info: (
-        <p>
-          Chats on the app&apos;s own agent (Custom providers, OpenCode API, Cline API and Command
-          Code API) search the web with Exa, as opencode does. Searches work without a key on
-          Exa&apos;s free, rate-limited tier. With a key from <code>dashboard.exa.ai</code>, they
-          use your Exa account.
-        </p>
-      ),
-      status: keyStatus(hints.exa),
-      panel: {
-        label: hints.exa ? 'Manage' : 'Add key',
-        body: (
-          <KeyForm
-            label="Exa API key"
-            hint={hints.exa}
-            save={window.api.exa.setKey}
-            onSaved={(hint) => setHint('exa', hint)}
-          />
-        )
-      }
+      control: (
+        <KeyForm
+          label="Exa API key"
+          hint={hints.exa}
+          save={window.api.exa.setKey}
+          onSaved={(hint) => setHint('exa', hint)}
+        />
+      )
     },
     {
       id: 'telegram',
       group: 'Connections',
-      name: 'Control from Telegram',
+      name: 'Telegram bot',
       summary: 'Guide a chat from your phone through your own bot.',
       keywords: 'telegram bot phone remote chat botfather pair qr',
       icon: <TelegramIcon />,
-      info: (
-        <p>
-          Guide a chat from your phone. In Telegram, send <code>/newbot</code> to @BotFather and
-          paste the token it gives you here. Then choose Control from Telegram in a chat&apos;s menu
-          in the sidebar. What you send the bot goes to that chat, and chats it starts with{' '}
-          <code>@chats</code> show as cards that keep up with what they do. Bot chats in Telegram
-          are not end-to-end encrypted. Barebone has to be open on a Mac that is awake.
-        </p>
+      control: (
+        <KeyForm
+          label="Telegram bot token"
+          hint={hints.telegram}
+          save={window.api.telegram.setKey}
+          onSaved={(hint) => setHint('telegram', hint)}
+        />
       ),
-      status: telegram?.state === 'ready' ? 'Paired' : undefined,
-      panel: {
-        label: telegram?.state === 'ready' ? 'Manage' : 'Set up',
-        body: (
-          <>
-            <KeyForm
-              label="Telegram bot token"
-              hint={hints.telegram}
-              save={window.api.telegram.setKey}
-              onSaved={(hint) => setHint('telegram', hint)}
-            />
-            <TelegramStatusBlock status={telegram} />
-          </>
-        )
-      }
+      detail: <TelegramStatusBlock status={telegram} />
     },
     {
       id: 'remote',
@@ -601,46 +400,59 @@ export function SettingsView({
       summary: 'Use chats from a browser on your phone or another computer.',
       keywords: 'remote zrok cloudflare tunnel phone browser pair qr link devices',
       icon: <GlobeIcon />,
-      info: (
-        <p>
-          Use Barebone in a browser on your phone or another computer. A device joins by scanning a
-          QR code, and paired devices see and control Barebone&apos;s browser tabs, which are signed
-          in to your accounts.
-        </p>
+      // Through the link, its line under the name is this browser's, with Sign out.
+      control: remoteClient ? undefined : remote ? (
+        onOff('remote', 'Remote link', remote.on, window.api.remoteLink.setOn)
+      ) : (
+        <span className="setting-status">Unavailable</span>
       ),
-      status: remoteClient ? 'This browser' : undefined,
-      toggle:
-        !remoteClient && remote
-          ? onOff('remote', 'Remote link', remote.on, window.api.remoteLink.setOn)
-          : undefined,
-      panel: {
-        label: remoteClient ? 'Manage' : 'Devices',
-        body: (
-          <>
-            {/* Through the link it signs the browser out; on a server, where the link is set
-                up from its paired devices (main/remote), the link's own body comes first. */}
-            {remoteClient && remote && <RemoteLinkBody status={remote} error={errors.remote} />}
-            {remoteClient ? (
-              <SignedInBody managedHere={Boolean(remote)} />
-            ) : (
-              <RemoteLinkBody status={remote} error={errors.remote} />
-            )}
-          </>
-        )
-      }
+      // Through the link it signs the browser out; on a server, where the link is set
+      // up from its paired devices (main/remote), the link's own body comes first.
+      detail: (
+        <>
+          {remote && <RemoteLinkBody status={remote} />}
+          {remoteClient && <SignedInBody managedHere={Boolean(remote)} />}
+        </>
+      )
     }
   ]
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const searching = words.length > 0
   const matches = (row: RowDef): boolean => {
-    const text = `${row.name} ${row.summary} ${row.keywords} ${row.group}`.toLowerCase()
+    const text =
+      `${row.name} ${row.summary} ${SECTION_NAMES[row.group]} ${row.keywords}`.toLowerCase()
     return words.every((word) => text.includes(word))
   }
-  // A search looks through every section; otherwise the chosen one shows.
-  const groups = searching ? GROUPS : [section]
+  // A search looks through every section. Voice & audio is a page of its own; the rest share one.
+  const groups: readonly Group[] = searching
+    ? GROUPS
+    : section === 'Voice'
+      ? ['Voice']
+      : GROUPS.filter((group) => group !== 'Voice')
   const found = searching && rows.some(matches)
-  const dialog = rows.find((row) => row.id === open)
+
+  /** A section's tab: brings its heading to the top of the page (after a search is cleared). */
+  function showSection(group: Group): void {
+    setSection(group)
+    setQuery('')
+    requestAnimationFrame(() =>
+      pageRef.current
+        ?.querySelector<HTMLElement>(`[data-group="${group}"]`)
+        ?.scrollIntoView({ block: 'start' })
+    )
+  }
+
+  /** The tab of the section at the top of the page, as the page scrolls. */
+  function followScroll(): void {
+    const page = pageRef.current
+    if (!page || searching || section === 'Voice') return
+    const top =
+      page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).scrollPaddingTop) + 1
+    const blocks = Array.from(page.querySelectorAll<HTMLElement>('.settings-block'))
+    const current = blocks.filter((block) => block.getBoundingClientRect().top <= top).pop()
+    setSection((current?.dataset.group ?? GROUPS[0]) as Group)
+  }
 
   return (
     <div className="settings">
@@ -651,7 +463,7 @@ export function SettingsView({
             <input
               type="text"
               aria-label="Search settings"
-              placeholder="Search"
+              placeholder="Search settings"
               value={query}
               spellCheck={false}
               autoComplete="off"
@@ -682,48 +494,30 @@ export function SettingsView({
                 type="button"
                 className="settings-section"
                 aria-current={!searching && section === group ? 'page' : undefined}
-                onClick={() => {
-                  setSection(group)
-                  setQuery('')
-                }}
+                onClick={() => showSection(group)}
               >
                 {GROUP_ICONS[group]}
-                {group}
+                {SECTION_NAMES[group]}
               </button>
             ))}
           </div>
         </nav>
-        <div className="settings-page" ref={pageRef}>
+        <div className="settings-page" ref={pageRef} onScroll={followScroll}>
           {groups.map((group) => {
             const list = rows.filter((row) => row.group === group && matches(row))
             if (!list.length) return null
             return (
-              <section className="settings-block" key={group}>
-                <h3 className="settings-group">{group}</h3>
+              <section className="settings-block" key={group} data-group={group}>
+                <h1 className="settings-group">{SECTION_NAMES[group]}</h1>
                 <div className="settings-list">
                   {list.map((row) => (
-                    <SettingsRow
+                    <Setting
                       key={row.id}
                       icon={row.icon}
                       name={row.name}
-                      info={row.info}
-                      status={row.status}
-                      warn={row.needs}
+                      control={row.control}
+                      detail={row.detail}
                       error={errors[row.id]}
-                      action={
-                        <>
-                          {row.panel && (
-                            <button
-                              type="button"
-                              className="btn setting-action"
-                              onClick={() => setOpen(row.id)}
-                            >
-                              {row.panel.label}
-                            </button>
-                          )}
-                          {row.toggle}
-                        </>
-                      }
                     />
                   ))}
                 </div>
@@ -740,23 +534,13 @@ export function SettingsView({
           )}
         </div>
       </div>
-      {dialog?.panel && (
-        <SettingsDialog title={dialog.name} onClose={() => setOpen(undefined)}>
-          {dialog.panel.body}
-        </SettingsDialog>
-      )}
     </div>
   )
 }
 
-/** The line under the switches about what a change touches. */
-function Scope(): React.JSX.Element {
-  return <p className="setting-scope">A change applies to chats started after it.</p>
-}
-
 /**
- * An API key the main process keeps: replaced or removed here, shown by its
- * last four characters, which the row's state says too.
+ * An API key the main process keeps, shown by its last four characters. Typing
+ * one brings up the button that saves it; a saved one can be removed.
  */
 function KeyForm({
   label,
@@ -790,7 +574,7 @@ function KeyForm({
   return (
     <>
       <form
-        className="settings-row"
+        className="settings-row setting-field"
         onSubmit={(e) => {
           e.preventDefault()
           if (key.trim()) void store(key)
@@ -799,19 +583,27 @@ function KeyForm({
         <input
           type="password"
           aria-label={label}
-          placeholder={hint ? `Saved key ending in ${hint}` : label}
+          placeholder={hint ? `Saved, ends in ${hint}` : label}
           value={key}
           spellCheck={false}
           autoComplete="off"
           onChange={(e) => setKey(e.target.value)}
         />
-        <button type="submit" className="btn primary" disabled={!key.trim() || saving}>
-          {hint ? 'Replace' : 'Save'}
-        </button>
-        {hint && (
-          <button type="button" className="btn" disabled={saving} onClick={() => void store(null)}>
-            Remove
+        {key.trim() ? (
+          <button type="submit" className="btn primary" disabled={saving}>
+            {hint ? 'Replace' : 'Save'}
           </button>
+        ) : (
+          hint && (
+            <button
+              type="button"
+              className="label-btn danger"
+              disabled={saving}
+              onClick={() => void store(null)}
+            >
+              Remove
+            </button>
+          )
         )}
       </form>
       {error && <div className="msg-error">{error}</div>}
@@ -819,7 +611,7 @@ function KeyForm({
   )
 }
 
-/** What this Barebone is called; empty goes back to "Barebone". */
+/** What this Barebone is called; empty goes back to "Barebone". Save shows once it is changed. */
 function NameForm({ saved }: { saved: string }): React.JSX.Element {
   const [text, setText] = useState(saved)
   const [saving, setSaving] = useState(false)
@@ -841,14 +633,14 @@ function NameForm({ saved }: { saved: string }): React.JSX.Element {
   return (
     <>
       <form
-        className="settings-row"
+        className="settings-row setting-field"
         onSubmit={(e) => {
           e.preventDefault()
           void save()
         }}
       >
         <input
-          aria-label="Name"
+          aria-label="Instance name"
           placeholder="Barebone"
           value={text}
           maxLength={NAME_MAX}
@@ -856,16 +648,18 @@ function NameForm({ saved }: { saved: string }): React.JSX.Element {
           autoComplete="off"
           onChange={(e) => setText(e.target.value)}
         />
-        <button type="submit" className="btn primary" disabled={saving || text.trim() === saved}>
-          Save
-        </button>
+        {text.trim() !== saved && (
+          <button type="submit" className="btn primary" disabled={saving}>
+            Save
+          </button>
+        )}
       </form>
       {error && <div className="msg-error">{error}</div>}
     </>
   )
 }
 
-/** The user's own instructions, given to every agent's new chats. */
+/** The user's own instructions, given to every agent's new chats. Save shows once they are changed. */
 function InstructionsForm({ saved }: { saved: string }): React.JSX.Element {
   const [text, setText] = useState(saved)
   const [saving, setSaving] = useState(false)
@@ -895,16 +689,21 @@ function InstructionsForm({ saved }: { saved: string }): React.JSX.Element {
       >
         <textarea
           aria-label="Custom instructions"
-          rows={6}
+          rows={4}
           value={text}
-          placeholder="For example: Answer in German. Run the tests before saying a change is done."
+          placeholder="What every new chat should know. For example: answer in German."
           onChange={(e) => setText(e.target.value)}
         />
-        <div className="new-skill-actions">
-          <button type="submit" className="btn primary" disabled={saving || text.trim() === saved}>
-            Save
-          </button>
-        </div>
+        {text.trim() !== saved && (
+          <div className="new-skill-actions">
+            <button type="button" className="btn" disabled={saving} onClick={() => setText(saved)}>
+              Discard
+            </button>
+            <button type="submit" className="btn primary" disabled={saving}>
+              Save
+            </button>
+          </div>
+        )}
       </form>
       {error && <div className="msg-error">{error}</div>}
     </>
@@ -921,17 +720,8 @@ export interface Voices {
 
 /** The voices, as Settings lists them. */
 const VOICES: { id: VoiceModelId; name: string; about: string }[] = [
-  {
-    id: 'supertonic',
-    name: 'Supertonic 3',
-    about: 'Fast and clear, in 31 languages, always in the same tone.'
-  },
-  {
-    id: 'voxcpm2',
-    name: 'VoxCPM2',
-    about:
-      'Natural, and it speaks in the mood each message asks for, in 30 languages. A little slower than speech, so live answers pause between sentences.'
-  }
+  { id: 'supertonic', name: 'Supertonic 3', about: 'Fast, one tone' },
+  { id: 'voxcpm2', name: 'VoxCPM2', about: 'Natural, with moods' }
 ]
 
 /** The voice VoxCPM2 speaks in until another is described (main/speech). */
@@ -954,6 +744,10 @@ const SAMPLES = [
 const megabytes = (bytes: number): string =>
   bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`
 
+/** A line about a download, with how big it is once that is known. */
+const sized = (text: string, status: DownloadStatus | undefined): string =>
+  status ? `${text} · ${megabytes(status.total)}` : text
+
 /** Runs an action, keeping what went wrong to show under it. */
 function useAction(): [string | undefined, (action: () => Promise<unknown>) => Promise<void>] {
   const [error, setError] = useState<string>()
@@ -969,9 +763,9 @@ function useAction(): [string | undefined, (action: () => Promise<unknown>) => P
 }
 
 /**
- * Something the app downloads (a voice, the music model, ffmpeg): its download
- * with a bar and Cancel, the button that starts it, and Remove once it is
- * here. `ready` is what shows beside Remove then.
+ * Something the app downloads (a voice, the music model, ffmpeg), as the
+ * controls of its line: the button that starts it, a bar with Cancel while it
+ * comes, and Remove once it is here. `ready` is what shows before Remove then.
  */
 function DownloadBody({
   id,
@@ -986,14 +780,15 @@ function DownloadBody({
 }): React.JSX.Element | null {
   const [error, run] = useAction()
   if (!status) return null
+  const fetch = (): void => void run(() => window.api.downloads.fetch(id))
   return (
     <>
       {status.state === 'downloading' && (
-        <div className="speech-download">
+        <>
           <div className="speech-progress">
             <div style={{ width: `${(100 * status.received) / status.total}%` }} />
           </div>
-          <span>
+          <span className="setting-status">
             {megabytes(status.received)} of {megabytes(status.total)}
           </span>
           <button
@@ -1003,55 +798,42 @@ function DownloadBody({
           >
             Cancel
           </button>
-        </div>
-      )}
-      {status.state === 'missing' && (
-        <div className="settings-row">
-          <button
-            type="button"
-            className="btn primary"
-            onClick={() => void run(() => window.api.downloads.fetch(id))}
-          >
-            Download {what} ({megabytes(status.total)})
-          </button>
-        </div>
-      )}
-      {status.state === 'failed' && (
-        <>
-          <div className="msg-error">{status.message}</div>
-          <div className="settings-row">
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void run(() => window.api.downloads.fetch(id))}
-            >
-              Try again
-            </button>
-          </div>
         </>
       )}
+      {status.state === 'missing' && (
+        <button type="button" className="btn" aria-label={`Download ${what}`} onClick={fetch}>
+          <DownloadIcon />
+          Download
+        </button>
+      )}
+      {status.state === 'failed' && (
+        <button type="button" className="btn" onClick={fetch}>
+          Try again
+        </button>
+      )}
       {status.state === 'ready' && (
-        <div className="settings-row speech-ready">
+        <>
           {ready}
-          <span className="spacer" />
           <button
             type="button"
-            className="btn"
+            className="label-btn danger"
+            aria-label={`Remove ${what}`}
             onClick={() => void run(() => window.api.downloads.remove(id))}
           >
-            Remove ({megabytes(status.total)})
+            Remove
           </button>
-        </div>
+        </>
       )}
+      {status.state === 'failed' && <div className="msg-error">{status.message}</div>}
       {error && <div className="msg-error">{error}</div>}
     </>
   )
 }
 
 /**
- * The voices under the Spoken messages row: each one's download, its switch
- * and samples; which speaks Arabic and which every other language; and the
- * voice VoxCPM2 speaks in, made from a description.
+ * The voices under Spoken replies, a line each: its download, its samples and
+ * its switch. Then which one speaks Arabic and which every other language,
+ * and the voice VoxCPM2 speaks in, made from a description.
  */
 function VoicesBody({
   on,
@@ -1070,65 +852,51 @@ function VoicesBody({
 
   return (
     <>
-      {VOICES.map((voice) => {
-        const ready = downloads[voice.id].state === 'ready'
-        const voiceOn = !voices.off.includes(voice.id)
-        return (
-          <div key={voice.id} className="voice-model">
-            <div className="voice-model-head">
-              <div>
-                <div className="settings-label">{voice.name}</div>
-                <p>{voice.about}</p>
-              </div>
-              {ready && (
-                <Switch
-                  label={voice.name}
-                  on={voiceOn}
-                  onChange={(value) =>
-                    void run(() => window.api.speech.setVoiceOn(voice.id, value))
+      {VOICES.map((voice) => (
+        <SubSetting key={voice.id} name={voice.name} note={sized(voice.about, downloads[voice.id])}>
+          <DownloadBody
+            id={voice.id}
+            what={voice.name}
+            status={downloads[voice.id]}
+            ready={
+              usable(voice.id) &&
+              SAMPLES.map((sample) => (
+                <button
+                  key={sample.language}
+                  type="button"
+                  className="label-btn"
+                  aria-label={`Hear ${voice.name} in ${sample.name}`}
+                  onClick={() =>
+                    void run(() => window.api.speech.sample(sample.text, sample.language, voice.id))
                   }
-                />
-              )}
-            </div>
-            <DownloadBody
-              id={voice.id}
-              what={voice.name}
-              status={downloads[voice.id]}
-              ready={
-                usable(voice.id) && (
-                  <>
-                    <span className="settings-label">Hear it</span>
-                    {SAMPLES.map((sample) => (
-                      <button
-                        key={sample.language}
-                        type="button"
-                        className="btn"
-                        onClick={() =>
-                          void run(() =>
-                            window.api.speech.sample(sample.text, sample.language, voice.id)
-                          )
-                        }
-                      >
-                        {sample.name}
-                      </button>
-                    ))}
-                  </>
-                )
-              }
+                >
+                  <PlayIcon />
+                  {sample.name}
+                </button>
+              ))
+            }
+          />
+          {downloads[voice.id].state === 'ready' && (
+            <Switch
+              label={voice.name}
+              on={!voices.off.includes(voice.id)}
+              onChange={(value) => void run(() => window.api.speech.setVoiceOn(voice.id, value))}
             />
-            {voice.id === 'voxcpm2' && usable('voxcpm2') && (
-              // An agent can change the voice too (set_voice): the field starts anew then.
-              <VoiceDescription
-                key={voices.description ?? DEFAULT_VOICE}
-                description={voices.description ?? DEFAULT_VOICE}
-              />
-            )}
-          </div>
-        )
-      })}
+          )}
+        </SubSetting>
+      ))}
+      {usable('voxcpm2') && (
+        // An agent can change the voice too (set_voice): the field starts anew then.
+        <VoiceDescription
+          key={voices.description ?? DEFAULT_VOICE}
+          description={voices.description ?? DEFAULT_VOICE}
+        />
+      )}
       {(['arabic', 'other'] as const).map((which) => (
-        <div key={which} className="provider-field">
-          <span>{which === 'arabic' ? 'Arabic speaks with' : 'Other languages speak with'}</span>
+        <SubSetting
+          key={which}
+          name={which === 'arabic' ? 'Voice for Arabic' : 'Voice for other languages'}
+        >
           <div className="segmented">
             {VOICES.map((voice) => (
               <button
@@ -1142,25 +910,16 @@ function VoicesBody({
               </button>
             ))}
           </div>
-        </div>
+        </SubSetting>
       ))}
       {usable('supertonic') && usable('voxcpm2') && (
-        <div className="voice-model">
-          <div className="voice-model-head">
-            <div>
-              <div className="settings-label">Supertonic in chats</div>
-              <p>
-                Chats speak with Supertonic, which starts at once. Videos keep the voices picked
-                above.
-              </p>
-            </div>
-            <Switch
-              label="Supertonic in chats"
-              on={voices.supertonicInChats}
-              onChange={(value) => void run(() => window.api.speech.setSupertonicInChats(value))}
-            />
-          </div>
-        </div>
+        <SubSetting name="Supertonic in chats" note="Starts at once. Videos keep the voices above">
+          <Switch
+            label="Supertonic in chats"
+            on={voices.supertonicInChats}
+            onChange={(value) => void run(() => window.api.speech.setSupertonicInChats(value))}
+          />
+        </SubSetting>
       )}
       {error && <div className="msg-error">{error}</div>}
     </>
@@ -1175,39 +934,35 @@ function VoiceDescription({ description }: { description: string }): React.JSX.E
 
   return (
     <form
-      className="provider-field"
+      className="setting-sub setting-sub-stack"
       onSubmit={(e) => {
         e.preventDefault()
         setMaking(true)
         void run(() => window.api.speech.makeVoice(text)).finally(() => setMaking(false))
       }}
     >
-      <span>Its voice</span>
+      <label className="setting-sub-name" htmlFor="voice-description">
+        VoxCPM2’s voice
+      </label>
       <div className="settings-row">
         <input
+          id="voice-description"
           value={text}
           placeholder={DEFAULT_VOICE}
-          aria-label="The voice VoxCPM2 speaks in"
           onChange={(e) => setText(e.target.value)}
         />
-        <button
-          type="submit"
-          className="btn primary"
-          disabled={making || !text.trim() || text.trim() === description}
-        >
-          {making ? 'Making it…' : 'Make this voice'}
-        </button>
+        {text.trim() && text.trim() !== description && (
+          <button type="submit" className="btn primary" disabled={making}>
+            {making ? 'Making it…' : 'Make this voice'}
+          </button>
+        )}
       </div>
-      <p>
-        Describe who speaks and how they sound. Agents can change it too, when a video needs another
-        voice.
-      </p>
       {error && <div className="msg-error">{error}</div>}
     </form>
   )
 }
 
-/** Whether the tools the device tools need are on this Mac, under the Mobile apps row. */
+/** Whether the tools the device tools need are on this Mac, under the Mobile device control row. */
 function MobileChecks(): React.JSX.Element | null {
   const [checks, setChecks] = useState<MobileToolCheck[]>()
 
@@ -1217,20 +972,19 @@ function MobileChecks(): React.JSX.Element | null {
 
   if (!checks) return null
   return (
-    <ul className="mobile-checks">
+    <>
       {checks.map((check) => (
-        <li key={check.name} className={check.found ? 'found' : 'missing'}>
-          <strong>{check.name}</strong>{' '}
-          {check.found ? (
-            <>is installed, for {check.use}.</>
-          ) : (
-            <>
-              is missing, needed for {check.use}. <code>{check.install}</code>
-            </>
-          )}
-        </li>
+        <SubSetting
+          key={check.name}
+          name={check.name}
+          note={check.found ? `For ${check.use}` : <code>{check.install}</code>}
+        >
+          <span className={`setting-status ${check.found ? 'ok' : 'warn'}`}>
+            {check.found ? 'Installed' : 'Missing'}
+          </span>
+        </SubSetting>
       ))}
-    </ul>
+    </>
   )
 }
 
@@ -1248,8 +1002,8 @@ function TelegramPairing({ bot, code }: { bot: string; code: string }): React.JS
     <div className="telegram-pair">
       <img src={qr} alt="QR code of the pairing link" width={132} height={132} />
       <p>
-        To pair, scan this with your phone&apos;s camera. It opens @{bot} in Telegram: press Start.
-        With Telegram on this Mac,{' '}
+        Scan this with your phone&apos;s camera and press Start in @{bot}. With Telegram on this
+        Mac,{' '}
         <a href={`tg://resolve?domain=${bot}&start=${code}`} target="_blank" rel="noreferrer">
           open it here
         </a>{' '}
@@ -1259,30 +1013,25 @@ function TelegramPairing({ bot, code }: { bot: string; code: string }): React.JS
   )
 }
 
-/** Where Control from Telegram stands: pairing, paired, or what went wrong. */
+/** Where the Telegram bot stands: pairing, paired, or what went wrong. */
 function TelegramStatusBlock({
   status
 }: {
   status: TelegramStatus | undefined
 }): React.JSX.Element | null {
   if (!status) return null
-  const bot = status.bot ? `@${status.bot}` : 'your bot'
   return (
     <>
       {status.state === 'pairing' && status.bot && status.code && (
         <TelegramPairing bot={status.bot} code={status.code} />
       )}
       {status.state === 'ready' && (
-        <p>
-          Paired with {bot}.{' '}
-          {status.linkedTitle ? (
-            <>
-              It controls <b>{status.linkedTitle}</b>.
-            </>
-          ) : (
-            'No chat is linked yet.'
-          )}
-        </p>
+        <SubSetting
+          name={status.bot ? `@${status.bot}` : 'Your bot'}
+          note={status.linkedTitle ? `Controls ${status.linkedTitle}` : 'No chat is linked yet'}
+        >
+          <span className="setting-status ok">Paired</span>
+        </SubSetting>
       )}
       {status.error && <div className="msg-error">{status.error}</div>}
     </>
@@ -1321,37 +1070,29 @@ function UpdatesBody({ version }: { version: string | undefined }): React.JSX.El
     }
   }
 
-  if (!CHECKS_UPDATES) return <p>{`This is version ${version ?? '…'}.`}</p>
+  const current = `v${version ?? '…'}`
+  if (!CHECKS_UPDATES) return <span className="setting-status">{current}</span>
 
   return (
     <>
-      <p>
-        {newer
-          ? `Version ${newer} is out. Updating quits Barebone, installs it and opens it again.`
-          : newer === null
-            ? `Version ${version} is the latest.`
-            : `This is version ${version ?? '…'}.`}
-      </p>
-      <div className="settings-row">
-        {newer && (
-          <button
-            type="button"
-            className="btn primary"
-            disabled={update.installing}
-            onClick={update.install}
-          >
-            {update.installing ? 'Updating…' : `Update to v${newer}`}
-          </button>
-        )}
+      <span className="setting-status">
+        {newer ? `v${newer} is out` : newer === null ? `${current} is the latest` : current}
+      </span>
+      {newer ? (
         <button
           type="button"
-          className="btn"
-          disabled={checking || update.installing}
-          onClick={() => void check()}
+          className="btn primary"
+          title="Quits Barebone, installs the update and opens it again"
+          disabled={update.installing}
+          onClick={update.install}
         >
+          {update.installing ? 'Updating…' : 'Update'}
+        </button>
+      ) : (
+        <button type="button" className="btn" disabled={checking} onClick={() => void check()}>
           {checking ? 'Checking…' : 'Check for updates'}
         </button>
-      </div>
+      )}
       {(error ?? update.error) && <div className="msg-error">{error ?? update.error}</div>}
     </>
   )

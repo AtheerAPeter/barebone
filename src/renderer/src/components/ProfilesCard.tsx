@@ -2,17 +2,26 @@ import { useState } from 'react'
 import { NAME_MAX, type Profile } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { useProfile } from '../lib/profile'
-import { RowMenu } from './RowMenu'
 
 /**
  * The profiles, each with its own projects, chats and browser logins: added,
- * renamed, switched to and deleted here. It is the body of Settings' Profiles
- * row; the explanation sits above it.
+ * renamed, switched to and deleted here. It sits under Settings' Profiles
+ * line, whose button opens the form for a new one.
  */
-export function ProfilesBody({ profiles }: { profiles: Profile[] }): React.JSX.Element {
+export function ProfilesBody({
+  profiles,
+  adding,
+  onAdded
+}: {
+  profiles: Profile[]
+  /** The form for a new profile is open. */
+  adding: boolean
+  /** The new profile is saved, or its form was left. */
+  onAdded: () => void
+}): React.JSX.Element {
   /** The profile this window shows; switching changes only this window's. */
   const shown = useProfile()
-  /** The profile being renamed, or 'new' while one is added. */
+  /** The profile being renamed. */
   const [editing, setEditing] = useState<string>()
   const [error, setError] = useState<string>()
   /** Deleting asks on the Mac; through the remote link there is no one there to answer. */
@@ -43,49 +52,39 @@ export function ProfilesBody({ profiles }: { profiles: Profile[] }): React.JSX.E
             />
           ) : (
             <div className="provider-row" key={profile.id}>
-              <div className="provider-row-text">
-                <span className="provider-row-name">{profile.name}</span>
-                {profile.id === shown.id && <span className="provider-row-detail">In use</span>}
-              </div>
+              <span className="provider-row-name">{profile.name}</span>
+              {profile.id === shown.id && <span className="setting-badge">In use</span>}
+              <span className="spacer" />
               {profile.id !== shown.id && (
-                <button type="button" className="btn" onClick={() => shown.pick(profile.id)}>
+                <button type="button" className="label-btn" onClick={() => shown.pick(profile.id)}>
                   Switch
                 </button>
               )}
-              <RowMenu
-                label={`${profile.name} options`}
-                items={[
-                  { name: 'Rename', onSelect: () => setEditing(profile.id) },
-                  ...(canDelete
-                    ? [
-                        {
-                          name: 'Delete',
-                          danger: true,
-                          onSelect: () => act(() => window.api.profiles.remove(profile.id))
-                        }
-                      ]
-                    : [])
-                ]}
-              />
+              <button type="button" className="label-btn" onClick={() => setEditing(profile.id)}>
+                Rename
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  className="label-btn danger"
+                  onClick={() => act(() => window.api.profiles.remove(profile.id))}
+                >
+                  Delete
+                </button>
+              )}
             </div>
           )
         )}
       </div>
-      {editing === 'new' ? (
+      {adding && (
         <ProfileForm
           saved=""
           onSave={async (name) => {
             await window.api.profiles.add(name)
-            setEditing(undefined)
+            onAdded()
           }}
-          onCancel={() => setEditing(undefined)}
+          onCancel={onAdded}
         />
-      ) : (
-        <div className="settings-row">
-          <button type="button" className="btn" onClick={() => setEditing('new')}>
-            Add profile
-          </button>
-        </div>
       )}
       {error && <div className="msg-error">{error}</div>}
     </>
@@ -142,7 +141,7 @@ function ProfileForm({
           autoComplete="off"
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="button" className="btn" onClick={onCancel}>
+        <button type="button" className="label-btn" onClick={onCancel}>
           Cancel
         </button>
         <button

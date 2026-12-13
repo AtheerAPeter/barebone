@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { loadShellPath } from './shell-env'
 
@@ -30,12 +31,18 @@ async function gitFiles(projectPath: string, pathspecs: string[]): Promise<strin
   })
 }
 
-function walk(root: string): string[] {
+async function walk(root: string): Promise<string[]> {
   const files: string[] = []
   const queue = ['']
   while (queue.length > 0 && files.length < MAX_FILES) {
     const dir = queue.shift()!
-    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+    let entries
+    try {
+      entries = await readdir(join(root, dir), { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
       if (entry.name.startsWith('.')) continue
       const path = dir ? `${dir}/${entry.name}` : entry.name
       if (entry.isDirectory()) {

@@ -43,7 +43,7 @@ export function watchForUpdates(onFound: (version: string) => void): void {
     checkForUpdates().catch((error) => console.error('Could not check for updates:', error.message))
   }
   check()
-  setInterval(check, CHECK_EVERY)
+  setInterval(check, CHECK_EVERY).unref()
 }
 
 /** Check now: the newer release's version, or null when this app is the latest. */

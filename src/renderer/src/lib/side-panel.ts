@@ -20,6 +20,8 @@ export function dragDivider(
     onEnd?.()
     window.removeEventListener('pointermove', onMove)
     window.removeEventListener('pointerup', stop)
+    window.removeEventListener('pointercancel', stop)
+    window.removeEventListener('blur', stop)
   }
   const onMove = (e: PointerEvent): void => {
     if (onFold && e.clientX - chatLeft < CHAT_MIN_WIDTH / 2) {
@@ -32,4 +34,6 @@ export function dragDivider(
   }
   window.addEventListener('pointermove', onMove)
   window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+  window.addEventListener('blur', stop)
 }

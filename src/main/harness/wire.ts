@@ -127,7 +127,8 @@ export async function streamReply(
           : await streamChat(endpoint, model, request, handlers, signal)
     } catch (error) {
       if (signal.aborted) throw error
-      const wait = received || attempt >= MAX_RETRIES ? undefined : await retryDelay(error, attempt)
+      const wait =
+        received || attempt >= MAX_RETRIES ? undefined : await retryDelay(error, attempt, model.api)
       if (wait === undefined) throw readableError(endpoint, error)
       // Stop ends the wait at once; the wait can be up to a minute.
       await sleep(wait, undefined, { signal }).catch(() => undefined)
@@ -137,18 +138,18 @@ export async function streamReply(
 }
 
 /** How long to wait before retrying, or undefined when the error is not worth retrying. */
-async function retryDelay(error: unknown, attempt: number): Promise<number | undefined> {
+async function retryDelay(error: unknown, attempt: number, api: Api): Promise<number | undefined> {
   const { status, headers } = error as { status?: unknown; headers?: Headers }
-  // Both SDKs are loaded by now; their connection errors include timeouts.
-  const [anthropicSdk, openaiSdk] = await Promise.all([
-    import('@anthropic-ai/sdk'),
-    import('openai')
-  ])
-  const transient =
-    typeof status === 'number'
-      ? status === 408 || status === 409 || status === 429 || status >= 500
-      : error instanceof anthropicSdk.APIConnectionError ||
-        error instanceof openaiSdk.APIConnectionError
+  let transient: boolean
+  if (typeof status === 'number') {
+    transient = status === 408 || status === 409 || status === 429 || status >= 500
+  } else if (api === 'messages') {
+    const { APIConnectionError } = await import('@anthropic-ai/sdk')
+    transient = error instanceof APIConnectionError
+  } else {
+    const { APIConnectionError } = await import('openai')
+    transient = error instanceof APIConnectionError
+  }
   if (!transient) return undefined
   const ms = Number(headers?.get?.('retry-after-ms'))
   const seconds = Number(headers?.get?.('retry-after'))
@@ -193,8 +194,19 @@ const CONTEXT_FULL =
 export const CONTEXT_FULL_MESSAGE =
   "This chat no longer fits in the model's context window. Start a new chat to continue."
 
-/** Clients by URL, key and headers: one per provider and sign-in. */
+/** Clients by URL, key and headers: one per provider and sign-in, bounded so token rotations do not accumulate. */
+const MAX_CLIENTS = 16
 const clients = new Map<string, Anthropic | OpenAI>()
+
+function rememberClient<T extends Anthropic | OpenAI>(id: string, client: T): T {
+  clients.delete(id)
+  clients.set(id, client)
+  if (clients.size > MAX_CLIENTS) {
+    const oldest = clients.keys().next().value
+    if (oldest !== undefined) clients.delete(oldest)
+  }
+  return client
+}
 
 /**
  * Both SDKs insist on a key, and without one the Anthropic SDK looks for the
@@ -221,7 +233,7 @@ async function anthropicClient(endpoint: Endpoint): Promise<Anthropic> {
       defaultHeaders: endpoint.key ? endpoint.headers : { 'X-Api-Key': null, ...endpoint.headers },
       maxRetries: 0
     })
-    clients.set(id, client)
+    rememberClient(id, client)
   }
   return client
 }
@@ -242,7 +254,7 @@ async function openaiClient(endpoint: Endpoint): Promise<OpenAI> {
         : { Authorization: null, ...endpoint.headers },
       maxRetries: 0
     })
-    clients.set(id, client)
+    rememberClient(id, client)
   }
   return client
 }

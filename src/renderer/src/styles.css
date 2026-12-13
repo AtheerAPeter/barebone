@@ -6164,9 +6164,11 @@ a.workspace-review:hover {
 }
 
 /*
- * Settings: the sections at the side, and the chosen one's settings as one
- * rounded group of lines: an icon, a bold name, its controls. What a setting
- * does opens over the page from its info button; its fields, in a dialog.
+ * Settings: the sections in a rail at the side, and every setting on one
+ * scrolling page (Voice & audio has a page of its own). A setting is a line:
+ * its icon, its name, and one control at the end. What does not fit a line
+ * sits under it, in from the icon, as lines of the same kind. Every button,
+ * field and switch on the page is 30px high, so the lines keep one rhythm.
  */
 
 /* Measured by its width, so a narrow window or panel lays it out in a column. */
@@ -6175,23 +6177,24 @@ a.workspace-review:hover {
   min-height: 0;
   display: flex;
   container-type: inline-size;
+  background: var(--panel-main);
 }
 
 .settings-body {
   flex: 1;
   min-width: 0;
   display: flex;
-  max-width: 980px;
-  margin: 0 auto;
 }
 
+/* The rail: the sidebar's surface behind a hairline, the search, the sections. */
 .settings-nav {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  width: 212px;
-  padding: 26px 14px 24px 20px;
+  width: clamp(190px, 22%, 240px);
+  padding: 20px 12px 14px;
+  background: var(--canvas);
+  box-shadow: inset -1px 0 0 var(--border);
 }
 
 /* The search: a quiet field over the sections, and a cross that clears it. */
@@ -6199,10 +6202,11 @@ a.workspace-review:hover {
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 32px;
+  height: 30px;
+  margin: 0 0 10px;
   padding: 0 4px 0 9px;
   background: var(--fill);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
 }
 
 .settings-search:focus-within {
@@ -6257,27 +6261,27 @@ a.workspace-review:hover {
 .settings-sections {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
 }
 
 .settings-section {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: 8px;
+  gap: 9px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: var(--radius-sm);
   color: var(--text-soft);
   font-size: 13.5px;
-  font-weight: 550;
+  font-weight: 500;
   text-align: left;
   white-space: nowrap;
 }
 
 .settings-section svg {
   flex: none;
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .settings-section:hover {
@@ -6286,25 +6290,31 @@ a.workspace-review:hover {
 }
 
 .settings-section[aria-current='page'] {
-  background: var(--fill-strong);
+  background: var(--selected);
+  box-shadow: var(--selected-edge);
   color: var(--text);
-  font-weight: 650;
+  font-weight: 550;
 }
 
-.settings-section:focus-visible,
-.setting-info:focus-visible {
+.settings-section:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-/* The chosen section's settings: the part of the view that scrolls. */
+/*
+ * The page. A section brought into view lands where the first one sits at
+ * rest: the page's top padding.
+ */
 .settings-page {
+  --page-top: clamp(24px, 4vw, 44px);
   flex: 1;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   /* Scrolls like the sidebar: the track is never drawn, the rows are the page. */
   scrollbar-width: none;
-  padding: 24px 28px 56px;
+  padding: var(--page-top) clamp(20px, 5vw, 64px) 72px;
+  scroll-padding-top: var(--page-top);
 }
 
 .settings-page::-webkit-scrollbar {
@@ -6312,84 +6322,86 @@ a.workspace-review:hover {
 }
 
 .settings-block {
-  max-width: 680px;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .settings-block + .settings-block {
-  margin-top: 28px;
+  margin-top: 36px;
+}
+
+/* The last section fills the page, so every tab can bring its section's heading to the top. */
+.settings-block:last-of-type {
+  min-height: 100%;
 }
 
 .settings-group {
-  margin: 0 0 14px 2px;
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  margin: 0 0 10px 2px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
 }
 
 /* A section's settings, as one rounded group. */
 .settings-list {
   background: var(--card);
   box-shadow: var(--card-edge);
-  border-radius: 14px;
+  border-radius: 12px;
 }
 
-/* One setting: its line, and what went wrong saving it, if anything. */
+/* One setting: its line, what is under it, and what went wrong saving it. */
 .setting + .setting {
   border-top: 1px solid var(--border);
 }
 
-.setting-line {
+.setting-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 54px;
-  padding: 8px 14px;
+  min-height: 52px;
+  padding: 10px 16px;
 }
 
-.setting-name {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* What it does, behind the name, in a popover. */
-.setting-info {
+.setting-icon {
+  flex: none;
   display: grid;
   place-items: center;
-  flex: none;
-  width: 24px;
-  height: 24px;
-  margin-left: -6px;
-  margin-right: auto;
-  border-radius: 6px;
-  color: var(--text-muted);
-  opacity: 0.6;
+  width: 28px;
+  height: 28px;
+  background: var(--fill);
+  border-radius: 8px;
+  color: var(--text-soft);
 }
 
-.setting-info svg {
+.setting-icon svg {
   width: 15px;
   height: 15px;
 }
 
-.setting-info:hover,
-.setting-info[aria-expanded='true'] {
-  background: var(--fill);
+.setting-name {
+  flex: none;
+  margin: 0;
   color: var(--text);
-  opacity: 1;
+  font-size: 13.5px;
+  font-weight: 550;
 }
 
-/* What the setting is now, and its control, at the end of the line. */
-.setting-ctl {
+/* What ends a line: one control, or a few words and a button. What went wrong takes a line under them. */
+.setting-control {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  flex: none;
-  gap: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setting-control .msg-error {
+  flex-basis: 100%;
+  margin: 0;
+  text-align: right;
 }
 
 .setting-status {
@@ -6398,39 +6410,262 @@ a.workspace-review:hover {
   white-space: nowrap;
 }
 
+.setting-status.ok {
+  color: var(--ok);
+}
+
 .setting-status.warn {
   color: var(--warn);
 }
 
-/* A row's own control, such as Manage: smaller than a form's button. */
-.setting-action {
-  flex: none;
-  height: 28px;
+/* One size for every control on the page. */
+.settings .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
   padding: 0 12px;
-  border-radius: 7px;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
-.setting-error {
-  margin: -4px 14px 12px 46px;
+.settings .btn svg,
+.settings .label-btn svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
 }
 
-/* What a setting does: a card over the page, under its info button. */
-.setting-popover {
-  position: fixed;
-  z-index: 40;
+.settings .label-btn {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* A text button that ends a line: its label, not its hover shape, meets the line's edge. */
+.setting-control > .label-btn:last-child,
+.setting-field > .label-btn:last-child,
+.setting-detail .provider-row > :is(.label-btn, .icon-btn):last-child {
+  margin-right: -10px;
+}
+
+.settings .settings-row {
+  align-items: center;
+  gap: 6px;
+}
+
+.settings .settings-row input {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* A field at the end of a line: as wide as the others, whatever buttons it shows. */
+.setting-field {
+  flex: 0 1 280px;
+  min-width: 0;
+}
+
+.setting-control .segmented {
+  flex: 0 1 240px;
+  padding: 2px;
+}
+
+.setting-control .segmented::before {
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+}
+
+.settings .segmented button {
+  height: 26px;
+  font-size: 13px;
+}
+
+/* A download coming: its bar, how far it is, and Cancel. */
+.speech-progress {
+  flex: 0 0 120px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--fill-strong);
+  overflow: hidden;
+}
+
+.speech-progress > div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms linear;
+}
+
+/* Under a line, in from its icon: lines of the same kind, set apart by hairlines. */
+.setting-detail {
+  padding: 0 16px 0 56px;
+}
+
+.setting-detail:empty {
+  display: none;
+}
+
+.setting-sub,
+.setting-detail .provider-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.setting-sub-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* In a line under a setting, the words take what is left and wrap; the control keeps its width. */
+.setting-sub > .setting-control {
+  flex: none;
+  max-width: 100%;
+}
+
+.setting-sub-name,
+.setting-detail .provider-row-name {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.setting-sub-note,
+.setting-detail .provider-row-detail {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.setting-sub-note code,
+.setting-sub-name code {
+  padding: 0;
+  background: none;
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* A line whose field needs the whole width: its name over the field. */
+.setting-sub-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 0 12px;
+}
+
+/* Profiles and providers: plain lines, their actions at the end. */
+.setting-detail .provider-list {
+  gap: 0;
+}
+
+.setting-detail .provider-row {
+  gap: 4px;
+  background: none;
+  border-radius: 0;
+}
+
+.setting-detail .provider-row-name {
+  margin-right: 6px;
+}
+
+.setting-badge {
+  padding: 1px 7px;
+  background: var(--fill);
+  border-radius: var(--radius-pill);
+  color: var(--text-soft);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+/* A profile's name, being added or renamed: a line of its own. */
+.setting-detail .provider-list > .settings-row,
+.setting-detail > .settings-row {
+  min-height: 46px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.setting-detail .provider-form {
+  margin: 0 0 14px;
+  padding: 14px;
+  border-radius: 10px;
+}
+
+.setting-detail .provider-row + .provider-form,
+.setting-detail .provider-list + .provider-form {
+  margin-top: 4px;
+}
+
+.setting-detail .provider-field > input,
+.setting-detail .provider-field > textarea,
+.setting-detail .provider-field .settings-row input {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.setting-detail .provider-field > span:first-child {
+  color: var(--text-soft);
+  font-weight: 550;
+}
+
+/* The instructions: a text box as wide as the line, its buttons under it once it is changed. */
+.setting-detail .settings-instructions {
+  gap: 8px;
+  padding-bottom: 14px;
+}
+
+.setting-detail .settings-instructions textarea {
+  min-height: 92px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* A pairing QR code, and what to do with it. */
+.telegram-pair {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 12px 0 14px;
+  border-top: 1px solid var(--border);
+  color: var(--text-soft);
+  font-size: 13px;
+}
+
+.telegram-pair p {
+  margin: 0;
+}
+
+.telegram-pair img {
+  flex: none;
+  border-radius: var(--radius-sm);
+}
+
+.remote-pair-text {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(340px, calc(100vw - 16px));
-  padding: 12px 14px;
-  background: var(--menu-title);
-  box-shadow: var(--menu-shadow);
-  border-radius: 12px;
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-  animation: fade-in var(--fast) ease both;
+  min-width: 0;
+}
+
+.setting-detail > .msg-error {
+  margin: 0 0 12px;
+}
+
+.setting-error {
+  margin: 0 16px 12px 56px;
 }
 
 /* A setting's fields, in a dialog over Settings. */
@@ -6471,7 +6706,6 @@ a.workspace-review:hover {
   padding: 8px 20px 20px;
 }
 
-.setting-popover p,
 .settings-dialog-body p {
   margin: 0;
   color: var(--text-soft);
@@ -6479,19 +6713,12 @@ a.workspace-review:hover {
   line-height: 1.55;
 }
 
-.setting-popover code,
 .settings-dialog-body code {
   padding: 1px 5px;
   color: var(--text);
   font-size: 12px;
   background: var(--code-bg);
   border-radius: var(--radius-sm);
-}
-
-/* Whom a change of an agent's ability reaches, under what it does. */
-.setting-popover .setting-scope {
-  color: var(--text-muted);
-  font-size: 11.5px;
 }
 
 /* Nothing matches the search. */
@@ -6508,35 +6735,25 @@ a.workspace-review:hover {
   margin: 0;
 }
 
-/* The row's icon: a plain glyph, as the sections have. */
-.setting-icon {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 22px;
-  color: var(--text-soft);
-}
-
-.setting-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
 /* Too narrow for a side: the sections go in a row over the page. */
-@container (max-width: 640px) {
+@container (max-width: 680px) {
   .settings-body {
     flex-direction: column;
   }
 
   .settings-nav {
     width: auto;
-    gap: 10px;
-    padding: 18px 16px 6px;
+    padding: 12px 16px 8px;
+    box-shadow: inset 0 -1px 0 var(--border);
+  }
+
+  .settings-search {
+    margin: 0;
   }
 
   .settings-sections {
     flex-direction: row;
-    gap: 4px;
+    margin-top: 10px;
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -6546,22 +6763,35 @@ a.workspace-review:hover {
   }
 
   .settings-page {
-    padding: 14px 16px 48px;
+    --page-top: 20px;
+    padding: var(--page-top) 16px 56px;
+  }
+}
+
+/* Narrower still: a field or a row of buttons moves under its setting's name. */
+@container (max-width: 530px) {
+  .setting-head,
+  .setting-sub {
+    flex-wrap: wrap;
   }
 
-  .settings-group {
-    font-size: 20px;
+  .setting-field,
+  .setting-control .segmented {
+    flex-basis: 100%;
+  }
+
+  .setting-detail {
+    padding-left: 16px;
+  }
+
+  .setting-error {
+    margin-left: 16px;
   }
 }
 
 .settings-row {
   display: flex;
   gap: 8px;
-}
-
-.settings-label {
-  color: var(--text);
-  font-weight: 650;
 }
 
 /*
@@ -6612,114 +6842,11 @@ a.workspace-review:hover {
   left: 12px;
 }
 
-/* The voice's download (SpeechCard): a bar, how far it is, and Cancel. */
-.speech-download {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 13px;
-  color: var(--text-soft);
-}
-
-.speech-progress {
-  flex: 1;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  background: var(--fill-strong);
-  overflow: hidden;
-}
-
-.speech-progress > div {
-  height: 100%;
-  background: var(--accent);
-  transition: width 200ms linear;
-}
-
-.telegram-pair {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-}
-
-.telegram-pair img {
-  flex: none;
-  border-radius: var(--radius-sm);
-}
-
-/* The remote link (RemoteLinkCard): pairing, and the devices paired. */
-
-.remote-pair-text {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-}
-
-.settings-dialog-body code.remote-url {
-  font-size: 13px;
-  user-select: all;
-  word-break: break-all;
-}
-
 /* A button with an icon before its label. */
 .remote-copy {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-.remote-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.remote-list-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  justify-content: space-between;
-}
-
-.speech-ready {
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--text-soft);
-}
-
-.speech-ready .spacer {
-  flex: 1;
-}
-
-/* A voice under Spoken messages: its name and what it is like, its switch, its download. */
-.voice-model {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  background: var(--well);
-  border-radius: var(--radius);
-}
-
-.voice-model-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.voice-model-head p {
-  margin-top: 2px;
-}
-
-/* A part of a setting's explanation with a name of its own, like Thumbnails under Recording videos. */
-.settings-subhead {
-  margin: 4px 0 -4px;
-  color: var(--text);
-  font-size: 12.5px;
-  font-weight: 650;
 }
 
 .settings-row input {
@@ -7206,7 +7333,6 @@ button,
   font-weight: 600;
   border-bottom: 1px solid var(--border);
   background: var(--panel-main);
-  backdrop-filter: var(--glass-blur);
 }
 
 .finder-row {
@@ -8098,34 +8224,6 @@ button,
   gap: 5px;
 }
 
-/* Which tools the device tools need, in Settings (SettingsView.tsx). */
-.mobile-checks {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12.5px;
-}
-
-.mobile-checks li {
-  padding: 3px 0;
-}
-
-.mobile-checks li.found::before {
-  content: '✓ ';
-  color: var(--accent);
-}
-
-.mobile-checks li.missing::before {
-  content: '! ';
-  color: var(--danger);
-}
-
-.mobile-checks code {
-  padding: 1px 5px;
-  background: var(--code-bg);
-  border-radius: var(--radius-sm);
-}
-
 /*
  * Bots (main/bots.ts). A bot's chat is the same chat, in the bot's color
  * (--bot, set on .main): a wash at the top, the user's messages, the send
@@ -8495,4 +8593,30 @@ button,
 .chat-empty.bot-profile p {
   margin: 0;
   color: var(--text-muted);
+}
+
+/* Paint & animation optimizations: pause hidden avatar animations, fast monospace shaping, and row containment. */
+.sidebar.closed:not(.peek) .bot-avatar * {
+  animation-play-state: paused !important;
+}
+
+.code-view,
+.step-output,
+.shell-output,
+.markdown pre {
+  text-rendering: optimizeSpeed;
+}
+
+.chat-row,
+.code-row {
+  contain: layout style;
+}
+
+.block {
+  contain: style;
+}
+
+.code-view:not(.walk-code) .code-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 20px;
 }

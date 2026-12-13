@@ -467,7 +467,10 @@ export class IosSimulator implements DeviceDriver {
         const path = join(CRASH_REPORTS, file)
         if (!file.endsWith('.ips') || seen.has(path)) continue
         try {
-          if (statSync(path).mtimeMs < started) continue
+          if (statSync(path).mtimeMs < started) {
+            seen.add(path)
+            continue
+          }
           seen.add(path)
           const report = readFileSync(path, 'utf8')
           if (!report.includes(this.info.id)) continue
@@ -487,6 +490,7 @@ export class IosSimulator implements DeviceDriver {
         }
       }
     }, CRASH_POLL_MS)
+    timer.unref()
 
     return () => {
       child.kill()

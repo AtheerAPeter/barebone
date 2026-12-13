@@ -51,7 +51,7 @@ export function useVoiceInput(onText: (text: string) => void): {
   const latestOnText = useRef(onText)
   useEffect(() => {
     latestOnText.current = onText
-  })
+  }, [onText])
 
   useEffect(() => {
     disposed.current = false
@@ -68,6 +68,8 @@ export function useVoiceInput(onText: (text: string) => void): {
     setError(undefined)
     starting.current = true
     cancelled.current = false
+    let stream: MediaStream | undefined
+    let stopMeasuring: (() => void) | undefined
     try {
       if (!(await window.api.voice.keyHint())) {
         throw new Error(`Add a Groq API key under Voice input in Settings (${shortcut(',')}).`)
@@ -78,21 +80,23 @@ export function useVoiceInput(onText: (text: string) => void): {
           'Barebone may not use the microphone. Allow it in System Settings, Privacy & Security, Microphone.'
         )
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
       if (disposed.current || cancelled.current) {
         stream.getTracks().forEach((track) => track.stop())
         if (!disposed.current) setState('idle')
         return
       }
       const started = new MediaRecorder(stream)
-      const stopMeasuring = measure(stream, level)
+      const activeStream = stream
+      const stopMeter = measure(activeStream, level)
+      stopMeasuring = stopMeter
       let startedAt = 0
       const chunks: Blob[] = []
       started.onstart = (e) => (startedAt = e.timeStamp)
       started.ondataavailable = (e) => chunks.push(e.data)
       started.onstop = (e) => {
-        stopMeasuring()
-        stream.getTracks().forEach((track) => track.stop())
+        stopMeter()
+        activeStream.getTracks().forEach((track) => track.stop())
         // Dropped: the composer went away.
         if (recorder.current !== started) return
         recorder.current = undefined
@@ -102,8 +106,12 @@ export function useVoiceInput(onText: (text: string) => void): {
       started.start()
       recorder.current = started
     } catch (e) {
-      setError(errorMessage(e))
-      setState('idle')
+      stopMeasuring?.()
+      stream?.getTracks().forEach((track) => track.stop())
+      if (!disposed.current) {
+        setError(errorMessage(e))
+        setState('idle')
+      }
     } finally {
       starting.current = false
     }

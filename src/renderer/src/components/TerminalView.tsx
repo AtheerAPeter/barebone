@@ -33,6 +33,8 @@ export function TerminalView(): React.JSX.Element {
   const shown = useRef(new Map<string, Shown>())
   /** What a terminal printed before its screen was made. */
   const backlogs = useRef(new Map<string, string>())
+  /** Bumped when a terminal screen is first attached so the fit/ResizeObserver binds once. */
+  const [attachedCount, setAttachedCount] = useState(0)
   const viewRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
   // Above the phone's keyboard, so the line typed into stays in sight.
@@ -69,6 +71,7 @@ export function TerminalView(): React.JSX.Element {
       api().write(id, data)
     })
     shown.current.set(id, { term, fit })
+    setAttachedCount((n) => n + 1)
   }, [])
 
   const openTerminal = async (): Promise<void> => {
@@ -85,10 +88,14 @@ export function TerminalView(): React.JSX.Element {
     let current = true
     const screens = shown.current
     const waiting = backlogs.current
+    const MAX_BACKLOG = 256 * 1024
     const write = (id: string, data: string): void => {
       const screen = screens.get(id)
       if (screen) screen.term.write(data)
-      else waiting.set(id, (waiting.get(id) ?? '') + data)
+      else {
+        const next = (waiting.get(id) ?? '') + data
+        waiting.set(id, next.length > MAX_BACKLOG ? next.slice(-MAX_BACKLOG) : next)
+      }
     }
     void api()
       .watch(true)
@@ -107,6 +114,7 @@ export function TerminalView(): React.JSX.Element {
     const offExit = api().onExit((id) => {
       screens.get(id)?.term.dispose()
       screens.delete(id)
+      waiting.delete(id)
     })
     return () => {
       current = false
@@ -140,7 +148,7 @@ export function TerminalView(): React.JSX.Element {
     const observer = new ResizeObserver(fitNow)
     observer.observe(host)
     return () => observer.disconnect()
-  }, [active, terminals])
+  }, [active, attachedCount])
 
   // On a phone, the view ends where its keyboard starts: its size in the column is
   // its flex basis (a height would be overruled by it).
@@ -152,14 +160,17 @@ export function TerminalView(): React.JSX.Element {
       : ''
   }, [keyboard])
 
-  // The page's colors, again when its theme changes.
+  // The page's colors, again when its theme changes (ignore unrelated style mutations like --sidebar-width).
   useEffect(() => {
     const apply = (): void => {
       const theme = themeFromPage()
       for (const { term } of shown.current.values()) term.options.theme = theme
     }
     const observer = new MutationObserver(apply)
-    observer.observe(document.documentElement, { attributes: true })
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme']
+    })
     const media = window.matchMedia('(prefers-color-scheme: dark)')
     media.addEventListener('change', apply)
     return () => {

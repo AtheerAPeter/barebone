@@ -1,4 +1,13 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject
+} from 'react'
 import { PopupMenu } from './PopupMenu'
 import { useThemeSwitch } from '../lib/theme-switch'
 import { useLeaving } from '../lib/leaving'
@@ -99,7 +108,7 @@ interface SidebarProps {
  * different projects are told apart. By project, each project is a folder that
  * opens to its chats.
  */
-export function Sidebar({
+export const Sidebar = memo(function Sidebar({
   navRef: externalNavRef,
   open,
   peek,
@@ -150,7 +159,6 @@ export function Sidebar({
     document.documentElement.style.setProperty('--sidebar-width', `${width}px`)
   }, [width])
   useEffect(() => writePref('sidebarWidth', width), [width])
-  useRowMotion(navRef, resizing)
   /** The chat whose title is being edited in place. */
   const [renaming, setRenaming] = useState<string>()
   /** Once paired, a chat the user started can be linked to the Telegram bot. */
@@ -192,11 +200,13 @@ export function Sidebar({
     return () => clearInterval(timer)
   }, [])
 
-  const projects = new Map(state.projects.map((p) => [p.id, p]))
+  const projects = useMemo(() => new Map(state.projects.map((p) => [p.id, p])), [state.projects])
+  const selectedChat = useMemo(
+    () => state.chats.find((c) => c.id === selectedChatId),
+    [state.chats, selectedChatId]
+  )
   // Open the project's folder and the chat that leads a newly selected chat, so a new or picked
-  // chat stays in view in either grouping. Done while rendering, once per selection; the user can
-  // close them after. A settled chat stays in its sheet: picking it there lowers the sheet.
-  const selectedChat = state.chats.find((c) => c.id === selectedChatId)
+  // chat stays in view in either grouping. Done once per selection; the user can close them after.
   if (selectedChat && selectedChatId !== revealedChatId) {
     setRevealedChatId(selectedChatId)
     if (!openProjects.has(selectedChat.projectId)) {
@@ -219,7 +229,7 @@ export function Sidebar({
       // sheet; scroll to the row that shows.
       const rows = nav.querySelectorAll<HTMLElement>(`[data-chat="${CSS.escape(revealedChatId)}"]`)
       const shown = [...rows].find(
-        (row) => row.offsetHeight > 0 && !row.closest('.settled-sheet:not(.open)')
+        (row) => !row.closest('.settled-sheet:not(.open)') && row.offsetHeight > 0
       )
       shown?.scrollIntoView({ block: 'nearest' })
     })
@@ -228,51 +238,76 @@ export function Sidebar({
     }
   }, [revealedChatId, navRef])
   const q = query.trim().toLowerCase()
-  const matches = (chat: Chat): boolean =>
-    !q ||
-    chat.title.toLowerCase().includes(q) ||
-    Boolean(projects.get(chat.projectId)?.name.toLowerCase().includes(q))
-  const chats = state.chats.filter(matches).sort((a, b) => b.updatedAt - a.updatedAt)
-  // A chat that started chats leads them: they are listed under it, wherever it is listed.
-  // While searching, every match is listed on its own.
-  const started = startedChats(state.chats)
-  const nested = (chat: Chat): boolean =>
-    !q && chat.startedBy != null && !!started.get(chat.startedBy)
-  // A lead is working while any chat it started is, even between its own turns, so it does not
-  // jump between the lists each time a report starts and ends one of its turns. So is a chat with
-  // commands or a timer in the background: each wakes it, so it is not done.
+  const { started, byId, bots, chats, waiting, pinned, running, idle, settled } = useMemo(() => {
+    const startedMap = startedChats(state.chats)
+    const byIdMap = new Map(state.chats.map((c) => [c.id, c]))
+    const matches = (chat: Chat): boolean =>
+      !q ||
+      chat.title.toLowerCase().includes(q) ||
+      Boolean(projects.get(chat.projectId)?.name.toLowerCase().includes(q))
+    const filtered = state.chats.filter(matches).sort((a, b) => b.updatedAt - a.updatedAt)
+    const isNested = (chat: Chat): boolean =>
+      !q && chat.startedBy != null && !!startedMap.get(chat.startedBy)
+    const isWorking = (chat: Chat): boolean =>
+      chat.running ||
+      Boolean(chat.background) ||
+      (startedMap.get(chat.id)?.some((c) => c.running) ?? false)
+    const isLeadWorking = (chat: Chat): boolean => {
+      const lead = isNested(chat) ? byIdMap.get(chat.startedBy!) : undefined
+      return Boolean(lead && isWorking(lead) && !lead.waiting)
+    }
+    const isOfBot = (chat: Chat): boolean => Boolean(projects.get(chat.projectId)?.bot)
+    const waitingList = filtered.filter((c) => c.waiting)
+    const pinnedList = filtered.filter((c) => c.pinned && !c.waiting && !isOfBot(c))
+    const runningList = filtered.filter(
+      (c) => !c.pinned && isWorking(c) && !c.waiting && !isLeadWorking(c) && !isOfBot(c)
+    )
+    const restList = filtered.filter(
+      (c) => !c.pinned && !isWorking(c) && !c.waiting && !isNested(c) && !isOfBot(c)
+    )
+    return {
+      started: startedMap,
+      byId: byIdMap,
+      bots: state.projects.filter((p) => p.bot),
+      chats: filtered,
+      waiting: waitingList,
+      pinned: pinnedList,
+      running: runningList,
+      idle: restList.filter((c) => inFront(c)),
+      settled: restList.filter((c) => !inFront(c))
+    }
+  }, [state.chats, state.projects, projects, q])
   const startedWorking = (chat: Chat): number =>
     started.get(chat.id)?.filter((c) => c.running).length ?? 0
   const working = (chat: Chat): boolean =>
     chat.running || Boolean(chat.background) || startedWorking(chat) > 0
-  // Chats that need the user come first, then those still working. A waiting chat is also
-  // running. Both lists show a chat even when it is also under the chat that leads it; but a
-  // working chat whose lead is working too is shown under the lead only.
-  const byId = new Map(state.chats.map((c) => [c.id, c]))
+  const nested = (chat: Chat): boolean =>
+    !q && chat.startedBy != null && !!started.get(chat.startedBy)
   const leadWorking = (chat: Chat): boolean => {
     const lead = nested(chat) ? byId.get(chat.startedBy!) : undefined
     return Boolean(lead && working(lead) && !lead.waiting)
   }
-  // A bot is one row in Bots, for its one conversation; when it needs the user, it is also listed first.
-  const bots = state.projects.filter((p) => p.bot)
   const ofBot = (chat: Chat): boolean => Boolean(projects.get(chat.projectId)?.bot)
-  // Pinned chats are listed together under the chats that need the user, working or not.
-  const waiting = chats.filter((c) => c.waiting)
-  const pinned = chats.filter((c) => c.pinned && !c.waiting && !ofBot(c))
-  const running = chats.filter(
-    (c) => !c.pinned && working(c) && !c.waiting && !leadWorking(c) && !ofBot(c)
-  )
-  // The rest are idle: in front of the user until they settle them; then settled, until they
-  // chat in them again.
-  const rest = chats.filter(
-    (c) => !c.pinned && !working(c) && !c.waiting && !nested(c) && !ofBot(c)
-  )
-  const idle = rest.filter((c) => inFront(c))
-  const settled = rest.filter((c) => !inFront(c))
+  void leadWorking
+  void ofBot
   // While searching, settled matches are listed with the others rather than in the sheet.
   const sheet = !byProject && !q && settled.length > 0
   // A sheet that went away (a search, the last settled chat brought back) comes back lowered.
   if (!sheet && sheetOpen) setSheetOpen(false)
+  // Only measure/animate row motion when visible row order or section openness actually changes.
+  const motionKey = useMemo(() => {
+    const leads = [...openLeads].sort().join(',')
+    if (byProject) {
+      const folders = [...openProjects].sort().join(',')
+      const ids = chats.map((c) => c.id).join(',')
+      return `p:${folders}|${leads}|${q}|${ids}`
+    }
+    const order = [waiting, pinned, running, idle]
+      .map((list) => list.map((c) => c.id).join(','))
+      .join('|')
+    return `s:${order}|${leads}|${q}`
+  }, [byProject, openProjects, openLeads, q, chats, waiting, pinned, running, idle])
+  useRowMotion(navRef, resizing, motionKey)
   /** Whether the open chat is this one or one it leads, to keep it in view past "Show more". */
   const holdsSelected = (chat: Chat): boolean =>
     chat.id === selectedChatId ||
@@ -928,7 +963,7 @@ export function Sidebar({
       </div>
     </nav>
   )
-}
+})
 
 /** The views the gear's menu opens; its button shows as on while one of them is open. */
 const MORE_VIEWS: View[] = ['skills', 'settings']
@@ -963,11 +998,15 @@ function UpdateButton({ version }: { version: string }): React.JSX.Element {
  * resize, so only a change in the lists reads as a move; nothing moves while
  * the user drags (paused).
  */
-function useRowMotion(root: RefObject<HTMLElement | null>, paused: boolean): void {
+function useRowMotion(
+  root: RefObject<HTMLElement | null>,
+  paused: boolean,
+  motionKey: string
+): void {
   const places = useRef<Map<string, number>>(undefined)
 
   /** Each row's place without the slide it may be in the middle of, and that slide's offset. */
-  function measure(): Map<string, { el: HTMLElement; top: number; offset: number }> {
+  const measure = (): Map<string, { el: HTMLElement; top: number; offset: number }> => {
     const rows = new Map<string, { el: HTMLElement; top: number; offset: number }>()
     for (const el of root.current?.querySelectorAll<HTMLElement>('[data-chat]') ?? []) {
       // The Settled sheet's rows move with the sheet as it rises and lowers, not on their own.
@@ -975,7 +1014,8 @@ function useRowMotion(root: RefObject<HTMLElement | null>, paused: boolean): voi
       const rect = el.getBoundingClientRect()
       // Rows in a closed section have no place.
       if (rect.height === 0 || rows.has(el.dataset.chat!)) continue
-      const offset = new DOMMatrixReadOnly(getComputedStyle(el).transform).m42
+      const transform = getComputedStyle(el).transform
+      const offset = transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).m42 : 0
       rows.set(el.dataset.chat!, { el, top: rect.top - offset, offset })
     }
     return rows
@@ -998,20 +1038,28 @@ function useRowMotion(root: RefObject<HTMLElement | null>, paused: boolean): voi
         )
       }
     }
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [motionKey, paused])
 
   useEffect(() => {
+    let raf = 0
     const keep = (): void => {
-      places.current = new Map([...measure()].map(([id, row]) => [id, row.top]))
+      if (raf) return
+      raf = requestAnimationFrame(() => {
+        raf = 0
+        places.current = new Map([...measure()].map(([id, row]) => [id, row.top]))
+      })
     }
     const el = root.current
-    el?.addEventListener('scroll', keep, true)
-    window.addEventListener('resize', keep)
+    el?.addEventListener('scroll', keep, { passive: true, capture: true })
+    window.addEventListener('resize', keep, { passive: true })
     return () => {
+      cancelAnimationFrame(raf)
       el?.removeEventListener('scroll', keep, true)
       window.removeEventListener('resize', keep)
     }
-  })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [root])
 }
 
 /** The motion curve and durations of styles.css (--ease, --move). */

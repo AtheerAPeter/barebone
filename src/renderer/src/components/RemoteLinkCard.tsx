@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import { errorMessage } from '../lib/errors'
 import { CopyIcon } from './icons'
-import { Switch } from './SettingsRow'
+import { SubSetting, Switch } from './SettingsRow'
 import type { RemotePairing, RemoteStatus } from '../../../shared/types'
 
 /**
@@ -18,25 +18,21 @@ export function SignedInBody({
   managedHere: boolean
 }): React.JSX.Element {
   return (
-    <>
-      {!managedHere && (
-        <p>
-          You&apos;re using Barebone through its remote link. The devices paired with it are listed
-          in Settings on your Mac.
-        </p>
-      )}
-      <div className="settings-row">
-        <button
-          className="btn"
-          onClick={async () => {
-            await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
-            location.replace('/pair')
-          }}
-        >
-          Sign out of this browser
-        </button>
-      </div>
-    </>
+    <SubSetting
+      name="This browser"
+      note={managedHere ? undefined : 'The paired devices are listed in Settings on your Mac'}
+    >
+      <button
+        type="button"
+        className="btn"
+        onClick={async () => {
+          await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
+          location.replace('/pair')
+        }}
+      >
+        Sign out
+      </button>
+    </SubSetting>
   )
 }
 
@@ -48,27 +44,21 @@ export function RemoteLinkBody({
   status,
   error
 }: {
-  status: RemoteStatus | undefined
+  status: RemoteStatus
   error?: string
 }): React.JSX.Element {
   return (
     <>
-      <p>
-        Use Barebone in a browser on your phone or another computer, through{' '}
-        {status?.tunnel === 'cloudflare' ? 'a Cloudflare tunnel' : "zrok's free tunnel"}. A device
-        joins by scanning a QR code shown here. Barebone has to be running, on a Mac that is awake
-        or on a server.
-      </p>
-      {status?.tunnel === 'zrok' && !status.ready && <JoinZrok />}
-      {status?.on && status.link === 'online' && status.url && (
+      {status.tunnel === 'zrok' && !status.ready && <JoinZrok />}
+      {status.on && status.link === 'online' && status.url && (
         <Pairing url={status.url} paired={status.sessions.length} zrok={status.tunnel === 'zrok'} />
       )}
-      {status?.link === 'error' && status.error && (
+      {status.link === 'error' && status.error && (
         <div className="msg-error">The link is down: {status.error} It is tried again.</div>
       )}
       {error && <div className="msg-error">{error}</div>}
-      {status && status.sessions.length > 0 && <Sessions status={status} />}
-      {status?.ready && <BrowserAccess on={status.browser} />}
+      {status.ready && <BrowserAccess on={status.browser} />}
+      <Sessions status={status} />
     </>
   )
 }
@@ -153,6 +143,9 @@ function Pairing({
     return () => clearInterval(timer)
   }, [pairing])
 
+  /** The code is on screen: made, and not yet run out. */
+  const showing = pairing && qr && left > 0
+
   async function show(): Promise<void> {
     setError(undefined)
     try {
@@ -166,10 +159,14 @@ function Pairing({
 
   return (
     <>
-      <p>
-        Your link: <code className="remote-url">{url}</code>
-      </p>
-      {pairing && qr && left > 0 ? (
+      <SubSetting name={<code className="remote-url">{url}</code>}>
+        {!showing && (
+          <button type="button" className="btn" onClick={() => void show()}>
+            {pairing ? 'New QR code' : 'Pair a device'}
+          </button>
+        )}
+      </SubSetting>
+      {showing && (
         <div className="telegram-pair">
           <img src={qr} alt="QR code that pairs a device" width={148} height={148} />
           <div className="remote-pair-text">
@@ -181,6 +178,7 @@ function Pairing({
             </p>
             <div className="settings-row">
               <button
+                type="button"
                 className="btn remote-copy"
                 onClick={async () => {
                   await navigator.clipboard.writeText(pairing.url)
@@ -188,20 +186,14 @@ function Pairing({
                   setTimeout(() => setCopied(false), 1500)
                 }}
               >
-                <CopyIcon width={14} height={14} />
+                <CopyIcon />
                 {copied ? 'Copied' : 'Copy pairing link'}
               </button>
-              <button className="btn" onClick={() => setPairing(undefined)}>
+              <button type="button" className="label-btn" onClick={() => setPairing(undefined)}>
                 Done
               </button>
             </div>
           </div>
-        </div>
-      ) : (
-        <div className="settings-row">
-          <button className="btn primary" onClick={() => void show()}>
-            {pairing ? 'Show a new QR code' : 'Pair a device'}
-          </button>
         </div>
       )}
       {error && <div className="msg-error">{error}</div>}
@@ -224,15 +216,8 @@ const when = (time: number): string =>
 function BrowserAccess({ on }: { on: boolean }): React.JSX.Element {
   const [error, setError] = useState<string>()
   return (
-    <div className="remote-list">
-      <div className="remote-list-row">
-        <div>
-          <div>Phones can use the browser</div>
-          <p>
-            Paired devices see and control Barebone&apos;s browser tabs, which are signed in to your
-            accounts.
-          </p>
-        </div>
+    <>
+      <SubSetting name="Phones can use the browser" note="Its tabs are signed in to your accounts">
         <Switch
           label="Phones can use the browser"
           on={on}
@@ -241,29 +226,31 @@ function BrowserAccess({ on }: { on: boolean }): React.JSX.Element {
             window.api.remoteLink.setBrowser(next).catch((e) => setError(errorMessage(e)))
           }}
         />
-      </div>
+      </SubSetting>
       {error && <div className="msg-error">{error}</div>}
-    </div>
+    </>
   )
 }
 
+/** The paired devices, a line each. */
 function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
   return (
-    <div className="remote-list">
-      <span className="settings-label">Paired devices</span>
+    <>
       {status.sessions.map((session) => (
-        <div key={session.id} className="remote-list-row">
-          <div>
-            <div>{session.device}</div>
-            <p>
-              Paired {when(session.createdAt)} · last used {when(session.lastSeenAt)}
-            </p>
-          </div>
-          <button className="btn" onClick={() => void window.api.remoteLink.signOut(session.id)}>
+        <SubSetting
+          key={session.id}
+          name={session.device}
+          note={`Paired ${when(session.createdAt)} · last used ${when(session.lastSeenAt)}`}
+        >
+          <button
+            type="button"
+            className="label-btn danger"
+            onClick={() => void window.api.remoteLink.signOut(session.id)}
+          >
             Sign out
           </button>
-        </div>
+        </SubSetting>
       ))}
-    </div>
+    </>
   )
 }

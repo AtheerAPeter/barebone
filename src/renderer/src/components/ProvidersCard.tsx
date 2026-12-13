@@ -19,15 +19,25 @@ const API_NAMES: Record<ProviderApi, string> = {
 /**
  * The providers the Custom providers agent runs on: any API that speaks one of
  * the three formats, added, changed and removed here. Each row says how many
- * models the provider lists, or why it could not list them. It is the body of
- * Settings' Providers row; the explanation sits above it.
+ * models the provider lists, or why it could not list them. It sits under
+ * Settings' Model providers line, whose button opens the form for a new one.
  */
-export function ProvidersBody({ onChange }: { onChange: () => void }): React.JSX.Element {
+export function ProvidersBody({
+  adding,
+  onAdded,
+  onChange
+}: {
+  /** The form for a new provider is open. */
+  adding: boolean
+  /** The new provider is saved, or its form was left. */
+  onAdded: () => void
+  onChange: () => void
+}): React.JSX.Element {
   const [providers, setProviders] = useState<CustomProvider[]>()
   /** Each provider's last check; undefined while it runs. */
   const [checks, setChecks] = useState<Record<string, CustomProviderCheck | undefined>>({})
-  /** The provider being changed, or 'new' while one is added. */
-  const [editing, setEditing] = useState<CustomProvider | 'new'>()
+  /** The provider being changed. */
+  const [editing, setEditing] = useState<CustomProvider>()
 
   function check(id: string): void {
     setChecks((c) => ({ ...c, [id]: undefined }))
@@ -48,6 +58,7 @@ export function ProvidersBody({ onChange }: { onChange: () => void }): React.JSX
         : [...list, provider]
     )
     setEditing(undefined)
+    onAdded()
     check(provider.id)
     onChange()
   }
@@ -55,7 +66,7 @@ export function ProvidersBody({ onChange }: { onChange: () => void }): React.JSX
   async function remove(id: string): Promise<void> {
     await window.api.providers.remove(id)
     setProviders((list = []) => list.filter((p) => p.id !== id))
-    if (editing !== 'new' && editing?.id === id) setEditing(undefined)
+    if (editing?.id === id) setEditing(undefined)
     onChange()
   }
 
@@ -64,7 +75,7 @@ export function ProvidersBody({ onChange }: { onChange: () => void }): React.JSX
       {providers && providers.length > 0 && (
         <div className="provider-list">
           {providers.map((provider) =>
-            editing !== 'new' && editing?.id === provider.id ? (
+            editing?.id === provider.id ? (
               <ProviderForm
                 key={provider.id}
                 provider={provider}
@@ -84,15 +95,7 @@ export function ProvidersBody({ onChange }: { onChange: () => void }): React.JSX
           )}
         </div>
       )}
-      {editing === 'new' ? (
-        <ProviderForm onSaved={saved} onCancel={() => setEditing(undefined)} />
-      ) : (
-        <div className="settings-row">
-          <button type="button" className="btn" onClick={() => setEditing('new')}>
-            Add provider
-          </button>
-        </div>
-      )}
+      {adding && <ProviderForm onSaved={saved} onCancel={onAdded} />}
     </>
   )
 }

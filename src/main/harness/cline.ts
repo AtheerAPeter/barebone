@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { chmod, rename, writeFile } from 'node:fs/promises'
 import { getJson, imageInputLookup, readJson, savedCatalog } from './catalog'
-import { clineMcpServers } from './mcp-config'
 import { money } from '../limits'
 import type { Provider } from './provider'
 import type { Model } from './wire'
@@ -280,7 +279,10 @@ export const cline: Provider = {
     if (!model) return undefined
     return { source: used === 'cline-pass' ? 'cline-pass' : 'cline', model }
   },
-  mcpServers: clineMcpServers,
+  async mcpServers(cwd) {
+    const { clineMcpServers } = await import('./mcp-config')
+    return clineMcpServers(cwd)
+  },
   // Usage billing spends the credit balance; Cline's API reports nothing on ClinePass's limits.
   async limits(source) {
     if (source !== 'cline') return undefined

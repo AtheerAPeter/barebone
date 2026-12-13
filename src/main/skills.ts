@@ -8,9 +8,9 @@ import {
   symlinkSync,
   writeFileSync
 } from 'node:fs'
+import { access, readdir, readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join, relative, isAbsolute } from 'node:path'
-import { parse } from 'yaml'
 import browserTutorialSkill from '../../resources/skills/browser-tutorial/SKILL.md?asset&asarUnpack'
 import remoteSkill from '../../resources/skills/remote/SKILL.md?asset&asarUnpack'
 import customizeLookSkill from '../../resources/skills/customize-look/SKILL.md?asset&asarUnpack'
@@ -64,19 +64,133 @@ const PRIMARY_GLOBAL = GLOBAL_DIRS[0].dir
 const LINKED_GLOBALS = [GLOBAL_DIRS[3].dir, GLOBAL_DIRS[4].dir]
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
+/**
+ * Extract `name` and `description` from SKILL.md YAML frontmatter without
+ * pulling a full YAML parser into the main startup bundle. Supports plain
+ * scalars, single/double-quoted values, and literal/folded block scalars (|, >).
+ */
 function parseFrontmatter(content: string): { name?: string; description?: string } {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/)
   if (!match) return {}
-  try {
-    const data = parse(match[1]) as Record<string, unknown> | null
-    return {
-      name: typeof data?.name === 'string' ? data.name : undefined,
-      description: typeof data?.description === 'string' ? data.description.trim() : undefined
+  const lines = match[1].split(/\r?\n/)
+  const out: { name?: string; description?: string } = {}
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const field = line.match(/^(name|description)\s*:\s*(.*)$/)
+    if (!field) continue
+    const key = field[1] as 'name' | 'description'
+    const raw = field[2].trim()
+    if (/^[|>][+-]?\d*$/.test(raw)) {
+      const folded = raw.startsWith('>')
+      const block: string[] = []
+      let indent = -1
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1]
+        if (next.trim() === '') {
+          block.push('')
+          i++
+          continue
+        }
+        const spaces = next.length - next.trimStart().length
+        if (spaces === 0) break
+        if (indent === -1) indent = spaces
+        if (spaces < indent) break
+        block.push(next.slice(indent))
+        i++
+      }
+      const value = (folded ? block.join(' ').replace(/\s+/g, ' ') : block.join('\n')).trim()
+      if (value) out[key] = value
+    } else if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
+      try {
+        const parsed: unknown = JSON.parse(raw)
+        if (typeof parsed === 'string') out[key] = key === 'description' ? parsed.trim() : parsed
+      } catch {
+        out[key] = raw.slice(1, -1).trim()
+      }
+    } else if (raw.length >= 2 && raw.startsWith("'") && raw.endsWith("'")) {
+      const unquoted = raw.slice(1, -1).replace(/''/g, "'")
+      out[key] = key === 'description' ? unquoted.trim() : unquoted
+    } else if (raw) {
+      out[key] = key === 'description' ? raw.trim() : raw
     }
-  } catch {
-    // Invalid YAML: list the skill by folder name so it can still be opened and fixed.
-    return {}
   }
+  return out
+}
+
+async function scanAsync(
+  dir: string,
+  scope: SkillScope,
+  agents: AgentId[],
+  found: Map<string, Skill>
+): Promise<void> {
+  let entries: string[]
+  try {
+    entries = await readdir(dir)
+  } catch {
+    return
+  }
+  await Promise.all(
+    entries.map(async (entry) => {
+      const skillFile = join(dir, entry, 'SKILL.md')
+      const key = `${scope}:${entry}`
+      const existing = found.get(key)
+      if (existing) {
+        try {
+          await access(skillFile)
+          existing.agents = [...new Set([...existing.agents, ...agents])]
+        } catch {
+          // Not a skill folder.
+        }
+        return
+      }
+      let raw: string
+      try {
+        raw = await readFile(skillFile, 'utf8')
+      } catch {
+        return
+      }
+      const again = found.get(key)
+      if (again) {
+        again.agents = [...new Set([...again.agents, ...agents])]
+        return
+      }
+      const meta = parseFrontmatter(raw)
+      found.set(key, {
+        name: meta.name || entry,
+        description: meta.description ?? '',
+        path: skillFile,
+        scope,
+        agents: [...agents]
+      })
+    })
+  )
+}
+
+export async function listSkillsAsync(projectPath?: string): Promise<Skill[]> {
+  const found = new Map<string, Skill>()
+  const scans: { dir: string; scope: SkillScope; agents: AgentId[] }[] = [
+    ...(projectPath
+      ? PROJECT_DIRS.map(({ dir, agents }) => ({
+          dir: join(projectPath, dir),
+          scope: 'project' as const,
+          agents
+        }))
+      : []),
+    ...GLOBAL_DIRS.map(({ dir, agents }) => ({ dir, scope: 'global' as const, agents }))
+  ]
+  for (const { dir, scope, agents } of scans) await scanAsync(dir, scope, agents, found)
+  for (const { path, on } of BUILTIN) {
+    if (!on()) continue
+    const meta = parseFrontmatter(await readFile(path, 'utf8'))
+    found.set(`builtin:${path}`, {
+      name: meta.name || basename(dirname(path)),
+      description: meta.description ?? '',
+      path,
+      scope: 'builtin',
+      agents: [...HARNESS_AGENTS]
+    })
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 function scan(dir: string, scope: SkillScope, agents: AgentId[], found: Map<string, Skill>): void {

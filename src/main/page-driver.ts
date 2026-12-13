@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { nativeImage, type WebContents } from 'electron'
-import { source as playwrightSource } from 'playwright-injected-script'
-import { USKeyboardLayout } from 'playwright-keyboard-layout'
 import type { PageViewport } from '../shared/types'
 import {
   overlayFunction,
@@ -91,35 +89,49 @@ export type Modifier = keyof typeof MODIFIER_KEYS
 /**
  * The key that types each character on a US keyboard, as Playwright's
  * keyboard.type finds it: Enter for line breaks, shifted keys for capitals and
- * symbols.
+ * symbols. Loaded on first key press so startup does not parse the layout table.
  */
-const KEYS = new Map<string, KeyDescription>()
-/** Keys by name (Enter, ArrowDown, F5) and by code (KeyA, Digit1), as Playwright names them. */
-const NAMED_KEYS = new Map<string, KeyDescription>()
-for (const [code, key] of Object.entries(USKeyboardLayout)) {
-  const description: KeyDescription = {
-    key: key.key,
-    code,
-    keyCode: key.keyCode,
-    text: key.text ?? (key.key.length === 1 ? key.key : '')
-  }
-  if (key.shiftKey) {
-    const keyCode = key.shiftKeyCode ?? key.keyCode
-    description.shifted = { key: key.shiftKey, code, keyCode, text: key.shiftKey, shift: true }
-  }
-  NAMED_KEYS.set(code, description)
-  // Keypad keys type the same characters as the main keys.
-  if (key.location) continue
-  if (key.key.length === 1) KEYS.set(key.key, description)
-  else NAMED_KEYS.set(key.key, description)
-  if (description.shifted) KEYS.set(key.shiftKey!, description.shifted)
-  if (code === 'Enter') {
-    KEYS.set('\n', description)
-    KEYS.set('\r', description)
-  }
+interface KeyMaps {
+  keys: Map<string, KeyDescription>
+  named: Map<string, KeyDescription>
+}
+let keyMapsPromise: Promise<KeyMaps> | undefined
+function loadKeyMaps(): Promise<KeyMaps> {
+  keyMapsPromise ??= import('playwright-keyboard-layout').then(({ USKeyboardLayout }) => {
+    const keys = new Map<string, KeyDescription>()
+    const named = new Map<string, KeyDescription>()
+    for (const [code, key] of Object.entries(USKeyboardLayout)) {
+      const description: KeyDescription = {
+        key: key.key,
+        code,
+        keyCode: key.keyCode,
+        text: key.text ?? (key.key.length === 1 ? key.key : '')
+      }
+      if (key.shiftKey) {
+        const keyCode = key.shiftKeyCode ?? key.keyCode
+        description.shifted = { key: key.shiftKey, code, keyCode, text: key.shiftKey, shift: true }
+      }
+      named.set(code, description)
+      // Keypad keys type the same characters as the main keys.
+      if (key.location) continue
+      if (key.key.length === 1) keys.set(key.key, description)
+      else named.set(key.key, description)
+      if (description.shifted) keys.set(key.shiftKey!, description.shifted)
+      if (code === 'Enter') {
+        keys.set('\n', description)
+        keys.set('\r', description)
+      }
+    }
+    return { keys, named }
+  })
+  return keyMapsPromise
 }
 
-const INJECT = `(() => {
+/** Playwright's ~300 KB in-page runtime, loaded on demand when a page is first automated. */
+let injectScriptPromise: Promise<string> | undefined
+function loadInjectScript(): Promise<string> {
+  injectScriptPromise ??= import('playwright-injected-script').then(
+    ({ source: playwrightSource }) => `(() => {
   const module = {};
   ${playwrightSource}
   globalThis.${INJECTED} = new (module.exports.InjectedScript())(globalThis, ${JSON.stringify({
@@ -131,6 +143,9 @@ const INJECT = `(() => {
     testIdAttributeName: 'data-testid'
   })});
 })()`
+  )
+  return injectScriptPromise
+}
 
 // Functions run in a frame's isolated world. They are strings so the bundler
 // leaves them exactly as written.
@@ -227,7 +242,10 @@ const NAME_AND_VALUE = `function (ref) {
   };
 }`
 
-const OVERLAY = overlayFunction(INJECTED)
+let cachedOverlay: string | undefined
+function getOverlay(): string {
+  return (cachedOverlay ??= overlayFunction(INJECTED))
+}
 
 /**
  * Called by the page's isolated world when the user clicks while a tool waits
@@ -1232,7 +1250,9 @@ export class PageDriver {
         { expression, contextId: executionContextId, returnByValue: true },
         frame.sessionId
       )
-    if (!valueOf(await evaluate(`Boolean(globalThis.${INJECTED})`))) valueOf(await evaluate(INJECT))
+    if (!valueOf(await evaluate(`Boolean(globalThis.${INJECTED})`))) {
+      valueOf(await evaluate(await loadInjectScript()))
+    }
     return executionContextId
   }
 
@@ -1859,10 +1879,11 @@ export class PageDriver {
    * press of that character, where Playwright would insert it as text.
    */
   async typeText(text: string): Promise<void> {
+    const { keys } = await loadKeyMaps()
     await this.attach()
     await this.ensureDrawing()
     for (const char of text) {
-      const key = KEYS.get(char) ?? { key: char, code: '', keyCode: 0, text: char }
+      const key = keys.get(char) ?? { key: char, code: '', keyCode: 0, text: char }
       await this.keyPress(key, key.shift ? ['shift'] : [])
     }
   }
@@ -1911,7 +1932,8 @@ export class PageDriver {
    * arrive, the key is pressed inside the page, and characters typed.
    */
   async press(name: string, modifiers: Modifier[]): Promise<void> {
-    let key = KEYS.get(name) ?? NAMED_KEYS.get(name)
+    const { keys, named } = await loadKeyMaps()
+    let key = keys.get(name) ?? named.get(name)
     if (!key) {
       throw new Error(
         `Unknown key "${name}". Use a key name such as Enter, Escape, Tab, Backspace, Delete, ArrowDown, PageDown, Home, F5 or Space, or one character.`
@@ -2326,7 +2348,7 @@ export class PageDriver {
     const result = await this.call<OverlayResult>(
       frame,
       { contextId: await this.context(frame) },
-      OVERLAY,
+      getOverlay(),
       [placed]
     )
     if (result.missing) throw new Error(staleRef(result.missing))

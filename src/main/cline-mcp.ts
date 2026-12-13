@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { SERVER_NAME as BROWSER_SERVER, type BrowserMcpEndpoint } from './browser-mcp'
+import { BROWSER_SERVER, type BrowserMcpEndpoint } from './mcp-hub'
 import { loadShellPath } from './shell-env'
 
 /**

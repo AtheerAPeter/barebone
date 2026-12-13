@@ -81,13 +81,17 @@ export function useSpeechPlayer(): {
 
   useEffect(() => {
     /** Made with the first piece, or tap: the analyser measures what plays on its way out. */
-    let output: { context: AudioContext; analyser: AnalyserNode } | undefined
+    let output:
+      | { context: AudioContext; analyser: AnalyserNode; samples: Float32Array<ArrayBuffer> }
+      | undefined
     const ensureOutput = (): NonNullable<typeof output> => {
       if (!output) {
         const context = new AudioContext()
         const analyser = context.createAnalyser()
         analyser.connect(context.destination)
-        output = { context, analyser }
+        output = { context, analyser, samples: new Float32Array(analyser.fftSize) }
+      } else if (output.context.state === 'suspended') {
+        void output.context.resume()
       }
       return output
     }
@@ -107,11 +111,13 @@ export function useSpeechPlayer(): {
 
     const measure = (): void => {
       if (!output) return
-      const { analyser } = output
-      const samples = new Float32Array(analyser.fftSize)
+      const { analyser, samples } = output
       analyser.getFloatTimeDomainData(samples)
       let power = 0
-      for (const sample of samples) power += sample * sample
+      for (let i = 0; i < samples.length; i++) {
+        const sample = samples[i]
+        power += sample * sample
+      }
       const db = 10 * Math.log10(power / samples.length || 1e-10)
       level.current = Math.min(1, Math.max(0, (db - QUIET_DB) / (LOUD_DB - QUIET_DB)))
       frame = requestAnimationFrame(measure)
@@ -124,6 +130,10 @@ export function useSpeechPlayer(): {
       setSpeaking(undefined)
       cancelAnimationFrame(frame)
       level.current = 0
+      // Suspend the audio thread when idle (and no recording tap is active) to save CPU/power.
+      if (output && taps.size === 0 && output.context.state === 'running') {
+        void output.context.suspend()
+      }
     }
 
     /** When a piece can start: right after the one before it, or a pause after it for a new message. */
@@ -225,6 +235,9 @@ export function useSpeechPlayer(): {
           for (const piece of queue) {
             if (piece.speaking.chatId === chatId) piece.out.disconnect(tap)
           }
+          if (output && !queue.length && taps.size === 0 && output.context.state === 'running') {
+            void output.context.suspend()
+          }
         }
       }
     }
@@ -233,7 +246,11 @@ export function useSpeechPlayer(): {
       const playing = ensureOutput()
       const { context } = playing
       const buffer = context.createBuffer(1, audio.samples.length, audio.sampleRate)
-      buffer.copyToChannel(new Float32Array(audio.samples), 0)
+      const samples =
+        audio.samples instanceof Float32Array && audio.samples.buffer instanceof ArrayBuffer
+          ? (audio.samples as Float32Array<ArrayBuffer>)
+          : new Float32Array(audio.samples)
+      buffer.copyToChannel(samples, 0)
       const sound = {
         id: audio.id,
         first: !arrived.has(audio.id),
@@ -263,6 +280,8 @@ export function useSpeechPlayer(): {
           : which.chatId === undefined || piece.speaking.chatId === which.chatId
       const head = queue[0]
       const stopping = queue.filter(stops)
+      if (which.id !== undefined) arrived.delete(which.id)
+      for (const piece of stopping) arrived.delete(piece.id)
       if (!stopping.length) return
       for (const piece of stopping) silence(piece)
       const kept = queue.filter((piece) => !stops(piece))

@@ -1,4 +1,13 @@
-import { memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import type {
   AgentCommand,
   AgentId,
@@ -33,6 +42,16 @@ import {
   type Harness
 } from '../../../shared/tool-calls'
 import { renderMarkdown } from '../lib/markdown'
+import {
+  getCachedItems,
+  getCachedSession,
+  getCachedSkills,
+  sameItems,
+  setCachedItems,
+  setCachedSession,
+  setCachedSkills,
+  updateCachedSession
+} from '../lib/chat-cache'
 import { BotCard } from './BotPane'
 import { BotAvatar } from './BotAvatar'
 import { BotsContext } from '../lib/bots'
@@ -106,11 +125,15 @@ export function ChatView({
   prompts
 }: ChatViewProps): React.JSX.Element {
   const composerRef = useRef<ComposerHandle>(null)
-  const [items, setItems] = useState<ChatItem[]>([])
-  const [options, setOptions] = useState<AgentOption[]>()
-  const [optionsError, setOptionsError] = useState<string>()
-  const [commands, setCommands] = useState<AgentCommand[]>([])
-  const [skills, setSkills] = useState<Skill[]>([])
+  const initialItems = getCachedItems(chat.id)
+  const initialSession = getCachedSession(chat.id, chat.agent)
+  const initialSkills = getCachedSkills(projectPath)
+  const [viewData, setViewData] = useState(() => buildChatViewData(initialItems?.items ?? []))
+  const { items, turns, images } = viewData
+  const [options, setOptions] = useState<AgentOption[] | undefined>(() => initialSession?.options)
+  const [optionsError, setOptionsError] = useState<string | undefined>(() => initialSession?.error)
+  const [commands, setCommands] = useState<AgentCommand[]>(() => initialSession?.commands ?? [])
+  const [skills, setSkills] = useState<Skill[]>(() => initialSkills?.skills ?? [])
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   const [scrolledUp, setScrolledUp] = useState(false)
@@ -129,8 +152,7 @@ export function ChatView({
       ),
     [items]
   )
-  const turns = useMemo(() => toTurns(items), [items])
-  const images = useMemo(() => chatImages(items), [items])
+  const sendPinnedPrompt = useCallback((text: string) => composerRef.current?.send(text), [])
   const bot = useContext(BotsContext).projects.find(
     (p) => p.id === chat.projectId && p.bot && !chat.startedBy
   )
@@ -143,15 +165,35 @@ export function ChatView({
     return from
   }, [turns])
   /** Items there when the chat opened; only ones that arrive after animate in. */
-  const [loaded, setLoaded] = useState<Set<string>>()
+  const [loaded, setLoaded] = useState<Set<string> | undefined>(() => initialItems?.loaded)
 
   useEffect(() => {
     let cancelled = false
     stickToBottom.current = true
-    window.api.getMessages(chat.id).then((loaded) => {
+    const arrivedBeforeLoad = new Map<string, ChatItem>()
+    let initialLoaded = false
+    window.api.getMessages(chat.id).then((fetched) => {
       if (cancelled) return
-      setItems(loaded)
-      setLoaded(new Set(loaded.map((item) => item.id)))
+      initialLoaded = true
+      let merged = fetched
+      if (arrivedBeforeLoad.size > 0) {
+        merged = fetched.slice()
+        const index = new Map(merged.map((item, i) => [item.id, i]))
+        for (const item of arrivedBeforeLoad.values()) {
+          const at = index.get(item.id)
+          if (at === undefined) {
+            index.set(item.id, merged.length)
+            merged.push(item)
+          } else merged[at] = item
+        }
+        arrivedBeforeLoad.clear()
+      }
+      const ids = new Set(merged.map((item) => item.id))
+      setCachedItems(chat.id, merged, ids)
+      setViewData((current) =>
+        sameItems(current.items, merged) ? current : buildChatViewData(merged, current)
+      )
+      setLoaded((prev) => prev ?? ids)
     })
     // Streaming sends an update per chunk, often faster than the screen redraws,
     // so updates are collected and applied once per frame.
@@ -161,8 +203,8 @@ export function ChatView({
       frame = 0
       const updates = queued
       queued = new Map()
-      setItems((current) => {
-        const next = current.slice()
+      setViewData((current) => {
+        const next = current.items.slice()
         const index = new Map(next.map((item, i) => [item.id, i]))
         for (const item of updates.values()) {
           const at = index.get(item.id)
@@ -171,11 +213,13 @@ export function ChatView({
             next.push(item)
           } else next[at] = item
         }
-        return next
+        setCachedItems(chat.id, next)
+        return buildChatViewData(next, current)
       })
     }
     const off = window.api.onItem((chatId, item) => {
       if (chatId !== chat.id) return
+      if (!initialLoaded) arrivedBeforeLoad.set(item.id, item)
       queued.set(item.id, item)
       frame ||= requestAnimationFrame(apply)
     })
@@ -191,31 +235,50 @@ export function ChatView({
     let cancelled = false
     window.api.openChat(chat.id).then((result) => {
       if (cancelled) return
+      setCachedSession(chat.id, chat.agent, {
+        options: result.options,
+        commands: result.commands,
+        error: result.error
+      })
       setOptions(result.options)
       setCommands(result.commands)
       setOptionsError(result.error)
     })
     const offOptions = window.api.onOptions((chatId, next) => {
-      if (chatId === chat.id) setOptions(next)
+      if (chatId !== chat.id) return
+      updateCachedSession(chat.id, chat.agent, { options: next })
+      setOptions(next)
     })
     const offCommands = window.api.onCommands((chatId, next) => {
-      if (chatId === chat.id) setCommands(next)
+      if (chatId !== chat.id) return
+      updateCachedSession(chat.id, chat.agent, { commands: next })
+      setCommands(next)
     })
     return () => {
       cancelled = true
       offOptions()
       offCommands()
     }
-  }, [chat.id])
+  }, [chat.id, chat.agent])
 
   // Skills for the / menu. Re-read on focus so skills edited elsewhere show up.
   useEffect(() => {
-    const load = (): void => {
-      window.api.skills.list(projectPath).then(setSkills)
+    let cancelled = false
+    const load = (minAgeMs: number): void => {
+      const cached = getCachedSkills(projectPath)
+      if (cached && Date.now() - cached.at < minAgeMs) return
+      window.api.skills.list(projectPath).then((next) => {
+        setCachedSkills(projectPath, next)
+        if (!cancelled) setSkills(next)
+      })
     }
-    load()
-    window.addEventListener('focus', load)
-    return () => window.removeEventListener('focus', load)
+    load(10_000)
+    const onFocus = (): void => load(5_000)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      cancelled = true
+      window.removeEventListener('focus', onFocus)
+    }
   }, [projectPath])
 
   // Escape stops the agent, unless something else used the key first (a menu, a rename field).
@@ -342,7 +405,7 @@ export function ChatView({
             <PullIcon width={18} height={18} />
           </button>
         )}
-        <PinnedPrompts prompts={prompts} onSend={(text) => composerRef.current?.send(text)} />
+        <PinnedPrompts prompts={prompts} onSend={sendPinnedPrompt} />
         {chat.background && <BackgroundStrip chatId={chat.id} background={chat.background} />}
         {chat.running && waitsForClick && onOpenBrowser && (
           <div className="background-strip">
@@ -445,27 +508,61 @@ const WORK_KINDS = new Set<ChatItem['kind']>(['tool', 'thought', 'plan', 'permis
 const openApproval = (item: ChatItem): boolean =>
   item.kind === 'form' && item.details !== undefined && !item.resolved
 
-function toTurns(items: ChatItem[]): Turn[] {
+interface ChatViewData {
+  items: ChatItem[]
+  turns: Turn[]
+  images: string[]
+}
+
+function buildChatViewData(items: ChatItem[], previous?: ChatViewData): ChatViewData {
+  const turns = toTurns(items, previous?.turns)
+  const nextImages = chatImages(items)
+  const prevImages = previous?.images
+  const images =
+    prevImages &&
+    prevImages.length === nextImages.length &&
+    prevImages.every((file, i) => file === nextImages[i])
+      ? prevImages
+      : nextImages
+  return { items, turns, images }
+}
+
+function sameItemRefs(a: ChatItem[], b: ChatItem[]): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function toTurns(items: ChatItem[], previous: Turn[] = []): Turn[] {
   const groups: { user?: UserItem; items: ChatItem[] }[] = []
   for (const item of items) {
     if (item.kind === 'user') groups.push({ user: item, items: [] })
     else if (groups.length > 0) groups.at(-1)!.items.push(item)
     else groups.push({ items: [item] })
   }
+  const prevById = previous.length > 0 ? new Map(previous.map((t) => [t.id, t])) : undefined
   return groups.map(({ user, items: all }) => {
     const turnItems = all.filter((item) => !openApproval(item))
     const end = turnItems.findLastIndex((item) => WORK_KINDS.has(item.kind)) + 1
-    return {
-      id: user?.id ?? all[0].id,
-      user,
-      work: turnItems.slice(0, end),
-      answer: [...turnItems.slice(end), ...all.filter(openApproval)]
+    const id = user?.id ?? all[0].id
+    const work = turnItems.slice(0, end)
+    const answer = [...turnItems.slice(end), ...all.filter(openApproval)]
+    const prev = prevById?.get(id)
+    // Structural sharing: unchanged historical turns keep exact object identity so memo(TurnView) skips them.
+    if (
+      prev &&
+      prev.user === user &&
+      sameItemRefs(prev.work, work) &&
+      sameItemRefs(prev.answer, answer)
+    ) {
+      return prev
     }
+    return { id, user, work, answer }
   })
 }
 
 /** One turn: the message, the work folded under "Worked for …", the answer, and the files edited. */
-function TurnView({
+const TurnView = memo(function TurnView({
   turn,
   chatId,
   projectPath,
@@ -541,7 +638,7 @@ function TurnView({
       )}
     </>
   )
-}
+})
 
 /** The bots the turn's calls made (create_bot), by their project IDs, which the call's result names. */
 function madeBots(work: ChatItem[]): string[] {
@@ -554,7 +651,7 @@ function madeBots(work: ChatItem[]): string[] {
 }
 
 /** Under a finished answer, as in ChatGPT: copy its text as markdown. */
-function AnswerActions({ text }: { text: string }): React.JSX.Element {
+const AnswerActions = memo(function AnswerActions({ text }: { text: string }): React.JSX.Element {
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -576,7 +673,7 @@ function AnswerActions({ text }: { text: string }): React.JSX.Element {
       </button>
     </div>
   )
-}
+})
 
 const blockId = (block: Block): string => (block.kind === 'tools' ? block.id : block.item.id)
 
@@ -593,7 +690,7 @@ function BlockFrame({
   return <div className={loaded && !loaded.has(id) ? 'block enter' : 'block'}>{children}</div>
 }
 
-function BlockView({
+const BlockView = memo(function BlockView({
   block,
   chatId,
   live,
@@ -615,16 +712,16 @@ function BlockView({
       )}
     </BlockFrame>
   )
-}
+})
 
 /**
  * Where a finished turn's work ends and its answer starts, as Codex marks it:
  * "Worked for 1m 4s" on a rule. The work stays in sight above it; only its
  * runs of tool calls are folded, each into one line.
  */
-function WorkedFor({ ms }: { ms: number }): React.JSX.Element {
+const WorkedFor = memo(function WorkedFor({ ms }: { ms: number }): React.JSX.Element {
   return <div className="worked-for">Worked for {workedFor(ms)}</div>
-}
+})
 
 /** The images in chat items, in the order they show: photos sent, and what agents and their calls made. */
 function chatImages(items: ChatItem[]): string[] {
@@ -1240,6 +1337,8 @@ const harnessClass = (server: Harness): string => `harness harness-${server}`
  * search_codebase) with a JSON list of {query, result}; those become their results.
  */
 function outputResults(output: string): string[] {
+  // Fast path: only JSON arrays starting with '[' can be batched Cline results.
+  if (output.charCodeAt(0) !== 91) return [output]
   try {
     const parsed: unknown = JSON.parse(output)
     if (
@@ -1311,7 +1410,13 @@ function CallIcon({ tool }: { tool: ToolItem }): React.JSX.Element {
  * happening and shimmers. One row per call opens underneath on click; a single
  * call is shown as its own row straight away.
  */
-function ToolGroup({ tools, chatId }: { tools: ToolItem[]; chatId: string }): React.JSX.Element {
+const ToolGroup = memo(function ToolGroup({
+  tools,
+  chatId
+}: {
+  tools: ToolItem[]
+  chatId: string
+}): React.JSX.Element {
   const [open, setOpen] = useState(false)
   if (tools.length === 1) return <CallRow tool={tools[0]} chatId={chatId} />
   // Images stay in sight while the group is folded; open, each is under its call.
@@ -1348,13 +1453,13 @@ function ToolGroup({ tools, chatId }: { tools: ToolItem[]; chatId: string }): Re
       </Collapse>
     </div>
   )
-}
+})
 
 /**
  * A subagent as one line: what it works on, shimmering while it runs, and how
  * many steps it took. Its calls and its report open underneath on click.
  */
-function AgentRow({
+const AgentRow = memo(function AgentRow({
   item,
   steps,
   chatId
@@ -1364,6 +1469,7 @@ function AgentRow({
   chatId: string
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [everOpened, setEverOpened] = useState(false)
   const running = isRunning(item)
   // The title is "Explore: what it does" or "Implement: what it does", or for
   // Claude Code's subagents their type ("general-purpose", "Plan", the user's own).
@@ -1384,9 +1490,13 @@ function AgentRow({
         ? 'Delegating'
         : 'Delegated'
   const Icon = implement ? PencilIcon : explore ? BookIcon : WrenchIcon
+  // Defer markdown parsing until the subagent row is actually expanded.
   const report = useMemo(
-    () => (item.status === 'completed' && item.output ? renderMarkdown(item.output) : undefined),
-    [item.status, item.output]
+    () =>
+      (open || everOpened) && item.status === 'completed' && item.output
+        ? renderMarkdown(item.output)
+        : undefined,
+    [open, everOpened, item.status, item.output]
   )
   return (
     <div className={`activity${open ? ' open' : ''}`}>
@@ -1394,7 +1504,10 @@ function AgentRow({
         <button
           className="act-line tool-line"
           aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
+          onClick={() => {
+            setEverOpened(true)
+            setOpen((o) => !o)
+          }}
         >
           <Icon width={15} height={15} className="call-icon" />
           <span className={`act-lead${running ? ' shimmer' : ''}`}>{verb}</span>
@@ -1432,7 +1545,7 @@ function AgentRow({
       </Collapse>
     </div>
   )
-}
+})
 
 /**
  * One call, as a Codex row: its icon, verb and what it acted on (a file in a
@@ -1667,7 +1780,7 @@ function editedFiles(items: ChatItem[], projectPath: string): FileEdit[] {
  * The files a finished turn edited, as Codex's card: the totals, then a row per
  * file with its folder dimmed. A row opens on its diff; "View changes" opens all.
  */
-function EditsCard({ files }: { files: FileEdit[] }): React.JSX.Element {
+const EditsCard = memo(function EditsCard({ files }: { files: FileEdit[] }): React.JSX.Element {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const added = files.reduce((n, f) => n + f.added, 0)
   const removed = files.reduce((n, f) => n + f.removed, 0)
@@ -1723,24 +1836,47 @@ function EditsCard({ files }: { files: FileEdit[] }): React.JSX.Element {
       })}
     </div>
   )
-}
+})
 
 /** Reasoning: "Thinking" shimmers while it streams, then folds to "Thought". */
-function Thinking({ text, live }: { text: string; live: boolean }): React.JSX.Element {
+const Thinking = memo(function Thinking({
+  text,
+  live
+}: {
+  text: string
+  live: boolean
+}): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [everOpened, setEverOpened] = useState(false)
+  const firstLine = useMemo(() => {
+    const nl = text.indexOf('\n')
+    return nl === -1 ? text : text.slice(0, nl)
+  }, [text])
+  // Defer markdown parsing & sanitization until the user actually expands the thought block.
+  const html = useMemo(
+    () => (open || everOpened ? renderMarkdown(text) : ''),
+    [open, everOpened, text]
+  )
   return (
     <div className={`activity${open ? ' open' : ''}`}>
-      <button className="act-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button
+        className="act-line"
+        aria-expanded={open}
+        onClick={() => {
+          setEverOpened(true)
+          setOpen((o) => !o)
+        }}
+      >
         <span className={`act-lead${live ? ' shimmer' : ''}`}>{live ? 'Thinking' : 'Thought'}</span>
-        <span className="act-detail">{text.split('\n')[0]}</span>
+        <span className="act-detail">{firstLine}</span>
         <ChevronIcon width={10} height={10} className="chevron" />
       </button>
       <Collapse open={open} className="act-body thinking-body">
-        <div className="markdown" dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }} />
+        {html && <div className="markdown" dangerouslySetInnerHTML={{ __html: html }} />}
       </Collapse>
     </div>
   )
-}
+})
 
 /** The todos as Codex lists them: an empty circle, a spinner, or a circle with a check. */
 function TodoList({ entries }: { entries: PlanEntry[] }): React.JSX.Element {
@@ -1787,7 +1923,7 @@ function currentStep(entries: PlanEntry[]): number {
  * The todos in the chat, where the agent set them: Codex's ring and "Step 2 / 5"
  * with the step it is on; the whole list on click.
  */
-function PlanStep({ entries }: { entries: PlanEntry[] }): React.JSX.Element {
+const PlanStep = memo(function PlanStep({ entries }: { entries: PlanEntry[] }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const done = entries.filter((e) => e.status === 'completed').length
   const step = currentStep(entries)
@@ -1806,7 +1942,7 @@ function PlanStep({ entries }: { entries: PlanEntry[] }): React.JSX.Element {
       </Collapse>
     </div>
   )
-}
+})
 
 /**
  * The chat's open todos, pinned above the composer while the agent works

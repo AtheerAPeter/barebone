@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { CodeDoc, GitChange } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { CodeView } from './CodeView'
@@ -37,7 +37,7 @@ export function MultiDiff({
   )
 }
 
-function FileDiff({
+const FileDiff = memo(function FileDiff({
   change,
   load,
   version
@@ -64,21 +64,34 @@ function FileDiff({
   }, [seen])
 
   useEffect(() => {
-    if (!seen) return
+    if (!seen || folded) return
     let current = true
     load(change).then(
-      (read) => current && setDoc(read),
+      (read) => {
+        if (!current) return
+        setFailed(undefined)
+        setDoc(read)
+      },
       (e: unknown) => current && setFailed(errorMessage(e))
     )
     return () => {
       current = false
     }
-  }, [seen, change, load, version])
+  }, [seen, folded, change, load, version])
 
   const at = change.path.lastIndexOf('/')
   return (
     <section className="multi-file" ref={ref}>
-      <div className="multi-file-head" onClick={() => setFolded((f) => !f)} title={change.path}>
+      <div
+        className="multi-file-head"
+        onClick={() =>
+          setFolded((f) => {
+            if (!f) setDoc(undefined)
+            return !f
+          })
+        }
+        title={change.path}
+      >
         <ChevronIcon width={12} height={12} className={`code-chevron${folded ? '' : ' open'}`} />
         <FileIcon path={change.path} />
         <span className={`scm-name ${change.kind}`}>{change.path.slice(at + 1)}</span>
@@ -94,4 +107,4 @@ function FileDiff({
         ))}
     </section>
   )
-}
+})

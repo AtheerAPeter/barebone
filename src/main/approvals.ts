@@ -133,7 +133,17 @@ export function sendsWithoutAsking(chatId: string): boolean {
 const approved = new Map<string, number>()
 
 export function approve(chatId: string): void {
-  approved.set(chatId, Date.now())
+  const now = Date.now()
+  approved.set(chatId, now)
+  if (approved.size > 32) {
+    for (const [id, at] of approved) {
+      if (now - at > APPROVED_FOR_MS) approved.delete(id)
+    }
+  }
+}
+
+export function clearApproval(chatId: string): void {
+  approved.delete(chatId)
 }
 
 /**

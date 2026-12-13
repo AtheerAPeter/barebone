@@ -17,13 +17,17 @@ import { useEffect, useRef, useState } from 'react'
 function shownRows(): string[] {
   const rows = document.querySelectorAll<HTMLElement>('.sidebar [data-chat], .sidebar [data-bot]')
   const keys: string[] = []
+  const seen = new Set<string>()
   for (const row of rows) {
-    // In a folded section or the lowered Settled sheet: not shown, so not switched to.
-    if (row.offsetHeight === 0 || row.closest('.collapse:not(.open), .settled-sheet:not(.open)')) {
+    // Check ancestors first to avoid forcing layout on hidden/collapsed rows.
+    if (row.closest('.collapse:not(.open), .settled-sheet:not(.open)') || row.offsetHeight === 0) {
       continue
     }
     const key = row.dataset.bot ? `bot:${row.dataset.bot}` : `chat:${row.dataset.chat}`
-    if (!keys.includes(key)) keys.push(key)
+    if (!seen.has(key)) {
+      seen.add(key)
+      keys.push(key)
+    }
   }
   return keys
 }

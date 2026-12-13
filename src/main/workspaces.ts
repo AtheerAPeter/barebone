@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { ChatItem, ChatWorkspace, CodeReview } from '../shared/types'
-import { remoteUrl, repoRoot, status, worktreeOf } from './git'
+import { remoteUrl, repoRoot, statusAtRoot, worktreeOf } from './git'
+import { loadShellPath } from './shell-env'
 
 /**
  * Where a chat works: the git checkouts its tool calls went to, newest first,
@@ -39,6 +40,7 @@ const COMMAND_DIRS = [
   /\bgit\s+-C\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|)]+))/g
 ]
 
+const MAX_CACHED_ROOTS = 500
 /** The repository each folder is in, null for none: folders do not move between repositories. */
 const roots = new Map<string, string | null>()
 /** Merge and pull requests by checkout and branch, with when they were asked for. */
@@ -50,11 +52,19 @@ export async function chatWorkspaces(
 ): Promise<ChatWorkspace[]> {
   // Checkouts by when the chat last worked in them, the newest first.
   const found: string[] = []
+  const seenCandidates = new Set<string>()
+  const seenFolders = new Set<string>()
   const calls = items.filter((item) => item.kind === 'tool').slice(-RECENT_CALLS)
   for (const call of calls.reverse()) {
-    for (const folder of foldersOf(call, projectPath)) {
+    for (const candidate of candidatePathsOf(call, projectPath)) {
+      if (seenCandidates.has(candidate)) continue
+      seenCandidates.add(candidate)
+      const folder = await existingFolder(candidate)
+      if (!folder || seenFolders.has(folder)) continue
+      seenFolders.add(folder)
       const root = await rootOf(folder)
       if (root && !found.includes(root)) found.push(root)
+      if (found.length >= MAX_WORKSPACES) break
     }
     if (found.length >= MAX_WORKSPACES) break
   }
@@ -70,13 +80,16 @@ export async function chatWorkspaces(
 
 async function workspace(root: string, current: boolean): Promise<ChatWorkspace | undefined> {
   try {
-    const read = await status(root)
+    const [read, wt] = await Promise.all([
+      statusAtRoot(root),
+      worktreeOf(root).catch(() => undefined)
+    ])
     if (!read.repo) return undefined
     return {
       root,
       branch: read.branch,
       head: read.head,
-      worktreeOf: await worktreeOf(root).catch(() => undefined),
+      worktreeOf: wt,
       changes: read.staged.length + read.unstaged.length + read.conflicts.length,
       ahead: read.ahead,
       behind: read.behind,
@@ -90,8 +103,11 @@ async function workspace(root: string, current: boolean): Promise<ChatWorkspace 
   }
 }
 
-/** The folders a tool call worked in: the files it named, and where its command went. */
-function foldersOf(call: Extract<ChatItem, { kind: 'tool' }>, projectPath: string): string[] {
+/** Candidate absolute paths a tool call worked in: the files it named, and where its command went. */
+function candidatePathsOf(
+  call: Extract<ChatItem, { kind: 'tool' }>,
+  projectPath: string
+): string[] {
   const paths: string[] = []
   let input: unknown
   try {
@@ -109,11 +125,9 @@ function foldersOf(call: Extract<ChatItem, { kind: 'tool' }>, projectPath: strin
   }
   // A command's title is the command itself (Claude Code's, Codex's).
   if (call.toolKind === 'execute') paths.push(...commandDirs(call.title))
-  return paths.flatMap((path) => {
+  return paths.map((path) => {
     const full = path.startsWith('~/') ? join(homedir(), path.slice(2)) : path
-    const absolute = isAbsolute(full) ? full : join(projectPath, full)
-    const folder = existingFolder(absolute)
-    return folder ? [folder] : []
+    return isAbsolute(full) ? full : join(projectPath, full)
   })
 }
 
@@ -124,26 +138,47 @@ function commandDirs(command: string): string[] {
 }
 
 /** The folder of a path: itself, or the nearest folder above it that exists. */
-function existingFolder(path: string): string | undefined {
+async function existingFolder(path: string): Promise<string | undefined> {
   for (let at = path; at !== dirname(at); at = dirname(at)) {
-    if (!existsSync(at)) continue
-    return statSync(at).isDirectory() ? at : dirname(at)
+    try {
+      const info = await stat(at)
+      return info.isDirectory() ? at : dirname(at)
+    } catch {
+      // Walk up until an existing ancestor is found.
+    }
   }
   return undefined
 }
 
 async function rootOf(folder: string): Promise<string | undefined> {
-  if (!roots.has(folder)) roots.set(folder, (await repoRoot(folder)) ?? null)
-  return roots.get(folder) ?? undefined
+  if (roots.has(folder)) {
+    const cached = roots.get(folder)
+    roots.delete(folder)
+    roots.set(folder, cached ?? null)
+    return cached ?? undefined
+  }
+  const found = (await repoRoot(folder)) ?? null
+  if (roots.size >= MAX_CACHED_ROOTS) {
+    const oldest = roots.keys().next().value
+    if (oldest !== undefined) roots.delete(oldest)
+  }
+  roots.set(folder, found)
+  return found ?? undefined
 }
 
 /** The merge or pull request of a branch, asked of glab or gh by where the repository is hosted. */
 function reviewOf(root: string, branch: string): Promise<CodeReview | undefined> {
+  const now = Date.now()
   const key = `${root}\0${branch}`
   const kept = reviews.get(key)
-  if (kept && Date.now() - kept.at < REVIEW_TTL_MS) return kept.review
+  if (kept && now - kept.at < REVIEW_TTL_MS) return kept.review
+  if (reviews.size > 64) {
+    for (const [k, v] of reviews) {
+      if (now - v.at >= REVIEW_TTL_MS) reviews.delete(k)
+    }
+  }
   const review = askReview(root, branch).catch(() => undefined)
-  reviews.set(key, { at: Date.now(), review })
+  reviews.set(key, { at: now, review })
   return review
 }
 
@@ -214,7 +249,8 @@ async function askReview(root: string, branch: string): Promise<CodeReview | und
 }
 
 /** Run glab or gh in a checkout; it answers within REVIEW_TIMEOUT_MS or not at all. */
-function run(cwd: string, command: string, args: string[]): Promise<string> {
+async function run(cwd: string, command: string, args: string[]): Promise<string> {
+  await loadShellPath()
   return new Promise((resolve, reject) => {
     execFile(
       command,

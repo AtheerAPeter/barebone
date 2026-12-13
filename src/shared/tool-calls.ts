@@ -253,21 +253,32 @@ export function humanize(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** A call's arguments, when the agent gave them as a JSON object. */
+const parsedInputs = new WeakMap<ToolItem, Record<string, unknown> | null>()
+
+/** A call's arguments, when the agent gave them as a JSON object. Cached per immutable ToolItem. */
 export function toolInput(tool: ToolItem): Record<string, unknown> | undefined {
   if (!tool.input) return undefined
+  const cached = parsedInputs.get(tool)
+  if (cached !== undefined) return cached ?? undefined
   let input: unknown
   try {
     input = JSON.parse(tool.input)
   } catch {
+    parsedInputs.set(tool, null)
     return undefined
   }
-  if (!input || typeof input !== 'object') return undefined
+  if (!input || typeof input !== 'object') {
+    parsedInputs.set(tool, null)
+    return undefined
+  }
   // Codex wraps an MCP call's arguments: {"server", "tool", "arguments": {...}}.
   const { arguments: args } = input as { arguments?: unknown }
-  if (CODEX_MCP_TOOL.test(tool.title) && args && typeof args === 'object')
-    return args as Record<string, unknown>
-  return input as Record<string, unknown>
+  const result =
+    CODEX_MCP_TOOL.test(tool.title) && args && typeof args === 'object'
+      ? (args as Record<string, unknown>)
+      : (input as Record<string, unknown>)
+  parsedInputs.set(tool, result)
+  return result
 }
 
 /**

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLeaving } from '../../lib/leaving'
 import {
   AGENTS,
@@ -16,6 +16,7 @@ import { menuPlacement, placementProps, type MenuPlacement } from '../../lib/men
 import { BackIcon, SearchIcon } from '../icons'
 import { AgentLogo } from './AgentLogo'
 import {
+  currentRowOf,
   groupsOf,
   matches,
   settingOf,
@@ -49,7 +50,7 @@ interface ModelPickerProps {
  * row above them goes back to every agent and provider. The search looks only
  * through the list on screen: the shown source's models, or the agents and providers.
  */
-export function ModelPicker({
+export const ModelPicker = memo(function ModelPicker({
   agent,
   projectId,
   statuses,
@@ -75,71 +76,96 @@ export function ModelPicker({
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const live = modelOptions(options ?? [])
+  const live = useMemo(() => modelOptions(options ?? []), [options])
   const label = (id: AgentId): string => AGENTS.find((a) => a.id === id)?.label ?? id
-  const disabledReason = (id: AgentId): string | undefined => {
-    if (statuses[id]?.available === false) {
-      return statuses[id]?.error ?? `${label(id)} is not installed`
-    }
-    if (agentFixed && id !== agent) return 'Stop the chat to switch agents'
-    return undefined
-  }
+  const disabledReason = useCallback(
+    (id: AgentId): string | undefined => {
+      if (statuses[id]?.available === false) {
+        return (
+          statuses[id]?.error ?? `${AGENTS.find((a) => a.id === id)?.label ?? id} is not installed`
+        )
+      }
+      if (agentFixed && id !== agent) return 'Stop the chat to switch agents'
+      return undefined
+    },
+    [statuses, agentFixed, agent]
+  )
   const currentKey = sourceKey(agent, live.source?.currentValue)
 
-  function sourcesOf(id: AgentId): Source[] {
-    const listed = lists[id]
-    const found: ModelSource[] = listed?.sources.length
-      ? listed.sources
-      : id === agent && live.model
-        ? [{ option: live.model, setting: settingOf(live.source) }]
-        : []
-    if (found.length === 0) return [{ key: sourceKey(id), agent: id, error: listed?.error }]
-    return found.map((source) => {
-      const key = sourceKey(id, source.setting?.value)
-      // The chat's own list is the live one: it knows the current model.
-      const option = key === currentKey && live.model ? live.model : source.option
-      return { ...source, option, key, agent: id }
-    })
-  }
+  const sources = useMemo((): Source[] => {
+    const sourcesOf = (id: AgentId): Source[] => {
+      const listed = lists[id]
+      const found: ModelSource[] = listed?.sources.length
+        ? listed.sources
+        : id === agent && live.model
+          ? [{ option: live.model, setting: settingOf(live.source) }]
+          : []
+      if (found.length === 0) return [{ key: sourceKey(id), agent: id, error: listed?.error }]
+      return found.map((source) => {
+        const key = sourceKey(id, source.setting?.value)
+        // The chat's own list is the live one: it knows the current model.
+        const option = key === currentKey && live.model ? live.model : source.option
+        return { ...source, option, key, agent: id }
+      })
+    }
+    return AGENTS.flatMap((a) => sourcesOf(a.id))
+  }, [lists, agent, live.model, live.source, currentKey])
+
+  const currentSource = useMemo(
+    () => sources.find((s) => s.key === currentKey),
+    [sources, currentKey]
+  )
+  const current = useMemo(
+    () => currentRowOf(currentSource, live.model?.currentValue),
+    [currentSource, live.model?.currentValue]
+  )
 
   const q = query.trim().toLowerCase()
-  const sources = AGENTS.flatMap((a) => sourcesOf(a.id))
-  const shown = sources.find((s) => s.key === (shownKey ?? currentKey)) ?? sources[0]
-  /**
-   * On mobile bottom sheet: one horizontal thumb-sized row of provider logos,
-   * enabled providers first so selectable ones sit right under the thumb.
-   */
-  const orderedAgents = [...AGENTS].sort(
-    (a, b) => Number(Boolean(disabledReason(a.id))) - Number(Boolean(disabledReason(b.id)))
+  const shown = useMemo(
+    () => sources.find((s) => s.key === (shownKey ?? currentKey)) ?? sources[0],
+    [sources, shownKey, currentKey]
   )
-  /** Sub-sources for the currently selected agent (e.g. Cline providers or Custom APIs). */
-  const shownAgentSources = sources.filter((s) => s.agent === shown.agent)
-  const listedSources = choosingSource
-    ? sources.filter((s) => sourceMatches(s, label(s.agent), q))
-    : sources
-  const pickable = listedSources.filter((s) => !disabledReason(s.agent))
-  const groups = groupsOf(shown)
+
+  // Skip expensive provider grouping, sorting, and filtering completely while the menu is closed.
+  const menuData = useMemo(() => {
+    if (!menu.shown) {
+      return {
+        orderedAgents: AGENTS,
+        shownAgentSources: [] as Source[],
+        listedSources: [] as Source[],
+        pickable: [] as Source[],
+        sections: [] as ModelSection[],
+        rows: [] as ModelRow[]
+      }
+    }
+    const orderedAgents = [...AGENTS].sort(
+      (a, b) => Number(Boolean(disabledReason(a.id))) - Number(Boolean(disabledReason(b.id)))
+    )
+    const shownAgentSources = sources.filter((s) => s.agent === shown.agent)
+    const listedSources = choosingSource
+      ? sources.filter((s) => sourceMatches(s, label(s.agent), q))
+      : sources
+    const pickable = listedSources.filter((s) => !disabledReason(s.agent))
+    const groups = groupsOf(shown)
+    const sections: ModelSection[] = groups
+      .map((g) => ({
+        key: g.provider,
+        // One unnamed group needs no heading.
+        title: g.provider || (groups.length > 1 ? 'Other' : undefined),
+        rows: q ? g.rows.filter((r) => matches(r, q)) : g.rows
+      }))
+      .filter((section) => section.rows.length > 0)
+    const rows = sections.flatMap((s) => s.rows)
+    return { orderedAgents, shownAgentSources, listedSources, pickable, sections, rows }
+  }, [menu.shown, disabledReason, sources, shown, choosingSource, q])
+
+  const { orderedAgents, shownAgentSources, listedSources, pickable, sections, rows } = menuData
   const isCurrent = (row: ModelRow): boolean =>
     row.source.key === currentKey && row.value === live.model?.currentValue
-  const currentSource = sources.find((s) => s.key === currentKey)
-  const current =
-    currentSource &&
-    groupsOf(currentSource)
-      .flatMap((g) => g.rows)
-      .find(isCurrent)
 
   const sourceName = (source: Source): string =>
     [label(source.agent), source.setting?.name].filter(Boolean).join(' · ')
 
-  const sections: ModelSection[] = groups
-    .map((g) => ({
-      key: g.provider,
-      // One unnamed group needs no heading.
-      title: g.provider || (groups.length > 1 ? 'Other' : undefined),
-      rows: q ? g.rows.filter((r) => matches(r, q)) : g.rows
-    }))
-    .filter((section) => section.rows.length > 0)
-  const rows = sections.flatMap((s) => s.rows)
   /** How many entries the arrow keys move through. */
   const count = choosingSource ? pickable.length : rows.length
 
@@ -425,4 +451,4 @@ export function ModelPicker({
       )}
     </div>
   )
-}
+})

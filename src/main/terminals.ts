@@ -1,5 +1,5 @@
 import { homedir, userInfo } from 'node:os'
-import { spawn, type IPty } from 'node-pty'
+import type { IPty } from 'node-pty'
 import type { TerminalInfo } from '../shared/types'
 import { handle, handleAs, listen, onCallerGone, type Caller } from './remote/registry'
 import { loadShellPath } from './shell-env'
@@ -84,7 +84,7 @@ export class Terminals {
 
   private async open(cols: unknown, rows: unknown): Promise<TerminalInfo> {
     // The PATH the user's login shell has, as the agents get it.
-    await loadShellPath()
+    const [, { spawn }] = await Promise.all([loadShellPath(), import('node-pty')])
     const shell = process.env.SHELL || userInfo().shell || '/bin/bash'
     const login = belowApp({ command: shell, args: ['-l'] })
     const pty = spawn(login.command, login.args, {

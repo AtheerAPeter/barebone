@@ -55,6 +55,17 @@ function rowOf(source: Source, option: AgentOption, v: AgentOption['values'][num
   }
 }
 
+/** The single model row matching `currentValue` in `source`, without grouping/sorting every model. */
+export function currentRowOf(
+  source: Source | undefined,
+  currentValue: string | undefined
+): ModelRow | undefined {
+  const option = source?.option
+  if (!source || !option || currentValue === undefined) return undefined
+  const found = option.values.find((v) => v.value === currentValue)
+  return found ? rowOf(source, option, found) : undefined
+}
+
 /** A source's models by provider, providers in alphabetical order. */
 export function groupsOf(source: Source): ProviderGroup[] {
   const { option } = source
@@ -62,7 +73,9 @@ export function groupsOf(source: Source): ProviderGroup[] {
   const groups = new Map<string, ModelRow[]>()
   for (const v of option.values) {
     const row = rowOf(source, option, v)
-    groups.set(row.provider, [...(groups.get(row.provider) ?? []), row])
+    const list = groups.get(row.provider)
+    if (list) list.push(row)
+    else groups.set(row.provider, [row])
   }
   return [...groups]
     .map(([provider, rows]) => ({ provider, rows }))

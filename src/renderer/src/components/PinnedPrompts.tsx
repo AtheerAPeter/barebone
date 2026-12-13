@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { Prompt } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { SettingsDialog } from './SettingsRow'
@@ -8,7 +8,7 @@ import { CheckIcon, CloseIcon, PencilIcon, PlusIcon } from './icons'
  * The user's prompts over the composer: a click sends one. The + adds one, and
  * the pencil turns on editing, where a click opens a prompt and × deletes it.
  */
-export function PinnedPrompts({
+export const PinnedPrompts = memo(function PinnedPrompts({
   prompts,
   onSend
 }: {
@@ -105,7 +105,7 @@ export function PinnedPrompts({
       {open !== undefined && <PromptDialog prompt={open} onClose={() => setOpen(undefined)} />}
     </div>
   )
-}
+})
 
 function PromptDialog({
   prompt,

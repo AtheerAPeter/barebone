@@ -42,22 +42,20 @@ import { BotNotices } from './bot-notices'
 import { Routines } from './routines'
 import { BuiltinBrowser, clearProfileData, partitionFor } from './browser'
 import {
+  BROWSER_SERVER,
   chatsMcpEndpoint,
+  CHATS_SERVER,
   devicesMcpEndpoint,
-  SERVER_NAME as BROWSER_SERVER,
-  startBrowserMcp
-} from './browser-mcp'
-import {
-  SERVER_NAME as CHATS_SERVER,
+  DEVICES_SERVER,
   provideBots,
   provideLook,
   providePhone,
-  provideRoutines
-} from './chats-mcp'
+  provideRoutines,
+  startBrowserMcp
+} from './mcp-hub'
 import { registerWithCline, unregisterFromCline } from './cline-mcp'
-import { DeviceManager } from './devices'
-import { SERVER_NAME as DEVICES_SERVER } from './devices-mcp'
-import { TelegramBridge } from './telegram/bridge'
+import type { DeviceManager } from './devices'
+import { LazyTelegramBridge } from './telegram/lazy'
 import { RemoteLink } from './remote'
 import { exaKeyHint, setExaKey } from './exa-key'
 import { microphoneAccess, setVoiceKey, transcribe, voiceKeyHint } from './voice'
@@ -81,7 +79,7 @@ import { folderAt, folderSuggestions } from './folders'
 import * as git from './git'
 import { chatWorkspaces } from './workspaces'
 import { WalkPlayer } from './walkthrough'
-import { chooseProjectIcon, projectIcon } from './project-icon'
+import { chooseProjectIcon, forgetProjectIcon, projectIcon } from './project-icon'
 import { handleImageRequests, imageScheme, thumbnail } from './images'
 import {
   botScheme,
@@ -116,6 +114,14 @@ function logUncaught(kind: string, error: unknown): void {
 }
 process.on('uncaughtException', (error) => logUncaught('Uncaught exception', error))
 process.on('unhandledRejection', (reason) => logUncaught('Unhandled rejection', reason))
+
+// One instance only: check before initializing subsystems or touching state.json.
+if (!app.requestSingleInstanceLock()) app.exit(0)
+app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+})
 
 let mainWindow: BrowserWindow
 let browser: BuiltinBrowser | undefined
@@ -194,23 +200,91 @@ const notices = new BotNotices(
   }
 )
 
+/**
+ * Leading+trailing coalescing for streaming text/thought items (~40fps cap):
+ * emits the first chunk immediately (0ms TTFT penalty) and buffers rapid
+ * updates to the same item so IPC & WS never copy O(N²) full transcripts.
+ */
+const STREAM_COALESCE_MS = 24
+const streamCoalesce = new Map<
+  string,
+  { item: ChatItem; timer?: ReturnType<typeof setTimeout>; lastSentAt: number; lastId?: string }
+>()
+
+function emitItemNow(chatId: string, item: ChatItem): void {
+  send('chat:item', chatId, item)
+  telegram.item(chatId, item)
+}
+
+function flushStreamItem(chatId?: string): void {
+  if (chatId !== undefined) {
+    const entry = streamCoalesce.get(chatId)
+    if (!entry?.timer) return
+    clearTimeout(entry.timer)
+    entry.timer = undefined
+    entry.lastSentAt = Date.now()
+    entry.lastId = entry.item.id
+    emitItemNow(chatId, entry.item)
+    return
+  }
+  for (const id of streamCoalesce.keys()) flushStreamItem(id)
+}
+
+function emitChatItem(chatId: string, item: ChatItem): void {
+  if (item.kind !== 'text' && item.kind !== 'thought') {
+    flushStreamItem(chatId)
+    emitItemNow(chatId, item)
+    return
+  }
+  const now = Date.now()
+  let entry = streamCoalesce.get(chatId)
+  if (entry?.timer && entry.item.id !== item.id) {
+    flushStreamItem(chatId)
+  }
+  if (!entry) {
+    entry = { item, lastSentAt: now, lastId: item.id }
+    streamCoalesce.set(chatId, entry)
+    emitItemNow(chatId, item)
+    return
+  }
+  entry.item = item
+  const elapsed = now - entry.lastSentAt
+  if (!entry.timer && (entry.lastId !== item.id || elapsed >= STREAM_COALESCE_MS)) {
+    entry.lastSentAt = now
+    entry.lastId = item.id
+    emitItemNow(chatId, item)
+    return
+  }
+  entry.timer ??= setTimeout(
+    () => {
+      const current = streamCoalesce.get(chatId)
+      if (!current) return
+      current.timer = undefined
+      current.lastSentAt = Date.now()
+      current.lastId = current.item.id
+      emitItemNow(chatId, current.item)
+    },
+    Math.max(1, STREAM_COALESCE_MS - elapsed)
+  )
+}
+
 const agents = new AgentManager(
   {
-    item: (chatId: string, item: ChatItem) => {
-      send('chat:item', chatId, item)
-      telegram.item(chatId, item)
-    },
+    item: (chatId: string, item: ChatItem) => emitChatItem(chatId, item),
     options: (chatId: string, options: AgentOption[]) => {
       send('chat:options', chatId, options)
       telegram.options(chatId, options)
     },
     commands: (chatId: string, commands: AgentCommand[]) => send('chat:commands', chatId, commands),
     turnEnded: (chatId, end) => {
+      flushStreamItem(chatId)
+      streamCoalesce.delete(chatId)
       telegram.turnEnded(chatId, end)
       notices.turnEnded(chatId, end)
       void limits.turnEnded(chatId)
     },
     stateChanged: () => {
+      flushStreamItem()
       stateChanged()
       notices.stateChanged()
       // A chat that stopped running may no longer need its browser page, and
@@ -241,13 +315,16 @@ function cancelChat(chatId: string): Promise<void> {
 
 /** Delete a chat, with its browser page and walkthrough. */
 async function deleteChat(chatId: string): Promise<void> {
+  const pending = streamCoalesce.get(chatId)
+  if (pending?.timer) clearTimeout(pending.timer)
+  streamCoalesce.delete(chatId)
   await agents.deleteChat(chatId)
   browser?.closeChat(chatId)
   walks.forget(chatId)
 }
 
 /** Control from Telegram: the linked chat and the chats it starts, on the user's phone. */
-const telegram = new TelegramBridge({
+const telegram = new LazyTelegramBridge({
   send: (chatId, text, attachments, id) =>
     agents.send(chatId, text, attachments, undefined, false, id),
   createChat: (projectId, like) => {
@@ -493,8 +570,18 @@ function setCodeOpen(chatId: string, open: boolean): void {
   stateChanged()
 }
 
-/** The simulators, emulators and phones, for the device tools. */
-const devices = new DeviceManager()
+/** The simulators, emulators and phones, loaded on demand when mobile tools are used. */
+let devices: DeviceManager | undefined
+let loadingDevices: Promise<DeviceManager> | undefined
+
+function getDevices(): Promise<DeviceManager> {
+  if (devices) return Promise.resolve(devices)
+  loadingDevices ??= import('./devices').then(({ DeviceManager }) => {
+    devices = new DeviceManager()
+    return devices
+  })
+  return loadingDevices
+}
 
 /** The device tools, for mobile apps: Settings turns them on and off. */
 function registerDevicesIpc(): void {
@@ -510,7 +597,7 @@ function registerDevicesIpc(): void {
       )
     })
   })
-  handle('devices:checks', () => devices.checks())
+  handle('devices:checks', async () => (await getDevices()).checks())
 }
 
 /** The folder of a chat's project. */
@@ -1051,7 +1138,11 @@ function registerIpc(browser: BuiltinBrowser): void {
     MAC_ONLY
   )
 
-  handle('project:remove', (projectId: string) => {
+  handle('project:remove', async (projectId: string) => {
+    const project = store.getState().projects.find((p) => p.id === projectId)
+    const chats = store.getState().chats.filter((c) => c.projectId === projectId)
+    for (const chat of chats) await deleteChat(chat.id)
+    if (project) forgetProjectIcon(project.path)
     store.removeProject(projectId)
     stateChanged()
   })
@@ -1117,7 +1208,7 @@ function registerIpc(browser: BuiltinBrowser): void {
     store.updateChat(chatId, { settledAt: Date.now() })
     stateChanged()
   })
-  handle('chat:messages', (chatId: string) => store.getMessages(chatId))
+  handle('chat:messages', (chatId: string) => store.getMessagesAsync(chatId))
 
   handle('chat:setAgent', (chatId: string, agent: AgentId, settings: Record<string, string>) =>
     agents.changeAgent(chatId, agent, settings)
@@ -1196,12 +1287,12 @@ function registerIpc(browser: BuiltinBrowser): void {
   handle('browser:state', () => browser.state(), MAC_ONLY)
 
   handle('files:list', (projectPath: string) => listProjectFiles(projectPath))
-  handle('chat:workspaces', (chatId: string) => {
+  handle('chat:workspaces', async (chatId: string) => {
     const path = projectPathOf(chatId)
-    return path ? chatWorkspaces(path, store.getMessages(chatId)) : []
+    return path ? chatWorkspaces(path, await store.getMessagesAsync(chatId)) : []
   })
   handle('prompts:history', (projectId: string) => store.promptHistory(projectId))
-  handle('skills:list', (projectPath?: string) => skills.listSkills(projectPath))
+  handle('skills:list', (projectPath?: string) => skills.listSkillsAsync(projectPath))
   handle('skills:read', (path: string, projectPath?: string) => skills.readSkill(path, projectPath))
   handle('skills:create', (name: string, scope: SkillScope, projectPath?: string) =>
     skills.createSkill(name, scope, projectPath)
@@ -1214,13 +1305,6 @@ function registerIpc(browser: BuiltinBrowser): void {
   )
   handle('skills:reveal', (path: string) => shell.showItemInFolder(path), MAC_ONLY)
 }
-
-// One instance only: a second one would share the same data files and browser profile.
-if (!app.requestSingleInstanceLock()) app.exit(0)
-app.on('second-instance', () => {
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-})
 
 // Clicking the Dock icon brings back a closed (hidden) window.
 app.on('activate', () => {
@@ -1277,7 +1361,6 @@ app.whenReady().then(async () => {
   nativeTheme.themeSource = store.getState().theme ?? 'system'
   // Read before the window exists, so it opens with the user's look.
   look.start()
-  refreshMenu()
   const announce = (): void => void send('downloads:status', downloads())
   speech = new Speech(
     app.getPath('userData'),
@@ -1308,6 +1391,7 @@ app.whenReady().then(async () => {
       language && speech.offered() ? speech.speak(chatId, text, language, { pace }) : undefined,
     (chatId, at) => send('walk:at', chatId, at)
   )
+  // Create the window and wire IPC immediately so first paint isn't delayed by background services.
   browser = createWindow()
   recorder = new PageRecorder(
     mainWindow.webContents,
@@ -1317,18 +1401,16 @@ app.whenReady().then(async () => {
     () => videoTools.ffmpeg.ready()
   )
   registerIpc(browser)
+  registerGitIpc()
+  registerBotsIpc()
+  registerDevicesIpc()
+  refreshMenu()
   telegram.start()
   remote.start(browser)
   providePhone({
     on: () => telegram.sendsFiles(),
     sendFile: (chatId, path, caption) => telegram.sendFile(chatId, path, caption)
   })
-  registerGitIpc()
-  registerBotsIpc()
-  registerDevicesIpc()
-  // On by default: the voice downloads in the background the first time.
-  if (store.speechOn()) fetchFirstVoice()
-  watchForUpdates((version) => send('update:available', version))
   const endpoint = await startBrowserMcp(
     browser,
     {
@@ -1368,7 +1450,7 @@ app.whenReady().then(async () => {
       }
     },
     {
-      manager: devices,
+      manager: getDevices,
       routing: {
         chatFor: (id) =>
           (id ? store.getState().chats.find((c) => c.id.startsWith(id))?.id : undefined) ??
@@ -1380,27 +1462,35 @@ app.whenReady().then(async () => {
   )
   // Once agents can reach the chat tools: a routine due while the app was closed runs now.
   routines.start()
-  // Only when cline is installed; failures are logged and the app works without it.
-  // One at a time: each rewrites cline's settings file.
-  agents.status('cline').then(async ({ available }) => {
-    if (!available) return
-    for (const [name, at] of [
-      [BROWSER_SERVER, endpoint],
-      [CHATS_SERVER, chatsMcpEndpoint()],
-      // The device tools only while Settings has them on.
-      ...(store.getState().mobile ? [[DEVICES_SERVER, devicesMcpEndpoint()] as const] : [])
-    ] as const) {
-      await registerWithCline(name, at).catch((error) =>
-        console.error(`Could not register ${name} with cline:`, error.message)
-      )
-    }
-  })
+  // Defer background network/CLI probes so they never compete with initial paint and first chat load.
+  setTimeout(() => {
+    if (quitting) return
+    // On by default: the voice downloads in the background the first time.
+    if (store.speechOn()) fetchFirstVoice()
+    watchForUpdates((version) => send('update:available', version))
+    // Only when cline is installed; failures are logged and the app works without it.
+    // One at a time: each rewrites cline's settings file.
+    agents.status('cline').then(async ({ available }) => {
+      if (!available || quitting) return
+      for (const [name, at] of [
+        [BROWSER_SERVER, endpoint],
+        [CHATS_SERVER, chatsMcpEndpoint()],
+        // The device tools only while Settings has them on.
+        ...(store.getState().mobile ? [[DEVICES_SERVER, devicesMcpEndpoint()] as const] : [])
+      ] as const) {
+        await registerWithCline(name, at).catch((error) =>
+          console.error(`Could not register ${name} with cline:`, error.message)
+        )
+      }
+    })
+  }, 3000).unref()
 })
 
 app.on('before-quit', (event) => {
   if (quitting) return
   quitting = true
   event.preventDefault()
+  look.stop()
   telegram.stop()
   terminals.stop()
   const unlinked = remote.stop()
@@ -1415,7 +1505,7 @@ app.on('before-quit', (event) => {
   const recorded = recorder?.stopAll()
   browser?.closeAll()
   // The devices keep running, as they do when started from Xcode or Android Studio.
-  devices.stopAll()
+  devices?.stopAll()
   speech.dispose()
   // Waited for up to a limit: one that never settles (an MCP server that never
   // answers) would otherwise keep the app open, and the updater replaces it.

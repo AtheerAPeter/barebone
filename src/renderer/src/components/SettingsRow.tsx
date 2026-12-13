@@ -1,141 +1,68 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlay } from '../lib/overlays'
 import { menusAsSheets } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
-import { CloseIcon, InfoIcon } from './icons'
-
-/** Space kept between a popover and the window's edge. */
-const EDGE = 8
+import { CloseIcon } from './icons'
 
 /**
- * One line of Settings: its icon, the setting's name, what it is now and its
- * controls. What it does opens over the page from the info button by its name.
+ * One setting of Settings: a line with its icon, its name and, at the end, its
+ * control (a switch, a field, a button, or what it is now in words). What does
+ * not fit a line sits under it, in from the icon: a list, a text box, the
+ * lines of what the setting needs.
  */
-export function SettingsRow({
+export function Setting({
   icon,
   name,
-  info,
-  status,
-  warn = false,
-  action,
+  control,
+  detail,
   error
 }: {
   icon: ReactNode
   name: string
-  /** What the setting does, shown in the info button's popover. */
-  info: ReactNode
-  /** What the setting is now, in words, such as "Key saved"; a switch says it itself. */
-  status?: string
-  /** The setting is missing something it needs to work. */
-  warn?: boolean
-  /** The switch, and a button that opens the setting's fields. */
-  action?: ReactNode
+  control?: ReactNode
+  detail?: ReactNode
   /** What went wrong saving it. */
   error?: string
 }): React.JSX.Element {
   return (
     <section className="setting">
-      <div className="setting-line">
-        <span className="setting-icon">{icon}</span>
-        <span className="setting-name">{name}</span>
-        <InfoButton name={name}>{info}</InfoButton>
-        {(status || action) && (
-          <span className="setting-ctl">
-            {status && <span className={`setting-status${warn ? ' warn' : ''}`}>{status}</span>}
-            {action}
-          </span>
-        )}
+      <div className="setting-head">
+        <span className="setting-icon" aria-hidden="true">
+          {icon}
+        </span>
+        <h2 className="setting-name">{name}</h2>
+        {control && <div className="setting-control">{control}</div>}
       </div>
-      {error && <div className="msg-error setting-error">{error}</div>}
+      {detail && <div className="setting-detail">{detail}</div>}
+      {error && (
+        <div className="msg-error setting-error" role="alert">
+          {error}
+        </div>
+      )}
     </section>
   )
 }
 
-/** The info button by a setting's name, and the popover it opens with what the setting does. */
-function InfoButton({ name, children }: { name: string; children: ReactNode }): React.JSX.Element {
-  /** The button, while its popover is open. */
-  const [anchor, setAnchor] = useState<HTMLElement>()
-  return (
-    <>
-      <button
-        type="button"
-        className="setting-info"
-        aria-label={`About ${name}`}
-        aria-expanded={anchor !== undefined}
-        onClick={(e) => setAnchor(anchor ? undefined : e.currentTarget)}
-      >
-        <InfoIcon />
-      </button>
-      {anchor && (
-        <Popover anchor={anchor} onClose={() => setAnchor(undefined)}>
-          {children}
-        </Popover>
-      )}
-    </>
-  )
-}
-
-/** A card over everything under its button, kept in the window; a click elsewhere or Escape closes it. */
-function Popover({
-  anchor,
-  onClose,
+/** A line under a setting: a part of it with a name and a control of its own. */
+export function SubSetting({
+  name,
+  note,
   children
 }: {
-  anchor: HTMLElement
-  onClose: () => void
-  children: ReactNode
+  name: ReactNode
+  /** A few words under the name, for what the name cannot say. */
+  note?: ReactNode
+  children?: ReactNode
 }): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null)
-  const [style, setStyle] = useState<React.CSSProperties>({ visibility: 'hidden' })
-  useOverlay(ref, true)
-
-  useLayoutEffect(() => {
-    const card = ref.current
-    if (!card) return
-    const rect = anchor.getBoundingClientRect()
-    const x = Math.min(Math.max(EDGE, rect.left - 12), window.innerWidth - card.offsetWidth - EDGE)
-    let y = rect.bottom + 6
-    if (y + card.offsetHeight > window.innerHeight - EDGE) {
-      y = Math.max(EDGE, rect.top - 6 - card.offsetHeight)
-    }
-    setStyle({ left: x, top: y })
-  }, [anchor])
-
-  useEffect(() => {
-    const onPointer = (event: PointerEvent): void => {
-      const target = event.target as Node
-      // The button that opened it toggles it shut itself.
-      if (ref.current?.contains(target) || anchor.contains(target)) return
-      onClose()
-    }
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      event.preventDefault()
-      event.stopPropagation()
-      onClose()
-    }
-    // Scrolled away from its button, it would float over the wrong setting.
-    const onScroll = (event: Event): void => {
-      if (!ref.current?.contains(event.target as Node)) onClose()
-    }
-    document.addEventListener('pointerdown', onPointer, true)
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('scroll', onScroll, true)
-    window.addEventListener('blur', onClose)
-    return () => {
-      document.removeEventListener('pointerdown', onPointer, true)
-      window.removeEventListener('keydown', onKey, true)
-      window.removeEventListener('scroll', onScroll, true)
-      window.removeEventListener('blur', onClose)
-    }
-  }, [anchor, onClose])
-
-  return createPortal(
-    <div className="setting-popover" role="dialog" style={style} ref={ref}>
-      {children}
-    </div>,
-    document.body
+  return (
+    <div className="setting-sub">
+      <div className="setting-sub-text">
+        <span className="setting-sub-name">{name}</span>
+        {note && <span className="setting-sub-note">{note}</span>}
+      </div>
+      {children && <div className="setting-control">{children}</div>}
+    </div>
   )
 }
 

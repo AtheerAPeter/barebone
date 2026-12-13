@@ -15,10 +15,11 @@ import {
   type DeviceManager,
   type ScreenRead
 } from './devices'
+import { DEVICES_GUIDANCE, DEVICES_SERVER as SERVER_NAME, type DevicesRouting } from './mcp-hub'
 import { startCommand } from './metro'
 
 /**
- * The device tools: an MCP server, next to the browser's (browser-mcp.ts,
+ * The device tools: an MCP server, next to the browser's (mcp-hub.ts,
  * under /devices), that drives the iOS simulators and Android emulators and
  * phones on this computer for testing mobile apps. Only listed while Settings
  * turns them on, so agents that do not build mobile apps never see them.
@@ -28,11 +29,6 @@ import { startCommand } from './metro'
  * text in one set of coordinates on both platforms, waiting is for text and
  * not for seconds, and errors the app logs come back with the action.
  */
-
-export const SERVER_NAME = 'harness_devices'
-
-export const DEVICES_GUIDANCE =
-  "These tools drive the iOS simulators and Android emulators and phones on this computer, which the user watches in the Simulator app and the emulator's window. Use them to run and test mobile apps (React Native, Expo or native) as a user would, instead of osascript, screen capture, or `xcrun simctl`, `axe` and `adb` commands. Name a device \"ios\" or \"android\" (the booted one of that platform) or by name, or \"both\" where a tool takes it. A phone plugged in over USB shows up in devices once it allows USB debugging. screen returns a screenshot and the elements on it, with refs (e1, e2…) and center points. Every action (tap, swipe, type, press, app) waits until the screen stops changing, before and after, and returns the new screen, so never sleep or take another screenshot after one; it says when the screen did not change. Tap elements by ref or text; use x and y, in the screenshot's points (the same on both platforms), only for what has no element. Notification banners and some system sheets are not in the element list: find them in the screenshot. Use wait_for to wait for text to appear or go (a reply streaming in, a screen loading), not sleep. After changing app code, check the change in the running app, on both platforms when it runs on both: Metro hot-reloads most edits, and metro reload reloads the apps. logs shows the apps' logs, crashes and Metro's output; actions report errors the app logged meanwhile. Start Metro with the metro tool so its output (on iOS, the app's console output too) reaches logs. In Expo Go, open a project with app open_url at exp://127.0.0.1:<Metro's port>; a development build opens by its own scheme or by launching it. Android devices reach this computer's localhost only on forwarded ports: Metro's is, and devices forward adds another, like a backend's. When a device hangs or shows that something is not responding, use devices restart (cold for an emulator). screen save_to saves a screenshot for a merge request or the user. The apps may be signed in to real accounts: test only with actions safe to repeat, and never pay, delete real data or message other people unless the user asked."
 
 type ToolResult = {
   content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]
@@ -55,14 +51,6 @@ const MAX_WAIT_SECONDS = 40
 const RELOAD_BUNDLE_MS = 20_000
 /** Most elements listed; a long list is cut. */
 const MAX_ELEMENTS = 200
-
-export interface DevicesRouting {
-  /** The chat a call comes from, by the chat ID it passes, else the only running one. */
-  chatFor(id: string | undefined): string | undefined
-  projectPath(chatId: string): string | undefined
-  /** Ask the user to let the chat run a command, unless its agent asks for every call itself; throws when they say no. */
-  allowCommand(chatId: string, title: string, command: string): Promise<void>
-}
 
 const chatArg = {
   chat_id: z

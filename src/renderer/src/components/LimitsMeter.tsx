@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { useLeaving } from '../lib/leaving'
 import type { AgentId, LimitWindow, UsageLimits } from '../../../shared/types'
+import { getCachedLimits, setCachedLimits } from '../lib/chat-cache'
 import { useOverlay } from '../lib/overlays'
 import { menusAsSheets } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
@@ -13,13 +14,16 @@ const REFRESH_MS = 5 * 60_000
 /** Windows that start over sooner than this say how long is left rather than when. */
 const SOON_MS = 24 * 60 * 60_000
 
+/** Skip immediate IPC re-fetch on chat switch when limits were read within this window. */
+const CACHE_TTL_MS = 60_000
+
 /**
  * What the account the chat runs on has used and has left (main/limits.ts):
  * a ring for each of its plan's windows and the fullest one's share, or its
  * balance. Clicked, a popover lists every window with when it starts over.
  * Nothing for an agent or provider that reports no limits.
  */
-export function LimitsMeter({
+export const LimitsMeter = memo(function LimitsMeter({
   chatId,
   agent,
   source
@@ -31,7 +35,10 @@ export function LimitsMeter({
 }): React.JSX.Element | null {
   // Kept with the account it was read for, so another agent's limits never show while the new ones load.
   const account = `${agent}:${source ?? ''}`
-  const [read, setRead] = useState<{ account: string; limits: UsageLimits | null }>()
+  const cached = getCachedLimits(account)
+  const [read, setRead] = useState<{ account: string; limits: UsageLimits | null } | undefined>(
+    () => (cached ? { account, limits: cached.limits } : undefined)
+  )
   const [open, setOpen] = useState(false)
   /** The popover stays while it sinks away as a phone's sheet. */
   const menu = useLeaving(open)
@@ -48,11 +55,13 @@ export function LimitsMeter({
       window.api
         .limits(chatId)
         .then((limits) => {
+          setCachedLimits(account, limits)
           if (current) setRead({ account, limits })
         })
         .catch(() => {})
     }
-    load()
+    const existing = getCachedLimits(account)
+    if (!existing || Date.now() - existing.at >= CACHE_TTL_MS) load()
     const off = window.api.onLimitsChanged(load)
     const timer = setInterval(load, REFRESH_MS)
     return () => {
@@ -71,7 +80,7 @@ export function LimitsMeter({
     return () => document.removeEventListener('pointerdown', onPointer)
   }, [open])
 
-  const limits = read?.account === account ? read.limits : null
+  const limits = read?.account === account ? read.limits : (cached?.limits ?? null)
   if (!limits) return null
   const fullest = limits.windows.reduce<LimitWindow | undefined>(
     (most, w) => (!most || w.usedPercent > most.usedPercent ? w : most),
@@ -142,7 +151,7 @@ export function LimitsMeter({
       )}
     </div>
   )
-}
+})
 
 /** One window's share, as a ring on the meter. */
 function Ring({ window: w }: { window: LimitWindow }): React.JSX.Element {

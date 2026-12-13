@@ -1,7 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { getJson, imageInputLookup, readJson, savedCatalog } from './catalog'
-import { commandCodeMcpServers } from './mcp-config'
 import type { Provider } from './provider'
 import type { Model } from './wire'
 
@@ -76,5 +75,8 @@ export const commandCode: Provider = {
     )
     return config?.model ? { model: config.model } : undefined
   },
-  mcpServers: commandCodeMcpServers
+  async mcpServers(cwd) {
+    const { commandCodeMcpServers } = await import('./mcp-config')
+    return commandCodeMcpServers(cwd)
+  }
 }

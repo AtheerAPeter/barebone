@@ -320,7 +320,8 @@ const RECORD = /^data\/([^./\\\0][^/\\\0]*\.json)$/
  * the hash of a record as saved, or null for the file it was written through,
  * which is gone by then (see ownSave).
  */
-const ownSaves = new Map<string, string | null>()
+const ownSaves = new Map<string, { digest: string | null; at: number }>()
+const OWN_SAVE_TTL_MS = 30_000
 
 const hash = (content: Buffer): string => createHash('sha256').update(content).digest('hex')
 
@@ -351,9 +352,15 @@ export async function saveRecord(
   const [root, real] = await Promise.all([realpath(project.path), realpath(records)])
   // data/ may be a link the bot made; it must not lead a save out of the folder.
   if (!real.startsWith(root + sep)) return { status: 404, message: 'Not found.' }
+  const now = Date.now()
+  if (ownSaves.size > 32) {
+    for (const [k, v] of ownSaves) {
+      if (now - v.at > OWN_SAVE_TTL_MS) ownSaves.delete(k)
+    }
+  }
   const partial = `.${name}.${randomBytes(4).toString('hex')}.tmp`
-  ownSaves.set(join(records, partial), null)
-  ownSaves.set(join(records, name), hash(body))
+  ownSaves.set(join(records, partial), { digest: null, at: now })
+  ownSaves.set(join(records, name), { digest: hash(body), at: now })
   try {
     await writeFile(join(real, partial), body)
     await rename(join(real, partial), join(real, name))
@@ -372,11 +379,14 @@ async function ownSave(path: string): Promise<boolean> {
   const saved = ownSaves.get(path)
   if (saved === undefined) return false
   const content = await readFile(path).catch(() => undefined)
-  if (saved === null) {
+  if (saved.digest === null) {
     if (!content) ownSaves.delete(path)
     return true
   }
-  if (content && saved === hash(content)) return true
+  if (content && saved.digest === hash(content)) {
+    if (ownSaves.get(path) === saved) ownSaves.delete(path)
+    return true
+  }
   // Someone else wrote it since; a save made meanwhile keeps its own entry.
   if (ownSaves.get(path) === saved) ownSaves.delete(path)
   return false

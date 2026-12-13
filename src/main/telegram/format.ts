@@ -10,7 +10,7 @@ import {
   toolKindAndTarget,
   type Category
 } from '../../shared/tool-calls'
-import { formatDuration } from '../chats-mcp'
+import { formatDuration } from '../mcp-hub'
 
 /**
  * Text for Telegram: agents' Markdown turned into the HTML Telegram shows,

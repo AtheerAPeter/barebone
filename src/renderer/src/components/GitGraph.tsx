@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { useLeaving } from '../lib/leaving'
 import type { GitCommit, GitLog, GitStatus } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
@@ -153,6 +153,8 @@ export function GitGraph({
     </span>
   )
 
+  const openMenu = useCallback((at: MenuAt, commit: GitCommit) => setMenu({ at, commit }), [])
+
   return (
     <section className={`code-graph${open ? ' open' : ''}`}>
       <div className="code-view-head" onClick={onToggle}>
@@ -165,41 +167,14 @@ export function GitGraph({
           {failed && <div className="code-branch-note">{failed}</div>}
           {log && !log.commits.length && <div className="code-branch-note">No commits yet.</div>}
           {rows.map((row) => (
-            <div
+            <CommitRow
               key={row.commit.hash}
-              className={`code-commit-row${opened === row.commit.hash ? ' open' : ''}`}
-              title={tooltip(row.commit)}
-              onClick={() => onOpenCommit(row.commit)}
-              onContextMenu={(e) => {
-                e.preventDefault()
-                setMenu({ at: { x: e.clientX, y: e.clientY }, commit: row.commit })
-              }}
-            >
-              <Lanes row={row} />
-              <span className="code-commit-subject">{subject(row.commit)}</span>
-              <span className="code-commit-author">{row.commit.author}</span>
-              <span className="code-commit-refs">
-                {row.commit.refs.map((ref) => (
-                  <span
-                    key={ref.id}
-                    className={`code-ref${colors.has(ref.id) ? ' colored' : ''}`}
-                    style={
-                      colors.has(ref.id)
-                        ? ({ '--ref': colors.get(ref.id) } as React.CSSProperties)
-                        : undefined
-                    }
-                    title={ref.id}
-                  >
-                    {ref.kind === 'tag' ? (
-                      <TagIcon width={11} height={11} />
-                    ) : (
-                      <BranchIcon width={11} height={11} />
-                    )}
-                    {ref.name}
-                  </span>
-                ))}
-              </span>
-            </div>
+              row={row}
+              colors={colors}
+              isOpen={opened === row.commit.hash}
+              onOpenCommit={onOpenCommit}
+              onContextMenu={openMenu}
+            />
           ))}
           {log?.more && (
             <button className="code-graph-more" onClick={() => setLimit((l) => l + PAGE)}>
@@ -220,11 +195,62 @@ export function GitGraph({
   )
 }
 
+const CommitRow = memo(function CommitRow({
+  row,
+  colors,
+  isOpen,
+  onOpenCommit,
+  onContextMenu
+}: {
+  row: GraphRow
+  colors: Map<string, string>
+  isOpen: boolean
+  onOpenCommit: (commit: GitCommit) => void
+  onContextMenu: (at: MenuAt, commit: GitCommit) => void
+}): React.JSX.Element {
+  return (
+    <div
+      className={`code-commit-row${isOpen ? ' open' : ''}`}
+      title={tooltip(row.commit)}
+      onClick={() => onOpenCommit(row.commit)}
+      onContextMenu={(e) => {
+        e.preventDefault()
+        onContextMenu({ x: e.clientX, y: e.clientY }, row.commit)
+      }}
+    >
+      <Lanes row={row} />
+      <span className="code-commit-subject">{subject(row.commit)}</span>
+      <span className="code-commit-author">{row.commit.author}</span>
+      <span className="code-commit-refs">
+        {row.commit.refs.map((ref) => (
+          <span
+            key={ref.id}
+            className={`code-ref${colors.has(ref.id) ? ' colored' : ''}`}
+            style={
+              colors.has(ref.id)
+                ? ({ '--ref': colors.get(ref.id) } as React.CSSProperties)
+                : undefined
+            }
+            title={ref.id}
+          >
+            {ref.kind === 'tag' ? (
+              <TagIcon width={11} height={11} />
+            ) : (
+              <BranchIcon width={11} height={11} />
+            )}
+            {ref.name}
+          </span>
+        ))}
+      </span>
+    </div>
+  )
+})
+
 /**
  * A row's lanes and its commit's dot: a ring for HEAD, a ring around a dot for
  * a merge, else a dot. The lanes stop short of a ring, which is see-through.
  */
-function Lanes({ row }: { row: GraphRow }): React.JSX.Element {
+const Lanes = memo(function Lanes({ row }: { row: GraphRow }): React.JSX.Element {
   const mask = useId()
   const { index, color } = dotOf(row)
   const width = rowWidth(row)
@@ -255,7 +281,7 @@ function Lanes({ row }: { row: GraphRow }): React.JSX.Element {
       )}
     </svg>
   )
-}
+})
 
 function subject(commit: GitCommit): string {
   const end = commit.message.indexOf('\n')

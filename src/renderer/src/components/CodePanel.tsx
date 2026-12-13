@@ -84,7 +84,13 @@ export function CodePanel({
   const [status, setStatus] = useState<GitStatus>()
   const [opened, setOpened] = useState<Opened>()
   const [multi, setMulti] = useState<Multi>()
-  const [walking, setWalking] = useState<{ walk: Walkthrough; at: WalkAt; from?: number }>()
+  const [walkingState, setWalking] = useState<{
+    chatId: string
+    walk: Walkthrough
+    at: WalkAt
+    from?: number
+  }>()
+  const walking = walkingState?.chatId === chatId ? walkingState : undefined
   const [tab, setTab] = useState<Tab>('changes')
   /** What git is doing for a button, which waits meanwhile. */
   const [busy, setBusy] = useState<string>()
@@ -123,8 +129,13 @@ export function CodePanel({
   useEffect(() => {
     let current = true
     window.api.walk.get(chatId).then((got) => {
-      if (!current || !got) return
-      setWalking(got)
+      if (!current) return
+      if (!got) {
+        setWalking((w) => (w?.chatId === chatId ? undefined : w))
+        setTab((t) => (t === 'walk' ? 'changes' : t))
+        return
+      }
+      setWalking({ chatId, ...got })
       if (got.at.playing) {
         setTab('walk')
         widen()
@@ -132,7 +143,7 @@ export function CodePanel({
     })
     const offStart = window.api.walk.onStart((id, walk) => {
       if (id !== chatId) return
-      setWalking({ walk, at: { index: 0, playing: true } })
+      setWalking({ chatId, walk, at: { index: 0, playing: true } })
       setTab('walk')
       widen()
     })

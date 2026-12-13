@@ -89,6 +89,7 @@ export function FilesView({
   const phone = useMedia(PHONE)
 
   useEffect(() => writePref('filesMode', mode), [mode])
+  useEffect(() => () => clearTimeout(pressTimer.current), [])
 
   /** Show a folder; false when it cannot be read. */
   const load = useCallback(async (path: string): Promise<boolean> => {
@@ -105,16 +106,23 @@ export function FilesView({
   }, [])
 
   useEffect(() => {
+    let cancelled = false
     void fm()
       .home()
       .then(async (path) => {
+        if (cancelled) return
         setHome(path)
-        await load(path)
-        const { entries } = await fm().list(path)
-        const here = new Set(entries.filter((e) => e.folder).map((e) => e.name))
+        const listed = await fm().list(path)
+        if (cancelled) return
+        setListing(listed)
+        setError(undefined)
+        const here = new Set(listed.entries.filter((e) => e.folder).map((e) => e.name))
         setFavorites(FAVORITES.filter((name) => here.has(name)).map((name) => join(path, name)))
       })
-  }, [load])
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const folder = listing?.path
 

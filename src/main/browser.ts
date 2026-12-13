@@ -171,7 +171,15 @@ export class ChatPage extends EventEmitter {
   /** In the panel, as opposed to parked out of sight. */
   shown = false
   /** The window is starting to capture it, to record it as a video (recording.ts). */
-  capturing = false
+  private _capturing = false
+  get capturing(): boolean {
+    return this._capturing
+  }
+  set capturing(value: boolean) {
+    if (this._capturing === value) return
+    this._capturing = value
+    this.emit('activity')
+  }
   /** The page it shows, kept for reopening the tab after the browser closes. */
   url = ''
   /** The page's icon, once the page has declared one. */
@@ -186,7 +194,15 @@ export class ChatPage extends EventEmitter {
    * A device of the remote link shows the page (remote/browser.ts). What it does
    * there is done far from the Mac, where no one may be to answer a dialog.
    */
-  viewedRemotely = false
+  private _viewedRemotely = false
+  get viewedRemotely(): boolean {
+    return this._viewedRemotely
+  }
+  set viewedRemotely(value: boolean) {
+    if (this._viewedRemotely === value) return
+    this._viewedRemotely = value
+    this.emit('activity')
+  }
   /**
    * A reopened tab that has not loaded its page yet. Every page is a renderer
    * process, so saved tabs load when they are first used, not all at once.
@@ -251,10 +267,12 @@ export class ChatPage extends EventEmitter {
   async automate<T>(work: () => Promise<T>): Promise<T> {
     this.automating++
     this.emit('automate')
+    this.emit('activity')
     try {
       return await work()
     } finally {
       this.automating--
+      this.emit('activity')
     }
   }
 
@@ -462,8 +480,10 @@ export class BuiltinBrowser {
     view.setBorderRadius(PAGE_RADIUS)
     const tab = new ChatPage(`t${browser.next++}`, view, options.openedBy)
     const contents = tab.contents
-    // Tabs out of sight and tabs of background chats keep running their automation.
-    contents.setBackgroundThrottling(false)
+    // Only disable background throttling while the tab is shown, running, automated,
+    // remotely viewed, or capturing so idle background tabs stay light on CPU/GPU.
+    this.updateThrottling(chatId, tab)
+    tab.on('activity', () => this.updateThrottling(chatId, tab))
     contents.setWindowOpenHandler((details) => {
       if (browser.tabs.length >= MAX_TABS) return { action: 'deny' }
       return {
@@ -721,11 +741,22 @@ export class BuiltinBrowser {
     }
   }
 
+  private updateThrottling(chatId: string, tab: ChatPage): void {
+    if (tab.contents.isDestroyed()) return
+    const active =
+      tab.shown || tab.automated || tab.viewedRemotely || tab.capturing || this.isRunning(chatId)
+    tab.contents.setBackgroundThrottling(!active)
+  }
+
   /** Close browsers that nothing needs: not shown in the panel, not running, not kept open. */
   prune(): void {
-    for (const chatId of [...this.chats.keys()]) {
+    for (const [chatId, browser] of [...this.chats.entries()]) {
       const shown = chatId === this.activeChat && this.panelBounds
-      if (!shown && !this.isRunning(chatId) && !this.kept.has(chatId)) this.closeBrowser(chatId)
+      if (!shown && !this.isRunning(chatId) && !this.kept.has(chatId)) {
+        this.closeBrowser(chatId)
+      } else {
+        for (const tab of browser.tabs) this.updateThrottling(chatId, tab)
+      }
     }
   }
 
@@ -851,6 +882,7 @@ export class BuiltinBrowser {
           tab === browser.active &&
           !this.panelHidden
         tab.view.setBounds(tab.shown ? bounds : parked(bounds))
+        this.updateThrottling(chatId, tab)
         // A page at a set size is scaled anew as the panel changes size; one
         // not loaded yet gets its scale as it loads.
         if (size && !tab.unloaded && scale !== tab.scale) tab.driver.emulate(size, scale)

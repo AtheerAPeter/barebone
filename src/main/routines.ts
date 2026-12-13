@@ -91,6 +91,8 @@ export function newRoutine(routine: NewRoutine, now = Date.now()): BotRoutine {
 }
 
 export class Routines {
+  private timer: NodeJS.Timeout | undefined
+
   constructor(
     /** Wake a bot's conversation with a routine's note. */
     private readonly run: (chatId: string, note: string) => void,
@@ -98,10 +100,23 @@ export class Routines {
     private readonly changed: () => void
   ) {}
 
-  /** Look for due routines now, and every CHECK_MS from now on. */
+  /** Look for due routines now, and keep polling only while at least one routine exists. */
   start(): void {
     this.check()
-    setInterval(() => this.check(), CHECK_MS)
+    this.syncTimer()
+  }
+
+  private hasAny(): boolean {
+    return store.getState().projects.some((p) => (p.bot?.routines?.length ?? 0) > 0)
+  }
+
+  private syncTimer(): void {
+    if (this.hasAny()) {
+      this.timer ??= setInterval(() => this.check(), CHECK_MS).unref()
+    } else if (this.timer) {
+      clearInterval(this.timer)
+      this.timer = undefined
+    }
   }
 
   /** Set a routine for the bot whose conversation the caller is. */
@@ -149,6 +164,7 @@ export class Routines {
     store.updateProject(project.id, {
       bot: { ...project.bot, routines: routines.length > 0 ? routines : undefined }
     })
+    this.syncTimer()
     this.changed()
   }
 

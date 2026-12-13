@@ -164,6 +164,8 @@ export function EffortControls({
   const [drag, setDrag] = useState<number | null>(null)
   /** Whether the pointer is pressed on the slider: only then do its changes count as a drag. */
   const pressed = useRef(false)
+  const releaseCleanup = useRef<(() => void) | undefined>(undefined)
+  useEffect(() => () => releaseCleanup.current?.(), [])
 
   function choose(next: number): void {
     const clamped = Math.min(last, Math.max(0, next))
@@ -174,13 +176,19 @@ export function EffortControls({
 
   function press(): void {
     pressed.current = true
+    releaseCleanup.current?.()
     // A drag can end anywhere in the window, not only over the slider.
     const release = (): void => {
       pressed.current = false
       setDrag(null)
+      cleanup()
+    }
+    const cleanup = (): void => {
       window.removeEventListener('pointerup', release)
       window.removeEventListener('pointercancel', release)
+      if (releaseCleanup.current === cleanup) releaseCleanup.current = undefined
     }
+    releaseCleanup.current = cleanup
     window.addEventListener('pointerup', release)
     window.addEventListener('pointercancel', release)
   }

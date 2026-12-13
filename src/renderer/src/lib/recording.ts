@@ -157,6 +157,7 @@ async function mixMusic(voice: MediaStream, music: Uint8Array): Promise<Mix> {
  */
 export function usePageRecorder(tap: (chatId: string) => VoiceTap): void {
   useEffect(() => {
+    let disposed = false
     const recorders = new Map<string, MediaRecorder>()
     /** The music under a recording's voice, when it has some. */
     const mixes = new Map<string, Mix>()
@@ -173,8 +174,18 @@ export function usePageRecorder(tap: (chatId: string) => VoiceTap): void {
         const mimeType = MIME_TYPES.find((type) => MediaRecorder.isTypeSupported(type))
         if (!mimeType) throw new Error('This version of Barebone cannot record MP4 video.')
         page = await captureTab(request)
+        if (disposed) {
+          for (const t of page.getTracks()) t.stop()
+          return
+        }
         voice = tap(request.chatId)
         if (request.music) mix = await mixMusic(voice.stream, request.music)
+        if (disposed) {
+          for (const t of page.getTracks()) t.stop()
+          mix?.close()
+          voice.close()
+          return
+        }
         const sound = mix?.stream ?? voice.stream
         const [track] = page.getVideoTracks()
         const { width = 0, height = 0 } = track.getSettings()
@@ -189,9 +200,13 @@ export function usePageRecorder(tap: (chatId: string) => VoiceTap): void {
         let sending = Promise.resolve()
         let failure: string | undefined
         recorder.ondataavailable = ({ data }) => {
-          sending = sending.then(async () =>
-            window.api.recording.data(request.id, new Uint8Array(await data.arrayBuffer()))
-          )
+          sending = sending
+            .then(async () =>
+              window.api.recording.data(request.id, new Uint8Array(await data.arrayBuffer()))
+            )
+            .catch((err) => {
+              failure ??= errorMessage(err)
+            })
         }
         recorder.onerror = (event) => {
           failure = errorMessage((event as ErrorEvent).error ?? event)
@@ -252,6 +267,7 @@ export function usePageRecorder(tap: (chatId: string) => VoiceTap): void {
     })
 
     return () => {
+      disposed = true
       offStart()
       offStop()
       offPause()

@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, memo } from 'react'
 import type { CodeDoc, DiffLine } from '../../../shared/types'
 import { lineTokens, useHighlight, type Token } from '../lib/highlight'
 
@@ -7,7 +7,7 @@ import { lineTokens, useHighlight, type Token } from '../lib/highlight'
  * red, added ones in green, and the unchanged lines around them. Long lines
  * wrap, so the narrow panel needs no sideways scrolling.
  */
-export function CodeView({
+export const CodeView = memo(function CodeView({
   doc,
   embedded = false
 }: {
@@ -16,7 +16,7 @@ export function CodeView({
   embedded?: boolean
 }): React.JSX.Element {
   return doc.kind === 'file' ? <FileView doc={doc} /> : <DiffView doc={doc} embedded={embedded} />
-}
+})
 
 function FileView({ doc }: { doc: Extract<CodeDoc, { kind: 'file' }> }): React.JSX.Element {
   const lines = useHighlight(doc.text, doc.path)
@@ -73,7 +73,7 @@ function DiffView({
  * A line of code: its numbers, a + or − for a change, and its colored text,
  * or `children` in its place; `after` follows the text, as the walkthrough's notes.
  */
-export function CodeRow({
+export const CodeRow = memo(function CodeRow({
   numbers,
   change,
   tokens,
@@ -113,7 +113,7 @@ export function CodeRow({
       {after}
     </div>
   )
-}
+})
 
 function lineCount(text: string): number {
   if (!text) return 0

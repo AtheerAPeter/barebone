@@ -1,16 +1,13 @@
 import { app } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
-import { appendFile, mkdir, rm, stat } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as acp from '@agentclientprotocol/sdk'
 import type { AgentCommand, AgentOption, Chat, ChatItem, ModelSource } from '../../shared/types'
 import * as store from '../store'
-import { BROWSER_GUIDANCE } from '../browser-mcp'
-import { CHATS_GUIDANCE } from '../chats-mcp'
-import { DEVICES_GUIDANCE } from '../devices-mcp'
-import { listSkills } from '../skills'
+import { BROWSER_GUIDANCE, CHATS_GUIDANCE, DEVICES_GUIDANCE } from '../mcp-hub'
+import { listSkillsAsync } from '../skills'
 import { formatRaw, limitOutput } from '../tool-output'
 import { saveImages } from '../images'
 import {
@@ -189,15 +186,36 @@ export class HarnessAgent {
     return chatId
   }
 
+  private static readonly MAX_CACHED_SESSIONS = 12
+
   private async loadSession(chatId: string): Promise<void> {
-    if (!this.sessions.has(chatId)) this.sessions.set(chatId, await this.openSession(chatId))
+    const existing = this.sessions.get(chatId)
+    if (existing) {
+      // Touch LRU order.
+      this.sessions.delete(chatId)
+      this.sessions.set(chatId, existing)
+      return
+    }
+    this.sessions.set(chatId, await this.openSession(chatId))
+    this.evictColdSessions()
+  }
+
+  private evictColdSessions(): void {
+    if (this.sessions.size <= HarnessAgent.MAX_CACHED_SESSIONS) return
+    for (const id of this.sessions.keys()) {
+      if (this.sessions.size <= HarnessAgent.MAX_CACHED_SESSIONS) break
+      if (this.turns.has(id)) continue
+      this.sessions.delete(id)
+    }
   }
 
   private async openSession(chatId: string): Promise<Session> {
     const file = join(sessionsDir, `${chatId}.jsonl`)
     const session: Session = { file, system: '', turns: [], allowed: new Set() }
-    if (existsSync(file)) {
-      for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const raw = await readFile(file, 'utf8').catch(() => undefined)
+    if (raw !== undefined) {
+      for (const line of raw.split('\n')) {
+        if (!line) continue
         // A line cut off by a crash is the last one; it is skipped.
         let entry: Entry
         try {
@@ -295,17 +313,19 @@ How to communicate:
     // Set in Settings for every chat; the project's own instructions after them are more specific.
     const own = store.getState().instructions
     if (own) sections.push(`<user_instructions>\n${own}\n</user_instructions>`)
-    const instructions = ['AGENTS.md', 'CLAUDE.md']
-      .map((name) => join(project.path, name))
-      .find((path) => existsSync(path))
-    if (instructions) {
-      sections.push(
-        `<project_instructions path="${instructions}">\n${readFileSync(instructions, 'utf8').trim()}\n</project_instructions>`
-      )
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      const path = join(project.path, name)
+      const content = await readFile(path, 'utf8').catch(() => undefined)
+      if (content !== undefined) {
+        sections.push(
+          `<project_instructions path="${path}">\n${content.trim()}\n</project_instructions>`
+        )
+        break
+      }
     }
     const skills = minimal
       ? []
-      : listSkills(project.path).filter((s) => s.agents.includes(this.agent))
+      : (await listSkillsAsync(project.path)).filter((s) => s.agents.includes(this.agent))
     if (skills.length > 0) {
       sections.push(
         `<skills>\nSkills are instructions for specific tasks. When a task matches a skill, read its SKILL.md and follow it.\n${skills
@@ -411,8 +431,8 @@ How to communicate:
    * The chat's source, model and effort, settled from its settings and what the
    * provider lists now. A new chat starts where the provider's own CLI is set.
    */
-  private async choice(chatId: string): Promise<Choice> {
-    const sources = await this.provider.sources()
+  private async choice(chatId: string, prefetchedSources?: Source[]): Promise<Choice> {
+    const sources = prefetchedSources ?? (await this.provider.sources())
     let settings: Record<string, string | undefined> = store.getChat(chatId).settings
     // The chat's source is gone (signed out, removed): its model is that source's, not another's.
     if (settings.source && !sources.some((s) => s.id === settings.source)) {
@@ -445,8 +465,8 @@ How to communicate:
   }
 
   private async setOptions(chatId: string): Promise<void> {
-    const { source, model, effort } = await this.choice(chatId)
     const sources = await this.provider.sources()
+    const { source, model, effort } = await this.choice(chatId, sources)
     const options: AgentOption[] = []
     if (this.namesSources(sources)) {
       options.push({

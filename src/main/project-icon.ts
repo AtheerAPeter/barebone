@@ -1,6 +1,5 @@
 import { dialog, type BrowserWindow } from 'electron'
-import { existsSync } from 'node:fs'
-import { copyFile, mkdir, readFile, rm, rmdir, stat } from 'node:fs/promises'
+import { access, copyFile, mkdir, readFile, rm, rmdir, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { listProjectFiles } from './files'
 
@@ -42,6 +41,10 @@ export function projectIcon(projectPath: string): Promise<string | null> {
   return icon
 }
 
+export function forgetProjectIcon(projectPath: string): void {
+  found.delete(projectPath)
+}
+
 /**
  * Let the user choose an image and save it as the project's custom icon. Returns
  * the new icon, or undefined when the user cancelled.
@@ -69,10 +72,21 @@ export async function chooseProjectIcon(
   return projectIcon(projectPath)
 }
 
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await access(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
 async function findIcon(projectPath: string): Promise<string | null> {
   for (const dir of [ICON_DIR, FORMER_ICON_DIR]) {
-    const custom = CUSTOM_TYPES.find((type) => existsSync(customIcon(projectPath, type, dir)))
-    if (custom) return dataUrl(customIcon(projectPath, custom, dir), custom)
+    for (const type of CUSTOM_TYPES) {
+      const path = customIcon(projectPath, type, dir)
+      if (await fileExists(path)) return dataUrl(path, type)
+    }
   }
 
   const pathspecs = NAMES.map((name) => `:(glob,icase)**/${name}.*`)

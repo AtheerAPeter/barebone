@@ -8,14 +8,16 @@ import type { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import {
   browserId,
   browserMcpEndpoint,
+  BROWSER_SERVER,
+  chatKey,
   chatsMcpEndpoint,
+  CHATS_SERVER,
   devicesMcpEndpoint,
-  SERVER_NAME as BROWSER_SERVER,
+  DEVICES_SERVER,
   thumbnailsOffered,
+  voiceTools,
   type BrowserMcpEndpoint
-} from '../browser-mcp'
-import { chatKey, SERVER_NAME as CHATS_SERVER, voiceTools } from '../chats-mcp'
-import { SERVER_NAME as DEVICES_SERVER } from '../devices-mcp'
+} from '../mcp-hub'
 import { exaKey } from '../exa-key'
 import { getState } from '../store'
 import { loadShellPath } from '../shell-env'
@@ -609,15 +611,23 @@ interface AppServer {
   variant?: () => unknown
 }
 
-/** The tools of one of the app's servers, listed once per launch, and again when its variant changes. */
+/** The tools of one of the app's servers, reusing one MCP client across variant refreshes. */
 function appServerTools(server: AppServer): () => Promise<Tool[]> {
+  let clientPromise: Promise<Client> | undefined
   let connected: Promise<Tool[]> | undefined
   let listedFor: unknown
+  const getClient = (): Promise<Client> => {
+    clientPromise ??= createAppServerClient(server).catch((error) => {
+      clientPromise = undefined
+      throw error
+    })
+    return clientPromise
+  }
   return async () => {
     const variant = server.variant?.()
     if (variant !== listedFor) connected = undefined
     listedFor = variant
-    connected ??= connectAppServer(server).catch((error) => {
+    connected ??= listAppServerTools(getClient, server).catch((error) => {
       connected = undefined
       throw error
     })
@@ -676,7 +686,7 @@ export const deviceTools = appServerTools({
     name === 'app' ? stringsIn(args.path) : name === 'metro' ? stringsIn(args.cwd) : []
 })
 
-async function connectAppServer(server: AppServer): Promise<Tool[]> {
+async function createAppServerClient(server: AppServer): Promise<Client> {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js')
   const { StreamableHTTPClientTransport } =
     await import('@modelcontextprotocol/sdk/client/streamableHttp.js')
@@ -687,6 +697,14 @@ async function connectAppServer(server: AppServer): Promise<Tool[]> {
       requestInit: { headers: { Authorization: `Bearer ${endpoint.token}` } }
     })
   )
+  return client
+}
+
+async function listAppServerTools(
+  getClient: () => Promise<Client>,
+  server: AppServer
+): Promise<Tool[]> {
+  const client = await getClient()
   const { tools } = await client.listTools()
   return tools
     .map((tool) =>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AGENTS,
   appName,
@@ -13,18 +13,36 @@ import {
 } from '../../shared/types'
 import { Sidebar, type View } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
-import { SkillsView } from './components/SkillsView'
-import { FilesView } from './components/FilesView'
-import { TerminalView } from './components/TerminalView'
-import { SettingsView } from './components/SettingsView'
-import { BrowserPanel } from './components/BrowserPanel'
-import { CodePanel } from './components/CodePanel'
 import { WorkspaceChip } from './components/Workspaces'
-import { BrowserSheet } from './remote/BrowserSheet'
-import { ProjectPicker } from './components/ProjectPicker'
 import { BotAvatar } from './components/BotAvatar'
 import { BotDashboard, BotMemory, BotTabs, type BotPaneName } from './components/BotPane'
 import { botColor, botStatus, BotsContext, nextRoutine } from './lib/bots'
+
+// Heavy panels and secondary views are code-split so startup loads only the sidebar + chat.
+const SkillsView = lazy(() =>
+  import('./components/SkillsView').then((m) => ({ default: m.SkillsView }))
+)
+const FilesView = lazy(() =>
+  import('./components/FilesView').then((m) => ({ default: m.FilesView }))
+)
+const TerminalView = lazy(() =>
+  import('./components/TerminalView').then((m) => ({ default: m.TerminalView }))
+)
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+)
+const BrowserPanel = lazy(() =>
+  import('./components/BrowserPanel').then((m) => ({ default: m.BrowserPanel }))
+)
+const CodePanel = lazy(() =>
+  import('./components/CodePanel').then((m) => ({ default: m.CodePanel }))
+)
+const BrowserSheet = lazy(() =>
+  import('./remote/BrowserSheet').then((m) => ({ default: m.BrowserSheet }))
+)
+const ProjectPicker = lazy(() =>
+  import('./components/ProjectPicker').then((m) => ({ default: m.ProjectPicker }))
+)
 import { ProfileContext } from './lib/profile'
 import {
   BranchIcon,
@@ -203,22 +221,27 @@ export default function App(): React.JSX.Element {
   }, [])
   const remoteBrowserOpen =
     remoteBrowserAllowed && Boolean(chat) && pageBrowserOpen === chat?.id && view === 'chat'
-  const toggleRemoteBrowser = (chatId: string | undefined, open?: boolean): void => {
+  const toggleRemoteBrowser = useCallback((chatId: string | undefined, open?: boolean): void => {
     if (!chatId) return
-    const opening = open ?? pageBrowserOpen !== chatId
-    setPageBrowserOpen(opening ? chatId : undefined)
-    if (opening) setPageCodeOpen(undefined)
-  }
-  const toggleCode = (chatId: string | undefined, open?: boolean): void => {
+    setPageBrowserOpen((prev) => {
+      const opening = open ?? prev !== chatId
+      if (opening) setPageCodeOpen(undefined)
+      return opening ? chatId : undefined
+    })
+  }, [])
+  const toggleCode = useCallback((chatId: string | undefined, open?: boolean): void => {
     if (!chatId) return
     if (REMOTE) {
-      const opening = open ?? pageCodeOpen !== chatId
-      if (opening) setPageBrowserOpen(undefined)
-      return setPageCodeOpen(opening ? chatId : undefined)
+      setPageCodeOpen((prev) => {
+        const opening = open ?? prev !== chatId
+        if (opening) setPageBrowserOpen(undefined)
+        return opening ? chatId : undefined
+      })
+      return
     }
     const current = stateRef.current.chats.find((c) => c.id === chatId)
     window.api.code.setOpen(chatId, open ?? !current?.codeOpen)
-  }
+  }, [])
 
   // Folding needs the browser beside the chat; Skills and Settings always show whole.
   const folded = chatFolded && browserOpen && view === 'chat' && Boolean(chat)
@@ -256,10 +279,8 @@ export default function App(): React.JSX.Element {
     [chat, project, nonBotProjects, lastProjectId]
   )
   const currentNonBotProjectId = chat && project && !project.bot ? project.id : undefined
-  if (currentNonBotProjectId && currentNonBotProjectId !== lastProjectId) {
-    setLastProjectId(currentNonBotProjectId)
-  }
-  useEffect(() => writePref('lastProject', lastProjectId), [lastProjectId])
+  const rememberedProjectId = currentNonBotProjectId ?? lastProjectId
+  useEffect(() => writePref('lastProject', rememberedProjectId), [rememberedProjectId])
   // Where the chat works: its branch, worktree, and merge or pull request (top bar and code panel).
   const workspaces = useChatWorkspaces(
     view === 'chat' && !bot ? chat?.id : undefined,
@@ -301,6 +322,8 @@ export default function App(): React.JSX.Element {
       writePref('lastAgent', agent)
       writePref(`settings:${agent}`, settings)
       const created = await window.api.createChat(projectId, agent, settings, permissions)
+      const targetProject = stateRef.current.projects.find((p) => p.id === projectId)
+      if (targetProject && !targetProject.bot) setLastProjectId(projectId)
       setSelectedChatId(created.id)
       setView('chat')
       if (drawer) setSidebarOpen(false)
@@ -419,26 +442,60 @@ export default function App(): React.JSX.Element {
     [quickNewChat, toggleBrowser, openBot]
   )
 
-  async function changeAgent(agent: AgentId, chosen: Record<string, string>): Promise<void> {
-    if (!chat) return
-    writePref('lastAgent', agent)
-    // What was picked along with the agent (its model) is remembered like any other choice.
-    const settings = { ...readPref(`settings:${agent}`, {}), ...chosen }
-    writePref(`settings:${agent}`, settings)
-    await window.api.setAgent(chat.id, agent, settings)
-  }
+  const changeAgent = useCallback(
+    async (agent: AgentId, chosen: Record<string, string>): Promise<void> => {
+      const id = selectedChatRef.current
+      if (!id) return
+      writePref('lastAgent', agent)
+      // What was picked along with the agent (its model) is remembered like any other choice.
+      const settings = { ...readPref(`settings:${agent}`, {}), ...chosen }
+      writePref(`settings:${agent}`, settings)
+      await window.api.setAgent(id, agent, settings)
+    },
+    []
+  )
 
-  async function changeOption(optionId: string, value: string): Promise<void> {
-    if (!chat) return
+  const changeOption = useCallback(async (optionId: string, value: string): Promise<void> => {
+    const current = stateRef.current.chats.find((c) => c.id === selectedChatRef.current)
+    if (!current) return
     // Remember the agent and choice so the next chat starts with the exact same provider, model, and thinking.
-    writePref('lastAgent', chat.agent)
-    writePref(`settings:${chat.agent}`, {
-      ...readPref<Record<string, string>>(`settings:${chat.agent}`, {}),
-      ...chat.settings,
+    writePref('lastAgent', current.agent)
+    writePref(`settings:${current.agent}`, {
+      ...readPref<Record<string, string>>(`settings:${current.agent}`, {}),
+      ...current.settings,
       [optionId]: value
     })
-    await window.api.setOption(chat.id, optionId, value)
-  }
+    await window.api.setOption(current.id, optionId, value)
+  }, [])
+
+  const selectChat = useCallback(
+    (id: string) => {
+      const targetChat = stateRef.current.chats.find((c) => c.id === id)
+      const targetProject = targetChat
+        ? stateRef.current.projects.find((p) => p.id === targetChat.projectId)
+        : undefined
+      if (targetProject && !targetProject.bot) setLastProjectId(targetProject.id)
+      setSelectedChatId(id)
+      setView('chat')
+      if (drawer) setSidebarOpen(false)
+    },
+    [drawer]
+  )
+
+  const showView = useCallback(
+    (shown: Exclude<View, 'chat'>) => {
+      setView((v) => (v === shown ? 'chat' : shown))
+      if (drawer) setSidebarOpen(false)
+    },
+    [drawer]
+  )
+
+  const hideSidebar = useCallback(() => setSidebarOpen(false), [])
+
+  const openChatBrowser = useMemo(
+    () => (remoteBrowserAllowed && chatId ? () => toggleRemoteBrowser(chatId, true) : undefined),
+    [remoteBrowserAllowed, chatId, toggleRemoteBrowser]
+  )
 
   return (
     <ProfileContext.Provider value={profile}>
@@ -452,20 +509,13 @@ export default function App(): React.JSX.Element {
           state={state}
           selectedChatId={chat?.id}
           view={view}
-          onSelectChat={(id) => {
-            setSelectedChatId(id)
-            setView('chat')
-            if (drawer) setSidebarOpen(false)
-          }}
+          onSelectChat={selectChat}
           onNewChat={quickNewChat}
           onPickProject={openProjectPicker}
           onNewChatIn={newChat}
           onOpenBot={openBot}
-          onShow={(shown) => {
-            setView((v) => (v === shown ? 'chat' : shown))
-            if (drawer) setSidebarOpen(false)
-          }}
-          onHide={() => setSidebarOpen(false)}
+          onShow={showView}
+          onHide={hideSidebar}
         />
         {drawer && (
           <div
@@ -637,46 +687,56 @@ export default function App(): React.JSX.Element {
           </header>
           {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
           {view === 'skills' ? (
-            <SkillsView key={project?.id} project={project} />
+            <Suspense fallback={null}>
+              <SkillsView key={project?.id} project={project} />
+            </Suspense>
           ) : view === 'files' ? (
-            <FilesView
-              onOpenProject={async (path) =>
-                newChat((await window.api.addProjectAt(path, state.profileId)).id)
-              }
-            />
+            <Suspense fallback={null}>
+              <FilesView
+                onOpenProject={async (path) =>
+                  newChat((await window.api.addProjectAt(path, state.profileId)).id)
+                }
+              />
+            </Suspense>
           ) : view === 'terminal' ? (
-            <TerminalView />
+            <Suspense fallback={null}>
+              <TerminalView />
+            </Suspense>
           ) : view === 'browser' ? (
             // The user's own browser: the built-in one, with tabs of its own.
-            REMOTE ? (
-              <BrowserSheet
-                key={ownBrowserKey}
-                chatId={ownBrowserKey}
-                full
-                onClose={() => setView('chat')}
-              />
-            ) : (
-              <BrowserPanel full onClose={() => setView('chat')} />
-            )
+            <Suspense fallback={null}>
+              {REMOTE ? (
+                <BrowserSheet
+                  key={ownBrowserKey}
+                  chatId={ownBrowserKey}
+                  full
+                  onClose={() => setView('chat')}
+                />
+              ) : (
+                <BrowserPanel full onClose={() => setView('chat')} />
+              )}
+            </Suspense>
           ) : view === 'settings' ? (
-            <SettingsView
-              name={state.name}
-              instructions={state.instructions}
-              annotations={state.annotations === true}
-              recording={state.recording === true}
-              codeTours={state.codeTours === true}
-              mobile={state.mobile === true}
-              speech={state.speech !== false}
-              voices={{
-                off: state.voicesOff ?? [],
-                voiceFor: state.voiceFor ?? {},
-                supertonicInChats: state.supertonicInChats === true,
-                description: state.voiceDescription
-              }}
-              music={state.music === true}
-              profiles={state.profiles}
-              onProvidersChange={() => readStatus('custom-api')}
-            />
+            <Suspense fallback={null}>
+              <SettingsView
+                name={state.name}
+                instructions={state.instructions}
+                annotations={state.annotations === true}
+                recording={state.recording === true}
+                codeTours={state.codeTours === true}
+                mobile={state.mobile === true}
+                speech={state.speech !== false}
+                voices={{
+                  off: state.voicesOff ?? [],
+                  voiceFor: state.voiceFor ?? {},
+                  supertonicInChats: state.supertonicInChats === true,
+                  description: state.voiceDescription
+                }}
+                music={state.music === true}
+                profiles={state.profiles}
+                onProvidersChange={() => readStatus('custom-api')}
+              />
+            </Suspense>
           ) : chat && project ? (
             // The card a chat shows when it has made a bot opens it.
             <BotsContext.Provider value={bots}>
@@ -689,9 +749,7 @@ export default function App(): React.JSX.Element {
                 onOptionChange={changeOption}
                 folded={folded}
                 speaking={speech.speaking?.chatId === chat.id}
-                onOpenBrowser={
-                  remoteBrowserAllowed ? () => toggleRemoteBrowser(chat.id, true) : undefined
-                }
+                onOpenBrowser={openChatBrowser}
                 hidden={pane !== 'chat'}
                 composerLeading={
                   thumbBar && (
@@ -766,62 +824,70 @@ export default function App(): React.JSX.Element {
           )}
         </main>
         {picker.shown && (
-          <ProjectPicker
-            leaving={picker.leaving}
-            currentProjectId={activeProject?.id}
-            // A bot has its one conversation, opened from Bots in the sidebar.
-            projects={nonBotProjects}
-            onPick={(projectId) => {
-              setPicking(false)
-              newChat(projectId)
-            }}
-            onClose={() => setPicking(false)}
-          />
+          <Suspense fallback={null}>
+            <ProjectPicker
+              leaving={picker.leaving}
+              currentProjectId={activeProject?.id}
+              // A bot has its one conversation, opened from Bots in the sidebar.
+              projects={nonBotProjects}
+              onPick={(projectId) => {
+                setPicking(false)
+                newChat(projectId)
+              }}
+              onClose={() => setPicking(false)}
+            />
+          </Suspense>
         )}
         {codeOpen && chat && project && (
-          <CodePanel
-            key={chat.id}
-            chatId={chat.id}
-            project={project}
-            workspaces={workspaces}
-            width={browserWidth}
-            onResize={setBrowserWidth}
-            onClose={() => toggleCode(chat.id, false)}
-            chatRef={mainRef}
-          />
+          <Suspense fallback={null}>
+            <CodePanel
+              key={project.id}
+              chatId={chat.id}
+              project={project}
+              workspaces={workspaces}
+              width={browserWidth}
+              onResize={setBrowserWidth}
+              onClose={() => toggleCode(chat.id, false)}
+              chatRef={mainRef}
+            />
+          </Suspense>
         )}
         {remoteBrowserOpen && chat && (
-          <BrowserSheet
-            key={chat.id}
-            chatId={chat.id}
-            width={browserWidth}
-            onResize={setBrowserWidth}
-            chatRef={mainRef}
-            onClose={() => toggleRemoteBrowser(chat.id, false)}
-          />
+          <Suspense fallback={null}>
+            <BrowserSheet
+              key={chat.id}
+              chatId={chat.id}
+              width={browserWidth}
+              onResize={setBrowserWidth}
+              chatRef={mainRef}
+              onClose={() => toggleRemoteBrowser(chat.id, false)}
+            />
+          </Suspense>
         )}
         {browserOpen && (
-          <BrowserPanel
-            width={browserWidth}
-            onResize={setBrowserWidth}
-            onClose={() => toggleBrowser(chat?.id, false)}
-            chatRef={mainRef}
-            chatFolded={folded}
-            onFoldChat={() => setChatFolded(true)}
-            leading={
-              // The chat's top bar is folded away with it, and its sidebar button too.
-              folded &&
-              !sidebarOpen && (
-                <button
-                  className="icon-btn"
-                  title={`Show sidebar (${shortcut('B')})`}
-                  onClick={() => setSidebarOpen(true)}
-                >
-                  <SidebarIcon />
-                </button>
-              )
-            }
-          />
+          <Suspense fallback={null}>
+            <BrowserPanel
+              width={browserWidth}
+              onResize={setBrowserWidth}
+              onClose={() => toggleBrowser(chat?.id, false)}
+              chatRef={mainRef}
+              chatFolded={folded}
+              onFoldChat={() => setChatFolded(true)}
+              leading={
+                // The chat's top bar is folded away with it, and its sidebar button too.
+                folded &&
+                !sidebarOpen && (
+                  <button
+                    className="icon-btn"
+                    title={`Show sidebar (${shortcut('B')})`}
+                    onClick={() => setSidebarOpen(true)}
+                  >
+                    <SidebarIcon />
+                  </button>
+                )
+              }
+            />
+          </Suspense>
         )}
       </div>
     </ProfileContext.Provider>

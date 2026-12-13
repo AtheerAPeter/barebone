@@ -1,5 +1,4 @@
 import { powerSaveBlocker } from 'electron'
-import { renderUnicodeCompact } from 'uqr'
 import {
   ownBrowserProfile,
   type AppState,
@@ -12,7 +11,7 @@ import { RemoteBrowser } from './browser'
 import { HEADLESS, loadConfig, saveConfig } from './config'
 import { handle, MAC_ONLY, type Caller } from './registry'
 import { cloudflareProvider, cloudflareTunnel, type CloudflareTunnel } from './cloudflare'
-import { RemoteServer } from './server'
+import type { RemoteServer } from './server'
 import { Tunnel, type TunnelEvents, type TunnelProvider } from './tunnel'
 import { enableZrok, newShareName, zrokEnabled, zrokProvider } from './zrok'
 
@@ -31,7 +30,7 @@ export class RemoteLink {
       this.url = url
       if (this.server) this.server.publicOrigin = new URL(url).origin
       this.setLink('online')
-      this.printPairing()
+      void this.printPairing()
     },
     failed: (message) => this.setLink('error', message)
   }
@@ -116,10 +115,11 @@ export class RemoteLink {
    * starts: the way in for the first device, and for any device later on without
    * one already paired at hand. Whoever reads the log runs the server anyway.
    */
-  private printPairing(): void {
+  private async printPairing(): Promise<void> {
     if (!HEADLESS || this.printedPairing) return
     this.printedPairing = true
     const { url } = this.pair()
+    const { renderUnicodeCompact } = await import('uqr')
     console.log(
       [
         '',
@@ -238,6 +238,7 @@ export class RemoteLink {
     this.setLink('starting')
     this.awake = powerSaveBlocker.start('prevent-app-suspension')
     try {
+      const { RemoteServer } = await import('./server')
       this.server = new RemoteServer({
         state: this.host.state,
         sessionsChanged: () => this.changed()

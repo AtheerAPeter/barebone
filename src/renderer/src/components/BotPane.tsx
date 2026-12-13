@@ -88,6 +88,13 @@ export function BotDashboard({
     window.addEventListener('message', heard)
     return () => window.removeEventListener('message', heard)
   }, [])
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   useBotChanges(project.id, (change) => {
     if (follows.current && change !== 'page') {
       // The page is an origin of its own (none, through the remote link), and the message names no data.
@@ -97,8 +104,14 @@ export function BotDashboard({
     }
     follows.current = false
     window.api.bots.dashboard(project.id).then(
-      (url) => setPage((last) => (url ? { url, version: (last?.version ?? 0) + 1 } : null)),
-      () => setPage(null)
+      (url) => {
+        if (mounted.current) {
+          setPage((last) => (url ? { url, version: (last?.version ?? 0) + 1 } : null))
+        }
+      },
+      () => {
+        if (mounted.current) setPage(null)
+      }
     )
   })
   if (page === undefined) return <div className="bot-pane" />
@@ -132,8 +145,24 @@ export function BotDashboard({
 /** What the bot knows: its memory.md, as it changes. */
 export function BotMemory({ project }: { project: Project }): React.JSX.Element {
   const [text, setText] = useState<string | null>()
-  useBotChanges(project.id, () => {
-    window.api.bots.memory(project.id).then(setText, () => setText(null))
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  useBotChanges(project.id, (change) => {
+    // Records live in data/ and do not modify memory.md.
+    if (change === 'records') return
+    window.api.bots.memory(project.id).then(
+      (value) => {
+        if (mounted.current) setText(value)
+      },
+      () => {
+        if (mounted.current) setText(null)
+      }
+    )
   })
   const html = useMemo(() => (text ? renderMarkdown(text) : ''), [text])
   // Only the heading the bot was made with: nothing learned yet.

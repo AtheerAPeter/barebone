@@ -48,13 +48,33 @@ function git(cwd: string, args: string[], input?: string): Promise<string> {
   })
 }
 
+const MAX_REPO_ROOT_CACHE = 256
+const repoRootCache = new Map<string, string | null>()
+
 /** The repository a folder is in: its top folder; undefined when it is in none. */
 export async function repoRoot(folder: string): Promise<string | undefined> {
-  try {
-    return (await git(folder, ['rev-parse', '--show-toplevel'])).trim()
-  } catch {
-    return undefined
+  if (repoRootCache.has(folder)) {
+    const cached = repoRootCache.get(folder)
+    // Refresh LRU order.
+    repoRootCache.delete(folder)
+    repoRootCache.set(folder, cached ?? null)
+    return cached ?? undefined
   }
+  let root: string | null = null
+  try {
+    root = (await git(folder, ['rev-parse', '--show-toplevel'])).trim()
+  } catch {
+    root = null
+  }
+  // Only cache positive repo roots; a non-repo folder could later run `git init`.
+  if (root !== null) {
+    if (repoRootCache.size >= MAX_REPO_ROOT_CACHE) {
+      const oldest = repoRootCache.keys().next().value
+      if (oldest !== undefined) repoRootCache.delete(oldest)
+    }
+    repoRootCache.set(folder, root)
+  }
+  return root ?? undefined
 }
 
 /**
@@ -106,6 +126,11 @@ const KINDS: Record<string, GitChangeKind> = {
 export async function status(folder: string): Promise<GitStatus> {
   const root = await repoRoot(folder)
   if (!root) return { repo: false }
+  return statusAtRoot(root)
+}
+
+/** The status of a repository whose top folder `root` is already known. */
+export async function statusAtRoot(root: string): Promise<GitStatus> {
   // Porcelain v2 is git's stable, machine-readable status; -z keeps odd file names whole.
   const out = await git(root, [
     'status',
@@ -576,6 +601,28 @@ export async function fetch(root: string): Promise<void> {
   await git(root, ['fetch'])
 }
 
+/** Directories whose churn should never trigger redundant git status refreshes. */
+const IGNORED_WATCH_SEGMENTS = new Set([
+  'node_modules',
+  'out',
+  'dist',
+  '.next',
+  'target',
+  '.venv',
+  '.eslintcache',
+  '.turbo',
+  '.vite'
+])
+
+function ignoredWatchPath(filename: string | Buffer | null): boolean {
+  if (!filename) return false
+  const text = typeof filename === 'string' ? filename : filename.toString('utf8')
+  for (const part of text.split(/[/\\]/)) {
+    if (IGNORED_WATCH_SEGMENTS.has(part)) return true
+  }
+  return false
+}
+
 /**
  * Watch a repository for changes, git's own (a commit from the terminal) and
  * the files', and call `onChange` once they settle. Returns how to stop.
@@ -584,7 +631,8 @@ export function watchRepo(root: string, onChange: () => void): () => void {
   let timer: NodeJS.Timeout | undefined
   let watcher: FSWatcher | undefined
   try {
-    watcher = watch(root, { recursive: true }, () => {
+    watcher = watch(root, { recursive: true }, (_event, filename) => {
+      if (ignoredWatchPath(filename)) return
       clearTimeout(timer)
       timer = setTimeout(onChange, 300)
     })

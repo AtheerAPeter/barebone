@@ -1364,33 +1364,46 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 22px;
   }
 
-  html.remote .setting-line {
+  html.remote .setting-head {
     min-height: 60px;
     padding: 10px 14px;
   }
 
+  html.remote .setting-icon {
+    width: 32px;
+    height: 32px;
+  }
+
   html.remote .setting-icon svg {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
   }
 
   html.remote .setting-name {
     font-size: 16px;
   }
 
-  html.remote .setting-info {
-    width: 32px;
-    height: 32px;
-  }
-
   html.remote .setting-status {
     font-size: 14px;
   }
 
-  html.remote .setting-action {
-    height: 36px;
+  html.remote .setting-detail {
     padding: 0 14px;
-    font-size: 14px;
+  }
+
+  html.remote .setting-sub,
+  html.remote .setting-detail .provider-row {
+    min-height: 56px;
+  }
+
+  html.remote .setting-sub-name,
+  html.remote .setting-detail .provider-row-name {
+    font-size: 15px;
+  }
+
+  html.remote .setting-sub-note,
+  html.remote .setting-detail .provider-row-detail {
+    font-size: 13px;
   }
 
   html.remote .settings-dialog-body {
@@ -1398,25 +1411,13 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 8px 18px 22px;
   }
 
-  html.remote .setting-scope {
-    font-size: 13px !important;
-  }
-
-  html.remote .settings-dialog-body p,
-  html.remote .setting-popover p {
+  html.remote .settings-dialog-body p {
     font-size: 14.5px;
     line-height: 1.6;
   }
 
   html.remote .settings-dialog-body code {
     font-size: 13px;
-  }
-
-  html.remote .settings-label,
-  html.remote .remote-list,
-  html.remote .speech-ready,
-  html.remote .speech-download {
-    font-size: 15px;
   }
 
   html.remote .settings-row {
@@ -1429,6 +1430,11 @@ html.remote .remote-browser.wide .rb-notice {
     height: 44px;
     padding: 0 14px;
     border-radius: var(--radius-pill);
+  }
+
+  /* 16px, or Safari zooms in on the field it focuses. */
+  html.remote .settings .settings-row input {
+    font-size: 16px;
   }
 
   html.remote .settings-instructions textarea {
@@ -1458,27 +1464,6 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .switch[aria-checked='true']:active > span {
     left: 14px;
-  }
-
-  html.remote .settings-dialog-body code.remote-url {
-    font-size: 14.5px;
-  }
-
-  html.remote .provider-list {
-    gap: 8px;
-  }
-
-  html.remote .provider-row {
-    padding: 11px 8px 11px 14px;
-    gap: 10px;
-  }
-
-  html.remote .provider-row-name {
-    font-size: 16px;
-  }
-
-  html.remote .provider-row-detail {
-    font-size: 14px;
   }
 
   html.remote .provider-form {

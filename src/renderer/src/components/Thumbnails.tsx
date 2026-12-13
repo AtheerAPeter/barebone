@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { imageUrl } from '../../../shared/types'
 import { ChatImages } from '../lib/chat-images'
@@ -37,6 +37,7 @@ export function Thumbnails({
             src={imageUrl(chatId, file, window.api.remote)}
             alt=""
             loading="lazy"
+            decoding="async"
             draggable={false}
           />
         </button>
@@ -120,19 +121,20 @@ function ImageViewer({
     setView(FITTED)
   }
 
+  // Capture phase, and handled: closing the image must not also stop the agent.
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.key === 'Escape') onClose()
+    else if (event.key === 'ArrowLeft') step(-1)
+    else if (event.key === 'ArrowRight') step(1)
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+  })
+
   useEffect(() => {
-    // Capture phase, and handled: closing the image must not also stop the agent.
-    const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose()
-      else if (event.key === 'ArrowLeft') step(-1)
-      else if (event.key === 'ArrowRight') step(1)
-      else return
-      event.preventDefault()
-      event.stopPropagation()
-    }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  })
+  }, [])
 
   // A trackpad's pinch comes as a wheel turn with Control held; without it, a
   // zoomed image moves with two fingers. Not passive, so the page does not zoom.

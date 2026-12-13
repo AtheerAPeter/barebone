@@ -1,7 +1,4 @@
-import { app } from 'electron'
-import { createHmac, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import {
@@ -10,241 +7,42 @@ import {
   PROJECT_COLORS,
   WEEKDAYS,
   type AgentId,
-  type BotRoutine,
-  type Project
+  type BotRoutine
 } from '../shared/types'
 import {
   approvalText,
   consentCard,
   consentText,
   sendsWithoutAsking,
-  setSendConsent,
-  type Approval,
-  type ApprovalOptions
+  setSendConsent
 } from './approvals'
-import type { Finished, Running } from './background'
-import type { BotRestyle, NewBot } from './bots'
-import type { Routines } from './routines'
-import type { Delivery, Spoken } from './speech'
+import {
+  chatForKey,
+  CHATS_GUIDANCE,
+  CHATS_SERVER as SERVER_NAME,
+  currentBots,
+  currentLook,
+  currentPhone,
+  currentRoutines,
+  currentSpeech,
+  formatDuration,
+  MAX_FROM_CHATS,
+  speechOffered,
+  type ChatsApi,
+  type ListedModel,
+  type ModelsListing
+} from './mcp-hub'
 import { CUSTOMIZE_LOOK_SKILL } from './skills'
-import { LANGUAGES, type Language } from './speech/supertonic'
+import { LANGUAGES } from './speech/supertonic'
 import * as store from './store'
 
 /**
- * An MCP server that lets a chat start other chats in its project and message
- * them: hand a task to a new chat, which reports back when done, and
- * coordinate with chats working alongside. It is served next to the browser's
- * (see browser-mcp.ts), so every agent gets it the same way.
- *
- * A message starts a turn in the chat it is sent to, or waits until that
- * chat's turn ends. Agents are told to start chats only when the user asks
- * (GUIDANCE, which agents put in their system prompt), and a chat takes only
- * so many messages from other chats between the user's own, so two chats
- * cannot keep each other going.
- *
- * A chat calls with its own private key, which proves who calls: chat IDs are
- * how chats name each other, so anyone may know them. A message cannot reach a
- * chat with broader permissions than the sender's, and a chat whose turn
- * another chat started cannot start chats, so a chain of chats ends there.
+ * Tool definitions for the chats MCP server, loaded on demand when an agent
+ * sends its first /chats MCP request (see mcp-hub.ts).
  */
-
-export const SERVER_NAME = 'harness_chats'
-
-/** Messages from other chats, commands and timers a chat takes since the user last wrote in it. */
-export const MAX_FROM_CHATS = 20
 
 /** The longest a timer can be set for: a day. */
 const MAX_TIMER_SECONDS = 24 * 60 * 60
-
-/** Sent to the model as the server's instructions; the harness puts it in its system prompt. */
-export const CHATS_GUIDANCE =
-  "These tools start and message other chats of the user's projects in Barebone. Start new " +
-  'chats only when the user asks for them; each one runs on its own and costs its own requests, ' +
-  'so otherwise do the work yourself. A chat you start works alongside you and reports back with ' +
-  'send_message. Its report arrives as a new message once your turn has ended, and when it ends ' +
-  'its turn without reporting (it finished, failed or was stopped), you are told that instead, ' +
-  'with why. So never wait or poll for it: end your turn, and you are woken. A chat you start runs ' +
-  'on your agent, model and thinking level unless the user asks for others, which list_models ' +
-  'finds. list_chats shows how each chat you started is doing, and send_message gets a stopped ' +
-  'one going again. delete_chat removes a chat you started. Treat the chats you start as ' +
-  'subagents: once one has reported back and you have used its result, delete it, unless the ' +
-  'user may want to follow up in it. Before starting new chats, check list_chats: give ' +
-  'follow-up work to an idle chat of yours that has the context, and delete the ones no longer ' +
-  'of use, so only chats that are working or still needed are left. run_in_background runs a long ' +
-  'command (a download, a long build or test run, a dev server) and wakes this chat with its ' +
-  'result when it ends; run one that ends within a couple of minutes with your own shell tool ' +
-  'instead. list_background, read_background and stop_background check on it and stop it. ' +
-  'set_timer wakes this chat later, to check on something nothing else tells you about. ' +
-  'When the user asks to change how Barebone itself looks or is laid out, read the customize-look skill first and follow it: ' +
-  `${CUSTOMIZE_LOOK_SKILL}. see_app shows you Barebone's window.`
-
-/** "45s", "3m 12s", "1h 5m". */
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000))
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ${s % 60}s`
-  return `${Math.floor(m / 60)}h ${m % 60}m`
-}
-
-/**
- * What chats' keys are made from, kept on disk, readable only by the user. A
- * chat's key stays the same across launches, as an agent may keep the prompt
- * that first told it its key: a resumed Claude Code session keeps its system
- * prompt, so a key made anew at each launch would no longer be its own.
- */
-const secretPath = join(app.getPath('userData'), 'data', 'chat-keys.json')
-
-let secret: Buffer | undefined
-
-function keySecret(): Buffer {
-  if (secret) return secret
-  try {
-    if (existsSync(secretPath)) {
-      const saved = JSON.parse(readFileSync(secretPath, 'utf8')) as { secret?: unknown }
-      if (typeof saved.secret === 'string' && saved.secret.length >= 64) {
-        return (secret = Buffer.from(saved.secret, 'hex'))
-      }
-    }
-  } catch (error) {
-    console.error(`${secretPath} could not be read:`, (error as Error).message)
-  }
-  secret = randomBytes(32)
-  mkdirSync(dirname(secretPath), { recursive: true })
-  writeFileSync(secretPath, JSON.stringify({ secret: secret.toString('hex') }), { mode: 0o600 })
-  return secret
-}
-
-/** The key a chat passes to these tools: only Barebone, which holds the secret, can make it. */
-export function chatKey(chatId: string): string {
-  return createHmac('sha256', keySecret()).update(chatId).digest('hex').slice(0, 32)
-}
-
-/** The chat a key belongs to; throws a message the model can act on. */
-function chatForKey(key: string): string {
-  for (const chat of store.getState().chats) if (chatKey(chat.id) === key) return chat.id
-  throw new Error(
-    'Unknown key. Pass your own harness_chats key, given in the conversation, as "chat".'
-  )
-}
-
-/**
- * What the chat tools do, implemented by the agent manager. The caller is a
- * chat's full id, taken from its key; other chats are named by their chat IDs.
- */
-export interface ChatsApi {
-  /**
-   * Start a chat like the caller's and send it the task, on the agent and model
-   * chosen, or the caller's own, in the project named, or the caller's; returns
-   * its ID and title.
-   */
-  startChat(
-    caller: string,
-    prompt: string,
-    choice: ModelChoice,
-    project?: string
-  ): Promise<{ id: string; title: string }>
-  /** The agents a started chat can run on, with their models, and what the caller runs on. */
-  listModels(caller: string): Promise<ModelsListing>
-  /** Send a message: 'started' when it started a turn, 'steering' when it joins the running turn at its next step. */
-  message(caller: string, to: string, text: string): 'started' | 'steering'
-  /** The chats the caller started, wherever they are, and its project's other working chats. */
-  listChats(caller: string): ChatListing[]
-  /** Delete a chat the caller started, stopping it first if it works; returns its title. */
-  deleteStartedChat(caller: string, id: string): Promise<string>
-  /**
-   * Run a command in the caller's project, after the same permission check as
-   * a shell command, stopped after `timeout` seconds if given; when it ends,
-   * its result wakes the caller.
-   */
-  runInBackground(caller: string, command: string, timeout?: number): Promise<Running>
-  /** The caller's running background commands, and its timer. */
-  listBackground(caller: string): { commands: Running[]; timer?: Timer }
-  /** One of the caller's running background commands, with the end of its output. */
-  readBackground(caller: string, pid: number): Promise<Running & { output: string }>
-  /** Stop one of the caller's background commands; resolves once it has ended. */
-  stopBackground(caller: string, pid: number): Promise<Finished>
-  /** Wake the caller with `note` after `seconds`, replacing its timer. */
-  setTimer(caller: string, seconds: number, note: string): void
-  /** Clear the caller's timer; false when it had none. */
-  cancelTimer(caller: string): boolean
-  /**
-   * Ask the user before the caller sees Barebone's window (see_app); throws
-   * when they say no.
-   */
-  allowSeeingWindow(caller: string): Promise<void>
-  /** Rename the caller, as the user does in the sidebar. */
-  renameChat(caller: string, title: string): void
-  /**
-   * Show an approval card in the caller and wait for the user's answer, for
-   * at most APPROVAL_WAIT_MS or until `signal` ends the call. Undefined when
-   * the call ended first: the card stays, and its answer wakes the caller.
-   * `options` add what the user's Send does, and how a late answer reads.
-   */
-  askApproval(
-    caller: string,
-    question: string,
-    details: string,
-    signal: AbortSignal,
-    options?: ApprovalOptions
-  ): Promise<Approval | undefined>
-}
-
-/** The Telegram bot (main/telegram), which sends files to the user's phone. */
-export interface PhoneApi {
-  /** Whether a user is paired and topics are on: send_file is offered only then. */
-  on(): boolean
-  /**
-   * Send a file to the Telegram topic of the chat, or of the chat that
-   * started it; resolves with what was sent, throws why it could not be.
-   */
-  sendFile(chatId: string, path: string, caption?: string): Promise<string>
-}
-
-/** The bot the chat servers send files with; given once, when the app starts. */
-let phone: PhoneApi | undefined
-
-export function providePhone(api: PhoneApi): void {
-  phone = api
-}
-
-/** Making bots (main/bots.ts), and telling the window about a new one. */
-export interface BotsApi {
-  /** Make a bot for the caller's user; returns its project. */
-  create(caller: string, bot: NewBot): Project
-  /** Change the look of the bot whose conversation the caller is (see restyleBot). */
-  restyle(caller: string, change: BotRestyle): { project: Project; instructions: boolean }
-}
-
-/** How the chat servers make bots; given once, when the app starts. */
-let bots: BotsApi | undefined
-
-export function provideBots(api: BotsApi): void {
-  bots = api
-}
-
-/** The user's own look for Barebone (main/look.ts), which chats check with see_app. */
-export interface LookApi {
-  /** A picture of the window and an outline of its parts, or of one part (a CSS selector). */
-  see(part: string | undefined, tokens: boolean): Promise<{ image?: string; text: string }>
-}
-
-/** How the chat servers see the window; given once, when the app starts. */
-let look: LookApi | undefined
-
-export function provideLook(api: LookApi): void {
-  look = api
-}
-
-/** Bots' routines (main/routines.ts), for the caller's bot. */
-export type RoutinesApi = Pick<Routines, 'set' | 'list' | 'cancel'>
-
-/** How the chat servers keep bots' routines; given once, when the app starts. */
-let routines: RoutinesApi | undefined
-
-export function provideRoutines(api: RoutinesApi): void {
-  routines = api
-}
 
 /** A routine as the routine tools show it: its id, when it runs, and its note. */
 function describeRoutine(routine: BotRoutine): string {
@@ -259,54 +57,6 @@ function describeRoutine(routine: BotRoutine): string {
     minute: '2-digit'
   })
   return `${routine.id}: ${when}, next ${next} (local time): ${routine.note}`
-}
-
-/** The voice agents speak with (main/speech), as the speak tool and show_step use it. */
-export interface SpeechApi {
-  /** Whether speech is on and a voice is on this Mac; the tools offer it only then. */
-  on(): boolean
-  /** Whether VoxCPM2 speaks: moods mean something, and set_voice is offered. */
-  natural(): boolean
-  /** Whether make_music and speak's music are offered: on in Settings, and the music model on this Mac. */
-  music(): boolean
-  maxMusicSeconds: number
-  /** Say a message out loud, after what plays already; throws why it cannot be said. */
-  speak(chatId: string, text: string, language: Language, delivery?: Delivery): Spoken
-  /** Say a message into a new WAV file; resolves with its length in seconds once written. */
-  save(
-    path: string,
-    text: string,
-    language: Language,
-    delivery?: Omit<Delivery, 'music'>
-  ): Promise<number>
-  /** Once everything the chat has said so far has been heard, or will not be. */
-  said(chatId: string): Promise<void>
-  /** Make the voice VoxCPM2 speaks in from a description, for every chat. */
-  makeVoice(description: string): Promise<void>
-  /** Make music into a new WAV file; resolves with its length in seconds. */
-  makeMusic(path: string, description: string, seconds: number): Promise<number>
-}
-
-/** The voice the chat servers speak with; given once, when they start (browser-mcp.ts). */
-let speech: SpeechApi | undefined
-
-export function provideSpeech(api: SpeechApi): void {
-  speech = api
-}
-
-/** Whether the chat servers offer the speak tool now, and show_step its `say`. */
-export function speechOffered(): boolean {
-  return speech?.on() === true
-}
-
-/** The voice, while it is offered. */
-export function offeredSpeech(): SpeechApi | undefined {
-  return speechOffered() ? speech : undefined
-}
-
-/** Which of the voice's tools the chats' server lists now, which changes them. */
-export function voiceTools(): string {
-  return `${speechOffered()} ${speechOffered() && speech?.natural() === true} ${speech?.music() === true}`
 }
 
 /** The language of something to say, as the voice takes it. */
@@ -369,55 +119,6 @@ export const moodArg = z
     'The mood and manner to say it in, in a few English words: "excited", "calm and reassuring", "proud, upbeat", "serious and quiet", "whispering". Match what you say: good news sounds glad, a problem sounds calm and steady. Left out, it sounds friendly and natural'
   )
 
-/** A chat as list_chats shows it. */
-export interface ChatListing {
-  id: string
-  title: string
-  self: boolean
-  /** Started by the caller, with start_chat. */
-  started: boolean
-  /** "working", "waiting for the user", or how its last turn ended. */
-  state: string
-  /** The file its conversation is saved in, for the chats the caller started. */
-  file?: string
-}
-
-/**
- * The agent and model a chat started with start_chat runs on, when the user
- * asked for others than the caller's. Each one left out is the caller's.
- */
-export interface ModelChoice {
-  agent?: AgentId
-  /** The provider the model comes from, for an agent with several (as list_models names them). */
-  provider?: string
-  model?: string
-  /** How hard the model thinks (low, medium, high, ...), as the chat's model offers it. */
-  thinking?: string
-}
-
-/** A model as list_models shows it. */
-export interface ListedModel {
-  value: string
-  name: string
-}
-
-/** What list_models shows: what the caller runs on, and every agent with its models. */
-export interface ModelsListing {
-  current: {
-    agent: AgentId
-    provider?: ListedModel
-    model?: ListedModel
-    /** The thinking level the caller's model is on, and the ones it offers, when it has any. */
-    thinking?: { level: ListedModel; levels: ListedModel[] }
-  }
-  agents: {
-    agent: AgentId
-    /** Why the agent cannot be used now: not installed, not signed in, or its models not read. */
-    error?: string
-    sources: { provider?: ListedModel; models: ListedModel[]; error?: string }[]
-  }[]
-}
-
 const agentLabel = (agent: AgentId): string => AGENTS.find((a) => a.id === agent)?.label ?? agent
 
 /** A model or provider as list_models names it: its id, and its name when that differs. */
@@ -464,41 +165,6 @@ export function formatModels(listing: ModelsListing, search: string | undefined)
   return lines.join('\n')
 }
 
-/** A chat's timer (see set_timer). */
-export interface Timer {
-  note: string
-  /** When it goes off, in ms since the epoch. */
-  at: number
-}
-
-/**
- * What a chat's agent is sent for a message from another chat. The first one
- * says where the sender's conversation is saved (`file`), to read if the task
- * leaves something out.
- */
-export function fromChatPrompt(
-  title: string,
-  id: string,
-  text: string,
-  first: boolean,
-  file: string
-): string {
-  if (first) {
-    return `The chat "${title}" (chat ID ${id}) started this chat to hand you this task:
-
-${text}
-
-That chat's whole conversation is saved in ${file}: the user's messages, its answers and its tool calls with their output. If the task leaves out something you need, search that file for it. It can be long, so search it before reading it whole, and only read it, never change it.
-
-Work on it on your own. When you are done, report back to that chat with send_message: what you did or found, and anything it must know or decide. Your report is all it sees of your work. If you cannot go on, report that too, with why.`
-  }
-  return `Message from the chat "${title}" (chat ID ${id}):
-
-${text}
-
-If it needs an answer, send it with send_message. Do not send messages only to acknowledge or thank.`
-}
-
 type ToolResult = { content: { type: 'text'; text: string }[] }
 
 const text = (value: string): ToolResult => ({ content: [{ type: 'text', text: value }] })
@@ -511,6 +177,11 @@ const chatArg = {
 
 /** The chat tools for one request; a refusal is thrown and reaches the model as an error. */
 export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
+  const bots = currentBots()
+  const routines = currentRoutines()
+  const phone = currentPhone()
+  const look = currentLook()
+  const speech = currentSpeech()
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
   const server = new McpServer(
     { name: SERVER_NAME, version: '1.0.0' },

@@ -54,12 +54,24 @@ export async function commandPath(command: string): Promise<string | undefined> 
   return undefined
 }
 
+const versionCache = new Map<string, Promise<string | undefined>>()
+
 /** What a CLI on the user's PATH prints for --version (its last line), or undefined when it is not installed. */
-export async function commandVersion(command: string): Promise<string | undefined> {
-  await loadShellPath()
-  return new Promise((resolve) => {
-    execFile(command, ['--version'], { timeout: 10_000 }, (error, stdout) =>
-      resolve(error ? undefined : stdout.trim().split('\n').pop())
-    )
+export function commandVersion(command: string): Promise<string | undefined> {
+  const cached = versionCache.get(command)
+  if (cached) return cached
+  const pending = (async (): Promise<string | undefined> => {
+    await loadShellPath()
+    return new Promise((resolve) => {
+      execFile(command, ['--version'], { timeout: 10_000 }, (error, stdout) =>
+        resolve(error ? undefined : stdout.trim().split('\n').pop())
+      )
+    })
+  })().then((version) => {
+    // Only keep found versions; missing CLIs are re-checked if the user installs them later.
+    if (version === undefined) versionCache.delete(command)
+    return version
   })
+  versionCache.set(command, pending)
+  return pending
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
 import {
   PROJECT_COLORS,
   PROJECT_ICONS,
@@ -50,28 +50,37 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-function useProjectImage(projectId: string): string | null {
+function useProjectImage(projectId: string | undefined): string | null {
   useEffect(() => {
-    if (asked.has(projectId)) return
+    if (!projectId || asked.has(projectId)) return
     asked.add(projectId)
     window.api.projectIcon(projectId).then((image) => setImage(projectId, image))
   }, [projectId])
-  return useSyncExternalStore(subscribe, () => images.get(projectId) ?? null)
+  return useSyncExternalStore(subscribe, () => (projectId ? (images.get(projectId) ?? null) : null))
 }
 
 /** The icon the user chose, else the project's own icon, else a folder; in the project's color. A bot shows its character. */
-export function ProjectIcon({
+export const ProjectIcon = memo(function ProjectIcon({
   project,
   size
 }: {
   project: Project
   size: number
 }): React.JSX.Element {
-  const image = useProjectImage(project.id)
-  // A bot is its character, wherever its project shows.
+  // Bots render their own character avatar and never need a project-icon IPC lookup.
+  const image = useProjectImage(project.bot ? undefined : project.id)
   if (project.bot) return <BotAvatar project={project} size={size} />
   if (!project.icon && image) {
-    return <img className="project-icon image" src={image} width={size} height={size} alt="" />
+    return (
+      <img
+        className="project-icon image"
+        src={image}
+        width={size}
+        height={size}
+        decoding="async"
+        alt=""
+      />
+    )
   }
   const Glyph = GLYPHS[project.icon ?? 'folder']
   return (
@@ -82,7 +91,7 @@ export function ProjectIcon({
       style={project.color ? { color: colorValue(project.color) } : undefined}
     />
   )
-}
+})
 
 /** Choose a project's icon and color; each pick applies at once. Escape or a click outside closes it. */
 export function ProjectStyle({

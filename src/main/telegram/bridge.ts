@@ -22,7 +22,7 @@ import {
   type TelegramStatus
 } from '../../shared/types'
 import type { TurnEnd } from '../agents'
-import { formatDuration } from '../chats-mcp'
+import { formatDuration } from '../mcp-hub'
 import { formContent } from '../forms'
 import { chatImagePath } from '../images'
 import type { Recorded } from '../recording'
@@ -397,6 +397,7 @@ export class TelegramBridge {
     this.late.clear()
     this.alerts.clear()
     this.followed.clear()
+    this.chatOptions.clear()
   }
 
   /** Make a chat the one the bot controls, or none (null). */
@@ -1485,6 +1486,7 @@ export class TelegramBridge {
   }
 
   options(chatId: string, options: AgentOption[]): void {
+    if (!this.api) return
     this.chatOptions.set(chatId, options)
   }
 

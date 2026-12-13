@@ -104,6 +104,9 @@ export function BrowserSheet({
   const [notice, setNotice] = useState<string>()
   const keyboard = useKeyboardArea(typing !== undefined)
   const phone = useMedia(PHONE)
+  const shown = useRef<string>(undefined)
+  const latestFrameUrl = useRef<string>(undefined)
+  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   // Show the tab here, and again when the connection to the Mac comes back.
   useEffect(() => {
@@ -144,14 +147,25 @@ export function BrowserSheet({
         .decode()
         .catch(() => undefined)
         .then(() => {
-          if (current) setFrame({ url, width: header.width, height: header.height })
-          else URL.revokeObjectURL(url)
+          if (!current) {
+            URL.revokeObjectURL(url)
+            return
+          }
+          setFrame((prev) => {
+            if (prev && prev.url !== shown.current) URL.revokeObjectURL(prev.url)
+            latestFrameUrl.current = url
+            return { url, width: header.width, height: header.height }
+          })
         })
     })
     const offClosed = api().onClosed((closed, reason) => {
       if (closed !== chatId) return
       setView(undefined)
-      setFrame(undefined)
+      setFrame((prev) => {
+        if (prev && prev.url !== shown.current) URL.revokeObjectURL(prev.url)
+        latestFrameUrl.current = undefined
+        return undefined
+      })
       if (reason === 'elsewhere') setElsewhere(true)
       else setProblem('The browser was turned off for the remote link on your Mac.')
     })
@@ -165,11 +179,14 @@ export function BrowserSheet({
     }
   }, [chatId])
 
-  // The picture shown, kept until the next one shows, then let go.
-  const shown = useRef<string>(undefined)
+  // Release any active object URLs and pending blur timer when unmounted.
   useEffect(
     () => () => {
+      clearTimeout(blurTimer.current)
       if (shown.current) URL.revokeObjectURL(shown.current)
+      if (latestFrameUrl.current && latestFrameUrl.current !== shown.current) {
+        URL.revokeObjectURL(latestFrameUrl.current)
+      }
     },
     []
   )
@@ -258,7 +275,6 @@ export function BrowserSheet({
     )
   }
 
-  const blurTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** Open the phone's keyboard, in the tap, for the field that has focus on the page. */
   const startTyping = (): void => {
     clearTimeout(blurTimer.current)

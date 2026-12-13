@@ -22,7 +22,7 @@ interface Size {
 }
 
 export class AgentOrb {
-  private readonly view: WebContentsView
+  private view?: WebContentsView
   private state: OrbState | null = null
   /** The part of the window the page fills, in window points; undefined while none shows. */
   private area?: Electron.Rectangle
@@ -37,25 +37,10 @@ export class AgentOrb {
     /** The user asked for the whole chat back. */
     private readonly onUnfold: () => void
   ) {
-    this.view = new WebContentsView({
-      webPreferences: {
-        preload: join(import.meta.dirname, '../preload/orb.cjs'),
-        sandbox: true,
-        contextIsolation: true
-      }
-    })
-    // ARGB: fully transparent, so only what the orb draws covers the page.
-    this.view.setBackgroundColor('#00000000')
-    this.view.setVisible(false)
-    window.contentView.addChildView(this.view)
-    if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-      this.view.webContents.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/orb.html`)
-    } else {
-      this.view.webContents.loadFile(join(import.meta.dirname, '../renderer/orb.html'))
-    }
-    this.view.webContents.on('did-finish-load', () => this.sendState())
-
-    const fromOrb = (event: IpcMainEvent): boolean => event.sender === this.view.webContents
+    const fromOrb = (event: IpcMainEvent): boolean =>
+      Boolean(
+        this.view && !this.view.webContents.isDestroyed() && event.sender === this.view.webContents
+      )
     ipcMain.on('orb:size', (event, size: Size, corner: OrbCorner) => {
       if (!fromOrb(event)) return
       this.size = size
@@ -79,39 +64,74 @@ export class AgentOrb {
       const bottom = y > this.area.y + this.area.height / 2
       this.corner = `${bottom ? 'bottom' : 'top'}-${right ? 'right' : 'left'}`
       this.dragAt = undefined
-      this.view.webContents.send('orb:corner', this.corner)
+      this.view?.webContents.send('orb:corner', this.corner)
       this.place()
     })
+  }
+
+  /**
+   * Create the orb's renderer view only once a chat is actually folded, so
+   * startup and normal sessions do not spawn an idle second renderer process.
+   */
+  private ensureView(): WebContentsView {
+    if (this.view && !this.view.webContents.isDestroyed()) return this.view
+    const view = new WebContentsView({
+      webPreferences: {
+        preload: join(import.meta.dirname, '../preload/orb.cjs'),
+        sandbox: true,
+        contextIsolation: true
+      }
+    })
+    // ARGB: fully transparent, so only what the orb draws covers the page.
+    view.setBackgroundColor('#00000000')
+    view.setVisible(false)
+    this.window.contentView.addChildView(view)
+    if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+      void view.webContents.loadURL(`${process.env['ELECTRON_RENDERER_URL']}/orb.html`)
+    } else {
+      void view.webContents.loadFile(join(import.meta.dirname, '../renderer/orb.html'))
+    }
+    view.webContents.on('did-finish-load', () => this.sendState())
+    this.view = view
+    return view
   }
 
   /** The selected chat's orb, while its chat is folded away; null hides it. */
   setState(state: OrbState | null): void {
     this.state = state
+    if (state) this.ensureView()
+    if (!this.view) return
     this.sendState()
     this.place()
   }
 
   /** How loud the microphone is, 0 to 1, while the user dictates. */
   setLevel(level: number): void {
-    if (!this.view.webContents.isLoading()) this.view.webContents.send('orb:level', level)
+    if (this.view && !this.view.webContents.isDestroyed() && !this.view.webContents.isLoading()) {
+      this.view.webContents.send('orb:level', level)
+    }
   }
 
   /** Dictated text, for the user to check and send from the orb's input. */
   draft(text: string): void {
-    this.view.webContents.focus()
-    this.view.webContents.send('orb:draft', text)
+    const view = this.ensureView()
+    view.webContents.focus()
+    view.webContents.send('orb:draft', text)
   }
 
   /** Where the page is now; undefined while none shows (the panel closed, or parked for a popup). */
   setArea(area: Electron.Rectangle | undefined): void {
     const widthChanged = area?.width !== this.area?.width
     this.area = area
+    if (!this.view) return
     if (widthChanged) this.sendState()
     this.place()
   }
 
   private sendState(): void {
-    if (this.view.webContents.isLoading()) return
+    if (!this.view || this.view.webContents.isDestroyed() || this.view.webContents.isLoading()) {
+      return
+    }
     this.view.webContents.send('orb:state', this.state, this.maxWidth())
   }
 
@@ -121,6 +141,7 @@ export class AgentOrb {
   }
 
   private place(): void {
+    if (!this.view || this.view.webContents.isDestroyed()) return
     const area = this.area
     if (!this.state || !area || this.size.width === 0) {
       this.view.setVisible(false)

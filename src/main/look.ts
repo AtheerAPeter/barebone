@@ -1,6 +1,6 @@
 import { app, nativeTheme, shell, type BrowserWindow } from 'electron'
-import { existsSync, readFileSync, rmSync, watchFile, type Stats } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, rmSync, watch, type FSWatcher } from 'node:fs'
+import { dirname, join } from 'node:path'
 import type { Look } from '../shared/types'
 import * as store from './store'
 
@@ -46,8 +46,8 @@ interface Chrome {
   vibrancy?: Vibrancy
 }
 
-/** How often the files are checked for changes: soon enough to look live as they are saved. */
-const POLL_MS = 300
+/** Coalesce rapid editor saves/renames in the look folder. */
+const DEBOUNCE_MS = 100
 
 const isPoint = (value: unknown): value is { x: number; y: number } =>
   typeof value === 'object' &&
@@ -101,27 +101,87 @@ export class CustomLook {
   private problems: string[] = []
   /** Whether the window was made transparent (windowOptions), which lasts as long as it does. */
   private seeThrough = false
+  private dirWatcher?: FSWatcher
+  private parentWatcher?: FSWatcher
+  private reloadTimer?: ReturnType<typeof setTimeout>
 
   /** `changed` runs after either file changes on disk, once it has been read. */
   constructor(private readonly changed: () => void) {}
 
   start(): void {
     this.read()
-    // Polled, so a file made, replaced or deleted is seen the same way, and
-    // the folder need not exist.
-    const onStat = (current: Stats, previous: Stats): void => {
-      if (
-        current.mtimeMs === previous.mtimeMs &&
-        current.size === previous.size &&
-        current.ino === previous.ino
-      ) {
-        return
-      }
-      this.read()
-      this.changed()
+    this.watch()
+  }
+
+  stop(): void {
+    clearTimeout(this.reloadTimer)
+    this.reloadTimer = undefined
+    this.dirWatcher?.close()
+    this.dirWatcher = undefined
+    this.parentWatcher?.close()
+    this.parentWatcher = undefined
+  }
+
+  /**
+   * Event-driven watching: watches the look folder when it exists, and its
+   * parent folder so creating or removing the look folder is picked up without
+   * periodic stat polling.
+   */
+  private watch(): void {
+    const schedule = (): void => {
+      clearTimeout(this.reloadTimer)
+      this.reloadTimer = setTimeout(() => {
+        this.reloadTimer = undefined
+        if (existsSync(LOOK_DIR) && !this.dirWatcher) this.watchDir()
+        else if (!existsSync(LOOK_DIR) && this.dirWatcher) {
+          this.dirWatcher.close()
+          this.dirWatcher = undefined
+        }
+        const prevCss = this.css
+        const prevJson = this.json
+        this.read()
+        if (this.css !== prevCss || this.json !== prevJson) this.changed()
+      }, DEBOUNCE_MS)
     }
-    watchFile(LOOK_CSS, { interval: POLL_MS }, onStat)
-    watchFile(LOOK_JSON, { interval: POLL_MS }, onStat)
+    const parent = dirname(LOOK_DIR)
+    if (existsSync(parent)) {
+      try {
+        this.parentWatcher = watch(parent, (_event, name) => {
+          if (!name || name === 'look') schedule()
+        })
+        this.parentWatcher.on('error', () => undefined)
+      } catch {
+        // Parent folder unwatched.
+      }
+    }
+    if (existsSync(LOOK_DIR)) this.watchDir(schedule)
+  }
+
+  private watchDir(onChange?: () => void): void {
+    if (this.dirWatcher) return
+    const trigger =
+      onChange ??
+      (() => {
+        clearTimeout(this.reloadTimer)
+        this.reloadTimer = setTimeout(() => {
+          this.reloadTimer = undefined
+          const prevCss = this.css
+          const prevJson = this.json
+          this.read()
+          if (this.css !== prevCss || this.json !== prevJson) this.changed()
+        }, DEBOUNCE_MS)
+      })
+    try {
+      this.dirWatcher = watch(LOOK_DIR, (_event, name) => {
+        if (!name || name === 'look.css' || name === 'look.json') trigger()
+      })
+      this.dirWatcher.on('error', () => {
+        this.dirWatcher?.close()
+        this.dirWatcher = undefined
+      })
+    } catch {
+      // Folder may have been removed before the watch attached.
+    }
   }
 
   private read(): void {

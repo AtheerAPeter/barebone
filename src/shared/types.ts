@@ -456,7 +456,9 @@ export function startedChats(chats: Chat[]): Map<string, Chat[]> {
   const started = new Map<string, Chat[]>()
   for (const chat of [...chats].sort((a, b) => a.createdAt - b.createdAt)) {
     if (chat.startedBy && ids.has(chat.startedBy)) {
-      started.set(chat.startedBy, [...(started.get(chat.startedBy) ?? []), chat])
+      const list = started.get(chat.startedBy)
+      if (list) list.push(chat)
+      else started.set(chat.startedBy, [chat])
     }
   }
   return started
