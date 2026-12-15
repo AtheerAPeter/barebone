@@ -266,7 +266,7 @@ export class CustomLook {
   /** The window's own color behind the page, in the theme; clear for a transparent window. */
   background(): string {
     if (this.seeThrough) return '#00000000'
-    return nativeTheme.shouldUseDarkColors ? '#0d0d0d' : '#f9f9f9'
+    return nativeTheme.shouldUseDarkColors ? '#1f1f1f' : '#f5f5f5'
   }
 
   /** Put look.json's chrome on the window, or the app's own where it sets none. */

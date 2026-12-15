@@ -6,6 +6,7 @@ import {
   Menu,
   WebContentsView,
   session,
+  webContents,
   type IpcMainEvent,
   type Session,
   type WebContents
@@ -61,8 +62,6 @@ const EMPTY_STATE: BrowserState = {
 const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1024, height: 768 }
 /** Tabs one chat's browser may have open. */
 const MAX_TABS = 20
-/** Corner radius of the page, matching .browser-viewport in styles.css. */
-const PAGE_RADIUS = 12
 /**
  * For tabs and the windows pages open as tabs, with their profile's partition.
  * With the sandbox on, iframes get no Node.js either way; they run the page
@@ -355,6 +354,8 @@ export class BuiltinBrowser {
   onPageArea?: (area: Electron.Rectangle | undefined) => void
   /** Told when a chat's browser changed: its tabs, their pages, their sizes. */
   onChatChanged?: (chatId: string) => void
+  /** Told what a search in the shown page found (see find): the match picked, and how many. */
+  onFound?: (found: { active: number; matches: number }) => void
 
   constructor(
     private readonly window: BrowserWindow,
@@ -477,7 +478,6 @@ export class BuiltinBrowser {
   ): ChatPage {
     const webPreferences = { ...TAB_PREFERENCES, partition: browser.partition }
     const view = new WebContentsView(options.opened ?? { webPreferences })
-    view.setBorderRadius(PAGE_RADIUS)
     const tab = new ChatPage(`t${browser.next++}`, view, options.openedBy)
     const contents = tab.contents
     // Only disable background throttling while the tab is shown, running, automated,
@@ -522,6 +522,11 @@ export class BuiltinBrowser {
     contents.on('page-favicon-updated', (_event, favicons) => {
       tab.favicon = favicons[0]
       this.changed(chatId)
+    })
+    // What the find bar's search found, while this is the page it searches.
+    contents.on('found-in-page', (_event, result) => {
+      if (chatId !== this.activeChat || browser.active !== tab) return
+      this.onFound?.({ active: result.activeMatchOrdinal, matches: result.matches })
     })
     // The agent's work moves to whichever tab it acts on.
     tab.on('automate', () => {
@@ -802,24 +807,10 @@ export class BuiltinBrowser {
     ]).popup({ window: this.window, x: Math.round(x * zoom), y: Math.round(y * zoom) })
   }
 
-  /** The panel's size menu, at a point in the window: the sizes the user can lay pages out at. */
-  showSizeMenu(x: number, y: number): void {
-    const zoom = this.window.webContents.getZoomFactor()
-    const item = (size: BrowserSize, label: string): Electron.MenuItemConstructorOptions => ({
-      label,
-      type: 'radio',
-      checked: this.size === size,
-      click: () => {
-        this.setSize(size)
-        this.onSizePicked?.(size)
-      }
-    })
-    const { desktop, phone } = BROWSER_SIZES
-    Menu.buildFromTemplate([
-      item('panel', 'Fit to Panel'),
-      item('desktop', `Desktop  ${desktop!.width} × ${desktop!.height}`),
-      item('phone', `Phone  ${phone!.width} × ${phone!.height}`)
-    ]).popup({ window: this.window, x: Math.round(x * zoom), y: Math.round(y * zoom) })
+  /** The size the user picked in the panel's size menu (BrowserPanel.tsx), kept for next time. */
+  pickSize(size: BrowserSize): void {
+    this.setSize(size)
+    this.onSizePicked?.(size)
   }
 
   /**
@@ -1079,6 +1070,45 @@ export class BuiltinBrowser {
     const page = this.activePage(chatId)
     page?.dismissDialog()
     page?.contents.reload()
+  }
+
+  /** Stop loading the shown page. */
+  stop(chatId = this.activeChat): void {
+    this.activePage(chatId)?.contents.stop()
+  }
+
+  /**
+   * Find words in the shown page, as the find bar asks. `again` goes to the
+   * next or previous match of the same words; otherwise the search starts over.
+   */
+  find(text: string, forward: boolean, again: boolean): void {
+    const page = this.activePage()
+    if (!page || !text) return
+    page.contents.findInPage(text, { forward, findNext: !again })
+  }
+
+  /** End the find bar's search, and take its highlight off the page. */
+  stopFind(): void {
+    this.activePage()?.contents.stopFindInPage('clearSelection')
+  }
+
+  /** The page the panel shows, while the panel is open: what the Browser menu acts on. */
+  shownPage(): ChatPage | undefined {
+    return this.panelBounds ? this.activePage() : undefined
+  }
+
+  /**
+   * Close the shown tab for ⌘W, as a browser does: when the page has the
+   * keyboard, or anywhere in the user's own browser (Browser in the sidebar).
+   * Elsewhere ⌘W closes the window, so it says whether it closed a tab.
+   */
+  closeShownTab(): boolean {
+    const page = this.shownPage()
+    if (!page || !this.activeChat) return false
+    const inPage = webContents.getFocusedWebContents() === page.contents
+    if (!inPage && !ownBrowserProfile(this.activeChat)) return false
+    this.closeTab(this.activeChat, page.id)
+    return true
   }
 
   /** The tab buttons of the panel, for the selected chat. */

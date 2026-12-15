@@ -17,6 +17,7 @@ import type {
   AgentOption,
   ChatItem,
   ChatPermissions,
+  BrowserSize,
   CodeDoc,
   CustomProviderInput,
   FormAnswers,
@@ -484,6 +485,7 @@ function createWindow(): BuiltinBrowser {
   // The folded chat's orb, over the browser's page.
   const orb = new AgentOrb(mainWindow, () => send('orb:unfold'))
   browser.onPageArea = (area) => orb.setArea(area)
+  browser.onFound = (found) => send('browser:found', found)
   ipcMain.on('orb:state', (event, state: OrbState | null) => {
     if (event.sender === mainWindow.webContents) orb.setState(state)
   })
@@ -532,11 +534,28 @@ function setTheme(theme: Theme): void {
 
 /** The menu bar, made again when what its checkmarks show changes. */
 function refreshMenu(): void {
-  installMenu((command) => send('menu', command), nativeTheme.themeSource, setTheme, {
-    exists: look.exists(),
-    on: !store.getState().customLookOff,
-    set: setLookOn
-  })
+  // Only while a browser shows its page: elsewhere the keys do nothing to a page out of sight.
+  const shown = (act: (b: BuiltinBrowser) => void) => (): void => {
+    if (browser?.shownPage()) act(browser)
+  }
+  installMenu(
+    (command) => {
+      // The address bar and the find bar are in the window: it takes the keyboard from the page.
+      if (command.startsWith('browser-') && browser?.shownPage()) mainWindow.webContents.focus()
+      send('menu', command)
+    },
+    nativeTheme.themeSource,
+    setTheme,
+    { exists: look.exists(), on: !store.getState().customLookOff, set: setLookOn },
+    {
+      newTab: shown((b) => b.newActiveChatTab()),
+      closeTab: () => browser?.closeShownTab() ?? false,
+      reload: shown((b) => b.reload()),
+      stop: shown((b) => b.stop()),
+      back: shown((b) => b.back()),
+      forward: shown((b) => b.forward())
+    }
+  )
 }
 
 /** Turn the user's look off or on again, from the menu bar or Settings; the files stay. */
@@ -1278,12 +1297,19 @@ function registerIpc(browser: BuiltinBrowser): void {
   handle('browser:back', () => browser.back(), MAC_ONLY)
   handle('browser:forward', () => browser.forward(), MAC_ONLY)
   handle('browser:reload', () => browser.reload(), MAC_ONLY)
+  handle('browser:stop', () => browser.stop(), MAC_ONLY)
+  listen(
+    'browser:find',
+    (text: string, forward: boolean, again: boolean) => browser.find(text, forward, again),
+    MAC_ONLY
+  )
+  listen('browser:stopFind', () => browser.stopFind(), MAC_ONLY)
   handle('browser:selectTab', (tabId: string) => browser.selectActiveChatTab(tabId), MAC_ONLY)
   handle('browser:closeTab', (tabId: string) => browser.closeActiveChatTab(tabId), MAC_ONLY)
   handle('browser:newTab', () => browser.newActiveChatTab(), MAC_ONLY)
   handle('browser:resetViewport', () => browser.resetViewport(), MAC_ONLY)
   listen('browser:menu', (x: number, y: number) => browser.showMenu(x, y), MAC_ONLY)
-  listen('browser:sizeMenu', (x: number, y: number) => browser.showSizeMenu(x, y), MAC_ONLY)
+  listen('browser:pickSize', (size: BrowserSize) => browser.pickSize(size), MAC_ONLY)
   handle('browser:state', () => browser.state(), MAC_ONLY)
 
   handle('files:list', (projectPath: string) => listProjectFiles(projectPath))

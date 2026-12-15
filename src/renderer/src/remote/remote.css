@@ -5,11 +5,16 @@
  * sheets from the bottom, and the code panel a sheet over everything.
  */
 
-/* The visible height, which on a phone shrinks with its toolbars and keyboard. */
+/*
+ * The visible height, which on a phone shrinks with its toolbars and keyboard:
+ * measured from the visual viewport (viewport.ts), 100dvh until it is. The page
+ * never scrolls itself, so iOS cannot push the header off the top.
+ */
 html.remote,
 html.remote body,
 html.remote #root {
-  height: 100dvh;
+  height: var(--viewport-height, 100dvh);
+  overflow: hidden;
   overscroll-behavior: none;
 }
 
@@ -20,19 +25,6 @@ html.remote #root {
 html.remote,
 html.remote body {
   background: var(--panel-main);
-}
-
-/*
- * Installed on the home screen, iOS makes the viewport a status bar shorter
- * than the screen, so the app would end above the bottom; the large viewport
- * is the whole screen.
- */
-@media (display-mode: standalone) {
-  html.remote,
-  html.remote body,
-  html.remote #root {
-    height: 100lvh;
-  }
 }
 
 html.remote body {
@@ -69,13 +61,13 @@ html.remote {
 
 @media (prefers-color-scheme: dark) {
   html.remote {
-    --lg-sidebar: rgba(18, 18, 22, 0.76);
-    --lg-sheet: rgba(22, 22, 27, 0.8);
-    --lg-topbar: rgba(0, 0, 0, 0.72);
-    --lg-pill: rgba(255, 255, 255, 0.085);
-    --lg-pill-active: rgba(255, 255, 255, 0.16);
-    --lg-specular: rgba(255, 255, 255, 0.2);
-    --lg-border: rgba(255, 255, 255, 0.13);
+    --lg-sidebar: rgba(31, 31, 31, 0.85);
+    --lg-sheet: rgba(36, 36, 36, 0.88);
+    --lg-topbar: rgba(24, 24, 24, 0.8);
+    --lg-pill: rgba(255, 255, 255, 0.07);
+    --lg-pill-active: rgba(255, 255, 255, 0.12);
+    --lg-specular: rgba(255, 255, 255, 0.1);
+    --lg-border: rgba(255, 255, 255, 0.09);
     --lg-rim: 0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 6px 20px -6px rgba(0, 0, 0, 0.7);
     --lg-grabber: rgba(255, 255, 255, 0.28);
   }
@@ -827,6 +819,8 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .chat-row {
+    /* Its icon is larger than the Mac's (Sidebar.tsx), so its column is too. */
+    grid-template-columns: 24px minmax(0, 1fr);
     min-height: 48px;
     padding: 0 6px 0 8px;
     column-gap: 6px;
@@ -1138,6 +1132,11 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 0 12px max(12px, env(safe-area-inset-bottom) - 16px);
   }
 
+  /* With the keyboard open there is no home indicator under the composer: it sits just above the keys. */
+  html.remote.keyboard-open .composer-wrap {
+    padding-bottom: 8px;
+  }
+
   html.remote .composer {
     padding: 10px;
   }
@@ -1369,7 +1368,16 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 10px 14px;
   }
 
+  /* The phone keeps Settings as cards of lines, each led by its icon. */
+  html.remote .settings-list {
+    background: var(--card);
+    box-shadow: var(--card-edge);
+    border-top: 0;
+    border-radius: 12px;
+  }
+
   html.remote .setting-icon {
+    display: grid;
     width: 32px;
     height: 32px;
   }

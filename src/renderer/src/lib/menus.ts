@@ -3,6 +3,10 @@
 export interface MenuItem {
   name: string
   icon?: React.ReactNode
+  /** Quieter words after the name, such as a size. */
+  detail?: string
+  /** The current choice among the menu's items: a check at the end. */
+  checked?: boolean
   danger?: boolean
   disabled?: boolean
   onSelect: () => void

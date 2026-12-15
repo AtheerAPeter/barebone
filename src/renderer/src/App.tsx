@@ -499,7 +499,9 @@ export default function App(): React.JSX.Element {
 
   return (
     <ProfileContext.Provider value={profile}>
-      <div className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}`}>
+      <div
+        className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
+      >
         {/* Stays mounted so hiding it can slide instead of cut. */}
         <Sidebar
           navRef={sidebarRef}
@@ -540,151 +542,159 @@ export default function App(): React.JSX.Element {
           }
           ref={mainRef}
         >
-          <header className="topbar">
-            {/*
-             * With the sidebar hidden, its toggle and New chat move here, as in
-             * ChatGPT; in a chat on a phone, under the composer instead.
-             */}
-            {!sidebarOpen && !thumbBar && (
-              <>
+          {/*
+           * Browser in the sidebar is a whole browser, its tab row the top of the
+           * window; Settings takes the whole window, with its own side.
+           */}
+          {!((view === 'browser' || view === 'settings') && !REMOTE) && (
+            <header className="topbar">
+              {/*
+               * With the sidebar hidden, its toggle and New chat move here, as in
+               * ChatGPT; in a chat on a phone, under the composer instead.
+               */}
+              {!sidebarOpen && !thumbBar && (
+                <>
+                  <button
+                    className="icon-btn"
+                    title={`Show sidebar (${shortcut('B')})`}
+                    onClick={() => setSidebarOpen(true)}
+                  >
+                    <SidebarIcon />
+                  </button>
+                  <button
+                    className="icon-btn"
+                    title={
+                      activeProject
+                        ? `New chat in ${activeProject.name} (${shortcut('N')}) — hold or right-click to pick project`
+                        : `New chat (${shortcut('N')})`
+                    }
+                    {...newChatPress}
+                  >
+                    <ComposeIcon />
+                  </button>
+                </>
+              )}
+              {bot && view === 'chat' && <BotAvatar project={bot} size={26} chat={chat} />}
+              <div className="topbar-title">
+                {project && (view === 'skills' || (view === 'chat' && chat && !bot)) && (
+                  <button
+                    type="button"
+                    className="topbar-project"
+                    title="Switch project or start a chat in another project"
+                    onClick={openProjectPicker}
+                  >
+                    <ProjectIcon project={project} size={16} />
+                    <span className="topbar-project-name">{project.name}</span>
+                    <ChevronDownIcon width={11} height={11} className="topbar-project-chevron" />
+                  </button>
+                )}
+                <TopbarName
+                  id={view === 'chat' ? chat?.id : view}
+                  text={
+                    view !== 'chat'
+                      ? VIEW_TITLES[view]
+                      : bot
+                        ? bot.name
+                        : chat
+                          ? chat.title
+                          : 'Barebone'
+                  }
+                />
+              </div>
+              {/* While the bot works or waits for the user, it says so in its job's place. */}
+              {bot && view === 'chat' && (
+                <span className="bot-job">{botStatus(chat) ?? bot.bot?.job}</span>
+              )}
+              {bot && view === 'chat' && <NextRoutine project={bot} />}
+              {/* A narrow top bar shows only their marks; the titles say the rest. */}
+              {view === 'chat' && chat?.waiting && (
+                <span className="status-chip waiting" title="Needs you">
+                  <span className="status-chip-label">Needs you</span>
+                </span>
+              )}
+              {view === 'chat' && chat?.running && !chat.waiting && (
+                <span className="status-chip running" title="Working">
+                  <span className="spinner" />
+                  <span className="status-chip-label">Working</span>
+                </span>
+              )}
+              {view === 'chat' && chat && speech.speaking?.chatId === chat.id && (
+                <button
+                  className="status-chip speaking"
+                  title="Stop speaking"
+                  onClick={() => window.api.speech.stop(chat.id)}
+                >
+                  <LevelMeter level={speech.level} />
+                  <span className="status-chip-label">Speaking</span>
+                </button>
+              )}
+              {view === 'chat' && waitingFor && (
+                <span
+                  className="status-chip running"
+                  title={`${waitingFor}. It is woken when they end.`}
+                >
+                  <span className="spinner background" />
+                  <span className="status-chip-label">{waitingFor}</span>
+                </span>
+              )}
+              <span className="spacer" />
+              {/* Tells this page from the Mac's own window; a phone hides it (remote.css). */}
+              {REMOTE && (
+                <span className="remote-chip" title="Opened through the remote link">
+                  Remote
+                </span>
+              )}
+              {botTabs && !narrowBar && botTabs}
+              {browserOpen && view === 'chat' && chat && (
                 <button
                   className="icon-btn"
-                  title={`Show sidebar (${shortcut('B')})`}
-                  onClick={() => setSidebarOpen(true)}
+                  title="Fold the chat into an orb over the browser"
+                  onClick={() => setChatFolded(true)}
                 >
-                  <SidebarIcon />
-                </button>
-                <button
-                  className="icon-btn"
-                  title={
-                    activeProject
-                      ? `New chat in ${activeProject.name} (${shortcut('N')}) — hold or right-click to pick project`
-                      : `New chat (${shortcut('N')})`
-                  }
-                  {...newChatPress}
-                >
-                  <ComposeIcon />
-                </button>
-              </>
-            )}
-            {bot && view === 'chat' && <BotAvatar project={bot} size={26} chat={chat} />}
-            <div className="topbar-title">
-              {project && (view === 'skills' || (view === 'chat' && chat && !bot)) && (
-                <button
-                  type="button"
-                  className="topbar-project"
-                  title="Switch project or start a chat in another project"
-                  onClick={openProjectPicker}
-                >
-                  <ProjectIcon project={project} size={16} />
-                  <span className="topbar-project-name">{project.name}</span>
-                  <ChevronDownIcon width={11} height={11} className="topbar-project-chevron" />
+                  <OrbIcon />
                 </button>
               )}
-              <TopbarName
-                id={view === 'chat' ? chat?.id : view}
-                text={
-                  view !== 'chat'
-                    ? VIEW_TITLES[view]
-                    : bot
-                      ? bot.name
-                      : chat
-                        ? chat.title
-                        : 'Barebone'
-                }
-              />
-            </div>
-            {/* While the bot works or waits for the user, it says so in its job's place. */}
-            {bot && view === 'chat' && (
-              <span className="bot-job">{botStatus(chat) ?? bot.bot?.job}</span>
-            )}
-            {bot && view === 'chat' && <NextRoutine project={bot} />}
-            {/* A narrow top bar shows only their marks; the titles say the rest. */}
-            {view === 'chat' && chat?.waiting && (
-              <span className="status-chip waiting" title="Needs you">
-                <span className="status-chip-label">Needs you</span>
-              </span>
-            )}
-            {view === 'chat' && chat?.running && !chat.waiting && (
-              <span className="status-chip running" title="Working">
-                <span className="spinner" />
-                <span className="status-chip-label">Working</span>
-              </span>
-            )}
-            {view === 'chat' && chat && speech.speaking?.chatId === chat.id && (
-              <button
-                className="status-chip speaking"
-                title="Stop speaking"
-                onClick={() => window.api.speech.stop(chat.id)}
-              >
-                <LevelMeter level={speech.level} />
-                <span className="status-chip-label">Speaking</span>
-              </button>
-            )}
-            {view === 'chat' && waitingFor && (
-              <span
-                className="status-chip running"
-                title={`${waitingFor}. It is woken when they end.`}
-              >
-                <span className="spinner background" />
-                <span className="status-chip-label">{waitingFor}</span>
-              </span>
-            )}
-            <span className="spacer" />
-            {/* Tells this page from the Mac's own window; a phone hides it (remote.css). */}
-            {REMOTE && (
-              <span className="remote-chip" title="Opened through the remote link">
-                Remote
-              </span>
-            )}
-            {botTabs && !narrowBar && botTabs}
-            {browserOpen && view === 'chat' && chat && (
-              <button
-                className="icon-btn"
-                title="Fold the chat into an orb over the browser"
-                onClick={() => setChatFolded(true)}
-              >
-                <OrbIcon />
-              </button>
-            )}
-            {view === 'chat' && chat && !bot && (
-              <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
-            )}
-            <div className="topbar-actions">
-              <button
-                className={`icon-btn${codeOpen ? ' on' : ''}`}
-                title="Source control and walkthroughs"
-                disabled={!chat}
-                onClick={() => toggleCode(chat?.id)}
-              >
-                <BranchIcon />
-              </button>
-              {!REMOTE && (
+              {view === 'chat' && chat && !bot && (
+                <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
+              )}
+              <div className="topbar-actions">
                 <button
-                  className={`icon-btn${browserOpen ? ' on' : ''}`}
-                  title={`Toggle browser (${shortcut('B', true)})`}
+                  className={`icon-btn${codeOpen ? ' on' : ''}`}
+                  title="Source control and walkthroughs"
                   disabled={!chat}
-                  onClick={() => toggleBrowser(chat?.id)}
+                  onClick={() => toggleCode(chat?.id)}
                 >
-                  <GlobeIcon />
+                  <BranchIcon />
                 </button>
-              )}
-              {REMOTE && remoteBrowserAllowed && (
-                <button
-                  className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
-                  title={
-                    chat?.running && chat.browserOpen ? 'Browser: the agent is using it' : 'Browser'
-                  }
-                  disabled={!chat}
-                  onClick={() => toggleRemoteBrowser(chat?.id)}
-                >
-                  <GlobeIcon />
-                  {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
-                  {chat?.running && chat.browserOpen && <span className="agent-dot" />}
-                </button>
-              )}
-            </div>
-          </header>
+                {!REMOTE && (
+                  <button
+                    className={`icon-btn${browserOpen ? ' on' : ''}`}
+                    title={`Toggle browser (${shortcut('B', true)})`}
+                    disabled={!chat}
+                    onClick={() => toggleBrowser(chat?.id)}
+                  >
+                    <GlobeIcon />
+                  </button>
+                )}
+                {REMOTE && remoteBrowserAllowed && (
+                  <button
+                    className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
+                    title={
+                      chat?.running && chat.browserOpen
+                        ? 'Browser: the agent is using it'
+                        : 'Browser'
+                    }
+                    disabled={!chat}
+                    onClick={() => toggleRemoteBrowser(chat?.id)}
+                  >
+                    <GlobeIcon />
+                    {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
+                    {chat?.running && chat.browserOpen && <span className="agent-dot" />}
+                  </button>
+                )}
+              </div>
+            </header>
+          )}
           {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
           {view === 'skills' ? (
             <Suspense fallback={null}>
@@ -713,7 +723,22 @@ export default function App(): React.JSX.Element {
                   onClose={() => setView('chat')}
                 />
               ) : (
-                <BrowserPanel full onClose={() => setView('chat')} />
+                <BrowserPanel
+                  full
+                  onClose={() => setView('chat')}
+                  leading={
+                    // With no top bar over it, the sidebar's button sits first in the tab row.
+                    !sidebarOpen && (
+                      <button
+                        className="icon-btn"
+                        title={`Show sidebar (${shortcut('B')})`}
+                        onClick={() => setSidebarOpen(true)}
+                      >
+                        <SidebarIcon />
+                      </button>
+                    )
+                  }
+                />
               )}
             </Suspense>
           ) : view === 'settings' ? (
@@ -735,6 +760,7 @@ export default function App(): React.JSX.Element {
                 music={state.music === true}
                 profiles={state.profiles}
                 onProvidersChange={() => readStatus('custom-api')}
+                onBack={REMOTE ? undefined : () => setView('chat')}
               />
             </Suspense>
           ) : chat && project ? (

@@ -6,20 +6,23 @@ import { useSheetSwipe } from '../lib/gestures'
 import { CloseIcon } from './icons'
 
 /**
- * One setting of Settings: a line with its icon, its name and, at the end, its
- * control (a switch, a field, a button, or what it is now in words). What does
- * not fit a line sits under it, in from the icon: a list, a text box, the
- * lines of what the setting needs.
+ * One setting of Settings: a line with its icon, its name and what it does
+ * under the name, and at the end its control (a switch, a field, a button, or
+ * what it is now in words). What does not fit a line sits under it: a list, a
+ * text box, the lines of what the setting needs.
  */
 export function Setting({
   icon,
   name,
+  note,
   control,
   detail,
   error
 }: {
   icon: ReactNode
   name: string
+  /** What it does, in a line under its name. */
+  note?: string
   control?: ReactNode
   detail?: ReactNode
   /** What went wrong saving it. */
@@ -31,7 +34,10 @@ export function Setting({
         <span className="setting-icon" aria-hidden="true">
           {icon}
         </span>
-        <h2 className="setting-name">{name}</h2>
+        <div className="setting-text">
+          <h2 className="setting-name">{name}</h2>
+          {note && <p className="setting-note">{note}</p>}
+        </div>
         {control && <div className="setting-control">{control}</div>}
       </div>
       {detail && <div className="setting-detail">{detail}</div>}

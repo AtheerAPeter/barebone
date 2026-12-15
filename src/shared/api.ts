@@ -8,6 +8,7 @@ import type {
   AgentId,
   AppState,
   BotChange,
+  BrowserSize,
   BrowserState,
   Chat,
   ChatWorkspace,
@@ -428,14 +429,22 @@ export function makeApi(t: Transport) {
       back: (): Promise<void> => invoke('browser:back'),
       forward: (): Promise<void> => invoke('browser:forward'),
       reload: (): Promise<void> => invoke('browser:reload'),
+      stop: (): Promise<void> => invoke('browser:stop'),
+      /** Find words in the page; `again` goes to the next or previous match of the same words. */
+      find: (text: string, forward: boolean, again: boolean): void =>
+        send('browser:find', text, forward, again),
+      stopFind: (): void => send('browser:stopFind'),
+      /** What a find found: the match picked (from 1) and how many there are. */
+      onFound: (listener: (found: { active: number; matches: number }) => void) =>
+        on('browser:found', listener),
       selectTab: (tabId: string): Promise<void> => invoke('browser:selectTab', tabId),
       closeTab: (tabId: string): Promise<void> => invoke('browser:closeTab', tabId),
       newTab: (): Promise<void> => invoke('browser:newTab'),
       /** Lay the page out at the panel's size again, after an agent set it to another. */
       /** The page has the size picked in the toolbar again, not the one an agent set. */
       resetViewport: (): Promise<void> => invoke('browser:resetViewport'),
-      /** The menu of sizes to lay chats' pages out at, opened at a point in the window. */
-      showSizeMenu: (x: number, y: number): void => send('browser:sizeMenu', x, y),
+      /** Lay chats' pages out at a size the user picked, and keep it for next time. */
+      pickSize: (size: BrowserSize): void => send('browser:pickSize', size),
       /** Open the panel's ⋮ menu at a point in the window. */
       showMenu: (x: number, y: number): void => send('browser:menu', x, y),
       getState: (): Promise<BrowserState> => invoke('browser:state'),

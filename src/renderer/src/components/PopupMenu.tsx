@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useOverlay } from '../lib/overlays'
 import type { MenuAt, MenuEntries } from '../lib/menus'
+import { CheckIcon } from './icons'
 import { menusAsSheets } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
 
@@ -108,7 +109,8 @@ export function PopupMenu({
         entry ? (
           <button
             key={entry.name}
-            role="menuitem"
+            role={entry.checked === undefined ? 'menuitem' : 'menuitemradio'}
+            aria-checked={entry.checked}
             className={entry.danger ? 'danger' : undefined}
             disabled={entry.disabled}
             onClick={() => {
@@ -119,6 +121,8 @@ export function PopupMenu({
           >
             {entry.icon && <span className="popup-menu-icon">{entry.icon}</span>}
             {entry.name}
+            {entry.detail && <span className="popup-menu-detail">{entry.detail}</span>}
+            {entry.checked && <CheckIcon className="popup-menu-check" width={14} height={14} />}
           </button>
         ) : (
           <hr key={`line-${i}`} />

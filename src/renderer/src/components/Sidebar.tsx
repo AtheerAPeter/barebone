@@ -39,6 +39,7 @@ import {
   ChevronIcon,
   CloseIcon,
   ComposeIcon,
+  DotsIcon,
   FolderIcon,
   FolderPlusIcon,
   GlobeIcon,
@@ -403,7 +404,12 @@ export const Sidebar = memo(function Sidebar({
         }}
       >
         {!byProject && project ? (
-          <ChatAvatar project={project} agent={chat.agent} size={focus ? 24 : 20} />
+          <ChatAvatar
+            project={project}
+            agent={chat.agent}
+            // On the Mac every row is one height; the phone's busy chats keep a larger icon.
+            size={window.api.remote ? (focus ? 24 : 20) : 18}
+          />
         ) : (
           <span />
         )}
@@ -781,6 +787,32 @@ export const Sidebar = memo(function Sidebar({
     )
   }
 
+  /** The search over the chats' titles. */
+  const search = (
+    <label className={`sidebar-search${q ? ' on' : ''}`}>
+      <SearchIcon width={15} height={15} />
+      <input
+        aria-label="Search chats"
+        placeholder="Search chats"
+        value={query}
+        spellCheck={false}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          // Handled: clearing the search must not also stop the agent.
+          e.preventDefault()
+          setQuery('')
+          e.currentTarget.blur()
+        }}
+      />
+      {q && (
+        <button className="search-clear" title="Clear the search" onClick={() => setQuery('')}>
+          <CloseIcon width={12} height={12} />
+        </button>
+      )}
+    </label>
+  )
+
   return (
     <nav
       className={`sidebar${open ? '' : ' closed'}${!open && peek ? ` peek ${peek}` : ''}${resizing ? ' resizing' : ''}`}
@@ -806,60 +838,62 @@ export const Sidebar = memo(function Sidebar({
       </div>
       {/* The Settled sheet rises over everything between the top bar and the footer. */}
       <div className="sidebar-body">
-        {/*
-         * As in T3 Code: one glass field to search the chats, and beside it
-         * the two ways to begin something, a new chat and a new project.
-         */}
-        <div className="side-tools">
-          <label className={`sidebar-search${q ? ' on' : ''}`}>
-            <SearchIcon width={15} height={15} />
-            <input
-              aria-label="Search chats"
-              placeholder="Search chats"
-              value={query}
-              spellCheck={false}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Escape') return
-                // Handled: clearing the search must not also stop the agent.
-                e.preventDefault()
-                setQuery('')
-                e.currentTarget.blur()
-              }}
-            />
-            {q && (
-              <button
-                className="search-clear"
-                title="Clear the search"
-                onClick={() => setQuery('')}
-              >
-                <CloseIcon width={12} height={12} />
-              </button>
-            )}
-          </label>
-          {/* Desktop opens a folder; remote/mobile opens the project picker to start a chat in another project. */}
-          {window.api.remote ? (
+        {window.api.remote ? (
+          /* On a phone: the search, and beside it Choose project and New chat. */
+          <div className="side-tools">
+            {search}
+            {/* The project picker, to start a chat in another project. */}
             <button className="icon-btn side-tool" title="Choose project" onClick={onPickProject}>
               <FolderPlusIcon width={17} height={17} />
             </button>
-          ) : (
+            {/* Beside the search on a wide screen; in the drawer it moves to the bottom right. */}
             <button
-              className="icon-btn side-tool"
-              title="Open project"
-              onClick={() => window.api.addProject(shownProfile.id)}
+              className="icon-btn side-tool side-compose top"
+              title={`New chat (${shortcut('N')}) — hold or right-click to pick project`}
+              {...newChatPress}
             >
-              <FolderPlusIcon width={17} height={17} />
+              <ComposeIcon width={17} height={17} />
             </button>
-          )}
-          {/* Beside the search on the Mac; on a phone it moves to the drawer's bottom right. */}
-          <button
-            className="icon-btn side-tool side-compose top"
-            title={`New chat (${shortcut('N')}) — hold or right-click to pick project`}
-            {...newChatPress}
-          >
-            <ComposeIcon width={17} height={17} />
-          </button>
-        </div>
+          </div>
+        ) : (
+          /*
+           * On the Mac: what to do and where to go, each named, with its key;
+           * then the search over the chats.
+           */
+          <>
+            <div className="side-nav">
+              <button
+                className="side-nav-row"
+                title="New chat — hold or right-click to pick project"
+                {...newChatPress}
+              >
+                <ComposeIcon />
+                <span>New chat</span>
+                <kbd>{shortcut('N')}</kbd>
+              </button>
+              <button
+                className="side-nav-row"
+                onClick={() => window.api.addProject(shownProfile.id)}
+              >
+                <FolderPlusIcon />
+                <span>Open project</span>
+                <kbd>{shortcut('O')}</kbd>
+              </button>
+              {PLACES.map((place) => (
+                <button
+                  key={place.view}
+                  className={`side-nav-row${view === place.view ? ' on' : ''}`}
+                  aria-pressed={view === place.view}
+                  onClick={() => onShow(place.view)}
+                >
+                  {place.icon}
+                  <span>{place.name}</span>
+                </button>
+              ))}
+            </div>
+            {search}
+          </>
+        )}
         <div className="sidebar-scroll">
           {bots.length > 0 && (
             <>
@@ -920,7 +954,10 @@ export const Sidebar = memo(function Sidebar({
               icon: theme.dark ? <SunIcon /> : <MoonIcon />,
               onSelect: theme.toggle
             },
-            { name: 'Settings', icon: <SettingsIcon />, onSelect: () => onShow('settings') }
+            // On the Mac, Settings has its own row beside the ⋯.
+            ...(window.api.remote
+              ? [{ name: 'Settings', icon: <SettingsIcon />, onSelect: () => onShow('settings') }]
+              : [])
           ]}
         />
       )}
@@ -930,6 +967,28 @@ export const Sidebar = memo(function Sidebar({
        */}
       <div className="sidebar-footer">
         {update && <UpdateButton version={update} />}
+        {!window.api.remote && (
+          <div className="side-foot-mac">
+            <button
+              className={`side-nav-row${view === 'settings' ? ' on' : ''}`}
+              aria-pressed={view === 'settings'}
+              onClick={() => onShow('settings')}
+            >
+              <SettingsIcon />
+              <span>Settings</span>
+              <kbd>{shortcut(',')}</kbd>
+            </button>
+            <button
+              className={`icon-btn side-more${more ? ' on' : ''}`}
+              title="More"
+              aria-haspopup="menu"
+              aria-expanded={Boolean(more)}
+              onClick={(e) => setMore(more ? undefined : { below: e.currentTarget, align: 'left' })}
+            >
+              <DotsIcon width={16} height={16} />
+            </button>
+          </div>
+        )}
         <div className="side-foot">
           <button
             className={`icon-btn side-tool${more || MORE_VIEWS.includes(view) ? ' on' : ''}`}

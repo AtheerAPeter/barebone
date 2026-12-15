@@ -4,10 +4,11 @@ import {
   IconAlignLeft,
   IconArrowBackUp,
   IconArrowDown,
+  IconArrowLeft,
   IconArrowMoveRight,
   IconArrowUp,
   IconArrowsExchange,
-  IconArrowsMaximize,
+  IconDevices,
   IconBook,
   IconBrandTelegram,
   IconCheck,
@@ -112,6 +113,8 @@ export const ChevronIcon = fromTabler(IconChevronRight)
 export const CloseIcon = fromTabler(IconX)
 export const GlobeIcon = fromTabler(IconWorld)
 export const BackIcon = fromTabler(IconChevronLeft)
+/** Back out of a view to where you were, as Settings' Back to app. */
+export const ArrowLeftIcon = fromTabler(IconArrowLeft)
 export const ForwardIcon = fromTabler(IconChevronRight)
 export const ReloadIcon = fromTabler(IconRefresh)
 export const KeyboardIcon = fromTabler(IconKeyboard)
@@ -201,8 +204,8 @@ export const GridIcon = fromTabler(IconLayoutGrid)
 export const DotsIcon = fromTabler(IconDots)
 export const PhoneIcon = fromTabler(IconDeviceMobile)
 export const DesktopIcon = fromTabler(IconDeviceDesktop)
-/** Pages fill the browser panel, at whatever size it has. */
-export const FitIcon = fromTabler(IconArrowsMaximize)
+/** Pages fill the browser panel, at whatever size it has: they fit any device. */
+export const FitIcon = fromTabler(IconDevices)
 /** Settings' sections. */
 export const SlidersIcon = fromTabler(IconAdjustmentsHorizontal)
 export const SparklesIcon = fromTabler(IconSparkles)

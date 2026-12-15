@@ -1,20 +1,28 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { BROWSER_SIZES } from '../../../shared/types'
 import type { BrowserSize, BrowserState, BrowserTab } from '../../../shared/types'
+import { useLeaving } from '../lib/leaving'
 import { onLookApplied } from '../lib/look'
+import type { MenuAt } from '../lib/menus'
 import { onOverlays, overlaysCover } from '../lib/overlays'
 import { shortcut } from '../lib/platform'
 import { dragDivider } from '../lib/side-panel'
+import { PopupMenu } from './PopupMenu'
 import {
   BackIcon,
+  ChevronDownIcon,
   CloseIcon,
   DesktopIcon,
   FitIcon,
   ForwardIcon,
   GlobeIcon,
+  InfoIcon,
+  LockIcon,
   MoreIcon,
   PhoneIcon,
   PlusIcon,
-  ReloadIcon
+  ReloadIcon,
+  SearchIcon
 } from './icons'
 
 interface BrowserPanelProps {
@@ -59,6 +67,39 @@ export function BrowserPanel({
   const covered = useSyncExternalStore(onOverlays, () =>
     viewportRef.current ? overlaysCover(viewportRef.current) : false
   )
+  const addressRef = useRef<HTMLInputElement>(null)
+  /** The find bar's words while it is open; undefined while it is closed. */
+  const [findText, setFindText] = useState<string>()
+  const findRef = useRef<HTMLInputElement>(null)
+  /** What the find found: the match picked (from 1) and how many there are. */
+  const [found, setFound] = useState<{ active: number; matches: number }>()
+
+  // The Browser menu's keys that act in the window: the address bar and the find bar.
+  useEffect(
+    () =>
+      window.api.onMenu((command) => {
+        if (command === 'browser-address') {
+          addressRef.current?.focus()
+          addressRef.current?.select()
+        } else if (command === 'browser-find') {
+          setFindText((text) => text ?? '')
+          // Once the bar is drawn.
+          requestAnimationFrame(() => findRef.current?.select())
+        } else if (command === 'browser-find-next' || command === 'browser-find-previous') {
+          const text = findRef.current?.value
+          if (text) window.api.browser.find(text, command === 'browser-find-next', true)
+        }
+      }),
+    []
+  )
+
+  useEffect(() => window.api.browser.onFound(setFound), [])
+
+  function closeFind(): void {
+    setFindText(undefined)
+    setFound(undefined)
+    window.api.browser.stopFind()
+  }
 
   useEffect(() => {
     window.api.browser.getState().then(setState)
@@ -183,9 +224,23 @@ export function BrowserPanel({
         >
           <ForwardIcon />
         </button>
-        <button className="icon-btn" title="Reload" onClick={() => window.api.browser.reload()}>
-          <ReloadIcon className={state?.loading ? 'spin' : undefined} />
-        </button>
+        {state?.loading ? (
+          <button
+            className="icon-btn"
+            title={`Stop (${shortcut('.')})`}
+            onClick={() => window.api.browser.stop()}
+          >
+            <CloseIcon />
+          </button>
+        ) : (
+          <button
+            className="icon-btn"
+            title={`Reload (${shortcut('R')})`}
+            onClick={() => window.api.browser.reload()}
+          >
+            <ReloadIcon />
+          </button>
+        )}
         <form
           className="address"
           onSubmit={(e) => {
@@ -194,12 +249,17 @@ export function BrowserPanel({
             e.currentTarget.querySelector('input')?.blur()
           }}
         >
+          {draft === null && state?.url && <SiteSecurity url={state.url} />}
           <input
-            value={draft ?? state?.url ?? ''}
+            ref={addressRef}
+            // The site's name until clicked, as Safari shows it; the whole address to edit.
+            value={draft ?? siteName(state?.url ?? '')}
             spellCheck={false}
             onFocus={(e) => {
-              setDraft(e.currentTarget.value)
-              e.currentTarget.select()
+              const input = e.currentTarget
+              setDraft(state?.url ?? '')
+              // Once the whole address is in the field.
+              requestAnimationFrame(() => input.select())
             }}
             onBlur={() => setDraft(null)}
             onChange={(e) => setDraft(e.target.value)}
@@ -220,14 +280,71 @@ export function BrowserPanel({
         >
           <MoreIcon />
         </button>
-        <button
-          className="icon-btn"
-          title={`Close browser (${shortcut('B', true)})`}
-          onClick={onClose}
-        >
-          <CloseIcon />
-        </button>
+        {/* Browser in the sidebar is left from the sidebar, as any view is. */}
+        {!full && (
+          <button
+            className="icon-btn"
+            title={`Close browser (${shortcut('B', true)})`}
+            onClick={onClose}
+          >
+            <CloseIcon />
+          </button>
+        )}
       </div>
+      {findText !== undefined && (
+        // Under the toolbar, not over the page: the page is drawn above all HTML.
+        <div className="find-bar">
+          <SearchIcon width={14} height={14} />
+          <input
+            ref={findRef}
+            autoFocus
+            value={findText}
+            placeholder="Find in page"
+            spellCheck={false}
+            onChange={(e) => {
+              setFindText(e.target.value)
+              if (e.target.value) window.api.browser.find(e.target.value, true, false)
+              else {
+                setFound(undefined)
+                window.api.browser.stopFind()
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                closeFind()
+              } else if (e.key === 'Enter' && findText) {
+                e.preventDefault()
+                window.api.browser.find(findText, !e.shiftKey, true)
+              }
+            }}
+          />
+          {findText && found && (
+            <span className="find-count">
+              {found.matches ? `${found.active} of ${found.matches}` : 'No matches'}
+            </span>
+          )}
+          <button
+            className="icon-btn small find-previous"
+            title={`Previous (${shortcut('G', true)})`}
+            disabled={!found?.matches}
+            onClick={() => findText && window.api.browser.find(findText, false, true)}
+          >
+            <ChevronDownIcon width={14} height={14} />
+          </button>
+          <button
+            className="icon-btn small"
+            title={`Next (${shortcut('G')})`}
+            disabled={!found?.matches}
+            onClick={() => findText && window.api.browser.find(findText, true, true)}
+          >
+            <ChevronDownIcon width={14} height={14} />
+          </button>
+          <button className="label-btn" onClick={closeFind}>
+            Done
+          </button>
+        </div>
+      )}
       <div className="browser-viewport" ref={viewportRef}>
         {still && (
           <img
@@ -253,28 +370,100 @@ export function BrowserPanel({
   )
 }
 
+/**
+ * An address as the address bar shows it until clicked: the site and the page,
+ * without the scheme, "www." or a lone trailing slash ("github.com/anthropics").
+ */
+function siteName(url: string): string {
+  if (!URL.canParse(url)) return url
+  const { protocol, host, pathname, search } = new URL(url)
+  if (protocol !== 'http:' && protocol !== 'https:') return url
+  const path = pathname === '/' ? '' : pathname
+  return `${host.replace(/^www\./, '')}${path}${search}`
+}
+
+/**
+ * How safe the connection to the shown site is, at the start of the address
+ * bar, as browsers show it: a lock for HTTPS, "Not secure" for plain HTTP to
+ * another computer. Pages on this Mac (localhost) and the app's own show nothing.
+ */
+function SiteSecurity({ url }: { url: string }): React.JSX.Element | null {
+  if (!URL.canParse(url)) return null
+  const parsed = new URL(url)
+  if (parsed.protocol === 'https:') {
+    return (
+      <span className="site-security" title="Connection is secure">
+        <LockIcon width={13} height={13} />
+      </span>
+    )
+  }
+  if (parsed.protocol !== 'http:') return null
+  if (['localhost', '127.0.0.1', '[::1]'].includes(parsed.hostname)) {
+    return (
+      <span className="site-security" title="A page on this Mac">
+        <InfoIcon width={13} height={13} />
+      </span>
+    )
+  }
+  return (
+    <span className="site-security insecure" title="This connection is not encrypted">
+      <InfoIcon width={13} height={13} />
+      Not secure
+    </span>
+  )
+}
+
 const SIZE_NAMES: Record<BrowserSize, string> = {
   desktop: 'Desktop',
   phone: 'Phone',
   panel: 'Fit to panel'
 }
 
-/** The size pages are laid out at, and the menu to pick another. */
+const SIZE_ICONS: Record<BrowserSize, () => React.JSX.Element> = {
+  panel: () => <FitIcon width={15} height={15} />,
+  desktop: () => <DesktopIcon width={15} height={15} />,
+  phone: () => <PhoneIcon width={15} height={15} />
+}
+
+/**
+ * The size pages are laid out at, and the menu to pick another. The menu is
+ * the app's own: while it is open, a picture of the page stands in for the
+ * page (see covered above), so the page does not draw over it.
+ */
 function SizeButton({ size }: { size: BrowserSize }): React.JSX.Element {
-  const Icon = size === 'desktop' ? DesktopIcon : size === 'phone' ? PhoneIcon : FitIcon
+  const [menuAt, setMenuAt] = useState<MenuAt>()
+  const menu = useLeaving(menuAt)
+  const Icon = SIZE_ICONS[size]
+  const sizes: BrowserSize[] = ['panel', 'desktop', 'phone']
   return (
-    <button
-      className="icon-btn"
-      title={`Page size: ${SIZE_NAMES[size]}`}
-      aria-haspopup="menu"
-      onClick={(e) => {
-        // A native menu, as the page would cover an HTML one.
-        const r = e.currentTarget.getBoundingClientRect()
-        window.api.browser.showSizeMenu(r.left, r.bottom + 4)
-      }}
-    >
-      <Icon />
-    </button>
+    <>
+      <button
+        className={`icon-btn${menuAt ? ' on' : ''}`}
+        title={`Page size: ${SIZE_NAMES[size]}`}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menuAt)}
+        onClick={(e) => setMenuAt(menuAt ? undefined : { below: e.currentTarget, align: 'right' })}
+      >
+        <Icon />
+      </button>
+      {menu.shown && (
+        <PopupMenu
+          at={menu.shown}
+          leaving={menu.leaving}
+          onClose={() => setMenuAt(undefined)}
+          entries={sizes.map((option) => {
+            const viewport = BROWSER_SIZES[option]
+            return {
+              name: SIZE_NAMES[option],
+              icon: SIZE_ICONS[option](),
+              detail: viewport && `${viewport.width} × ${viewport.height}`,
+              checked: option === size,
+              onSelect: () => window.api.browser.pickSize(option)
+            }
+          })}
+        />
+      )}
+    </>
   )
 }
 

@@ -70,7 +70,9 @@ export function ProjectPicker({
   const asSheet = menusAsSheets()
   /** A folder opened here is a project in the profile this window shows. */
   const profile = useProfile()
-  useOverlay(ref, true)
+  // The backdrop covers the whole window, so the browser's page always steps
+  // aside for the picker, wherever the two meet, and dims with the rest.
+  useOverlay(backdropRef, true)
   useSheetSwipe(ref, { enabled: asSheet && !leaving, onDismiss: onClose, scrimRef: backdropRef })
 
   const pathMode = isPath(query)

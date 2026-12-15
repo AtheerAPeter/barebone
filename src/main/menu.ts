@@ -1,10 +1,30 @@
-import { Menu, type MenuItemConstructorOptions } from 'electron'
+import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import type { Theme } from '../shared/types'
 
 /** Commands the renderer handles; menu items send these. */
 export type MenuCommand =
-  'new-chat' | 'open-project' | 'import-bot' | 'toggle-sidebar' | 'toggle-browser' | 'open-settings'
+  | 'new-chat'
+  | 'open-project'
+  | 'import-bot'
+  | 'toggle-sidebar'
+  | 'toggle-browser'
+  | 'open-settings'
+  | 'browser-address'
+  | 'browser-find'
+  | 'browser-find-next'
+  | 'browser-find-previous'
+
+/** What the Browser menu does to the page the browser shows (BuiltinBrowser). Each does nothing while none shows. */
+export interface BrowserMenuActions {
+  newTab: () => void
+  /** Whether it closed a tab; ⌘W closes the window when it did not. */
+  closeTab: () => boolean
+  reload: () => void
+  stop: () => void
+  back: () => void
+  forward: () => void
+}
 
 /**
  * The native menu bar. Its accelerators work wherever focus is, including
@@ -15,7 +35,8 @@ export function installMenu(
   theme: Theme,
   setTheme: (theme: Theme) => void,
   /** The user's look.css and look.json (look.ts): whether there are any, and whether they are on. */
-  look: { exists: boolean; on: boolean; set: (on: boolean) => void }
+  look: { exists: boolean; on: boolean; set: (on: boolean) => void },
+  browser: BrowserMenuActions
 ): void {
   const appearance = (label: string, value: Theme): MenuItemConstructorOptions => ({
     label,
@@ -63,9 +84,15 @@ export function installMenu(
         },
         { label: 'Import Bot…', click: () => run('import-bot') },
         { type: 'separator' },
-        ...(mac
-          ? [{ role: 'close' as const }]
-          : [settings, { type: 'separator' as const }, { role: 'quit' as const }])
+        // ⌘W closes the browser's tab when the browser has the keyboard, as in a browser.
+        {
+          label: 'Close',
+          accelerator: 'CmdOrCtrl+W',
+          click: () => {
+            if (!browser.closeTab()) BrowserWindow.getFocusedWindow()?.close()
+          }
+        },
+        ...(mac ? [] : [settings, { type: 'separator' as const }, { role: 'quit' as const }])
       ]
     },
     { role: 'editMenu' },
@@ -102,6 +129,31 @@ export function installMenu(
         { type: 'separator' },
         { role: 'togglefullscreen' },
         ...(is.dev ? [{ type: 'separator' as const }, { role: 'toggleDevTools' as const }] : [])
+      ]
+    },
+    {
+      // A browser's keys, for the browser beside a chat and Browser in the sidebar.
+      label: 'Browser',
+      submenu: [
+        {
+          label: 'Open Location…',
+          accelerator: 'CmdOrCtrl+L',
+          click: () => run('browser-address')
+        },
+        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: browser.newTab },
+        { type: 'separator' },
+        { label: 'Reload Page', accelerator: 'CmdOrCtrl+R', click: browser.reload },
+        { label: 'Stop', accelerator: 'CmdOrCtrl+.', click: browser.stop },
+        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: browser.back },
+        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: browser.forward },
+        { type: 'separator' },
+        { label: 'Find…', accelerator: 'CmdOrCtrl+F', click: () => run('browser-find') },
+        { label: 'Find Next', accelerator: 'CmdOrCtrl+G', click: () => run('browser-find-next') },
+        {
+          label: 'Find Previous',
+          accelerator: 'CmdOrCtrl+Shift+G',
+          click: () => run('browser-find-previous')
+        }
       ]
     },
     { role: 'windowMenu' }

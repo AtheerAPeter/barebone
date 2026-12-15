@@ -17,6 +17,7 @@ import { useTelegramStatus } from '../lib/telegram'
 import { useLook } from '../lib/look'
 import { useUpdateInstall } from '../lib/update'
 import {
+  ArrowLeftIcon,
   CloseIcon,
   DownloadIcon,
   GlobeIcon,
@@ -107,7 +108,8 @@ export function SettingsView({
   voices,
   music,
   profiles,
-  onProvidersChange
+  onProvidersChange,
+  onBack
 }: {
   name: string | undefined
   instructions: string | undefined
@@ -120,6 +122,8 @@ export function SettingsView({
   music: boolean
   profiles: Profile[]
   onProvidersChange: () => void
+  /** On the Mac Settings takes the whole window; this goes back to where the user was. */
+  onBack?: () => void
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [section, setSection] = useState<Group>('General')
@@ -458,6 +462,12 @@ export function SettingsView({
     <div className="settings">
       <div className="settings-body">
         <nav className="settings-nav" aria-label="Settings sections">
+          {onBack && (
+            <button type="button" className="settings-back" onClick={onBack}>
+              <ArrowLeftIcon />
+              Back to app
+            </button>
+          )}
           <label className="settings-search">
             <SearchIcon />
             <input
@@ -515,6 +525,7 @@ export function SettingsView({
                       key={row.id}
                       icon={row.icon}
                       name={row.name}
+                      note={row.summary}
                       control={row.control}
                       detail={row.detail}
                       error={errors[row.id]}
