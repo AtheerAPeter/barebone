@@ -39,8 +39,8 @@ import { callFromRemote, callerGone, sendFromRemote, type Caller } from './regis
 
 /**
  * The remote link's web server, on this Mac only (127.0.0.1): the tunnel carries
- * the browser's requests to it. It serves the pairing page to anyone, and to
- * a signed-in browser the app's own UI (renderer/web.html), the chats' images,
+ * the browser's requests to it. Visitors see a landing or pairing page. Signed-in
+ * browsers get the app's own UI (renderer/web.html), the chats' images,
  * uploads of attachments, and the socket that carries the window's API.
  */
 
@@ -97,8 +97,8 @@ const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg', '.json', '.wasm'])
 
 /**
  * The web app's icons (renderer/public, drawn from build/icon-src/web-icon.svg):
- * the same for every Barebone, so anyone may fetch them, as a phone does when
- * the page is added to its Home Screen.
+ * used when adding the app to a phone's Home Screen. A parked domain only
+ * serves these to paired devices.
  */
 const WEB_ICONS = new Set(['/icon-180.png', '/icon-192.png', '/icon-512.png'])
 
@@ -148,7 +148,10 @@ export class RemoteServer {
   /** The files the pairing page loads, which anyone may fetch. */
   private pairAssets = new Set<string>()
 
-  constructor(private host: RemoteServerHost) {}
+  constructor(
+    private host: RemoteServerHost,
+    private parked = false
+  ) {}
 
   private get root(): string {
     return join(import.meta.dirname, '../renderer')
@@ -406,7 +409,7 @@ export class RemoteServer {
 
     if (path === '/pair') {
       if (this.session(req)) return this.redirect(res, '/')
-      return this.file(req, res, 'pair.html', 'no-store')
+      return this.file(req, res, this.publicPage, 'no-store')
     }
     if (path === '/api/pair' && method === 'POST') return this.pair(req, res)
     if (path === '/api/logout' && method === 'POST') {
@@ -425,11 +428,17 @@ export class RemoteServer {
     if (path.startsWith('/assets/') && this.pairAssets.has(path)) {
       return this.file(req, res, path.slice(1), 'immutable')
     }
-    if (WEB_ICONS.has(path) && method === 'GET') return this.file(req, res, path.slice(1), 'day')
     const session = this.session(req)
+    if ((!this.parked || session) && WEB_ICONS.has(path) && method === 'GET') {
+      return this.file(req, res, path.slice(1), 'day')
+    }
     if (!session) {
-      if (path === '/' || path === '/index.html') return this.redirect(res, '/pair')
-      return this.text(res, 401, 'Pair this device first.')
+      if (path === '/' || path === '/index.html') {
+        if (this.parked) return this.file(req, res, this.publicPage, 'no-store')
+        return this.redirect(res, '/pair')
+      }
+      if (this.parked && path !== '/api/session') return this.text(res, 404, 'Not found.')
+      return this.text(res, 401, this.parked ? 'Unauthorized.' : 'Pair this device first.')
     }
 
     if (path === '/api/session') return this.json(res, 200, {})
@@ -751,9 +760,13 @@ export class RemoteServer {
     res.end(text)
   }
 
-  /** The scripts and styles pair.html loads: the only files served to a device not paired. */
+  private get publicPage(): string {
+    return this.parked ? 'parked.html' : 'pair.html'
+  }
+
+  /** Allow only the assets referenced by the selected public page. */
   private async findPairAssets(): Promise<void> {
-    const html = await readFile(join(this.root, 'pair.html'), 'utf8')
+    const html = await readFile(join(this.root, this.publicPage), 'utf8')
     this.pairAssets = new Set(
       [...html.matchAll(/(?:src|href)="\.?(\/assets\/[^"]+)"/g)].map((match) => match[1])
     )

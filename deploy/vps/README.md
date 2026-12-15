@@ -67,6 +67,11 @@ uses a hostname of yours, on a domain in your Cloudflare account.
    docker compose -f deploy/vps/compose.yml up -d --build
    ```
 
+Optionally set `BAREBONE_PARK_DOMAIN=1` with the Cloudflare settings to show
+a parked domain to signed-out visitors. Open the full one-time pairing link
+(including the code after `#`) to connect a new browser. The public page
+changes the appearance of the site only. Pairing still controls access.
+
 Barebone downloads `cloudflared` itself and runs the tunnel. Pairing works as
 above. Devices paired through zrok have to pair again, because a sign-in
 belongs to its address.

@@ -14,22 +14,6 @@
     <main class="pair">
       <img class="logo" src="/icon-180.png" alt="" width="56" height="56" />
       <h1>Barebone</h1>
-      <p id="message" class="sub" role="status">Pairing…</p>
-      <!-- For a browser that drops what follows the # of an opened link, and for a
-           Home Screen app, which has no address bar to open one in (remote/pair.ts). -->
-      <form id="paste" class="paste" hidden>
-        <input
-          id="paste-link"
-          type="text"
-          inputmode="url"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          placeholder="Paste a pairing link"
-          aria-label="Pairing link"
-        />
-        <button type="submit">Pair</button>
-      </form>
     </main>
     <script type="module" src="/src/remote/pair.ts"></script>
   </body>

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>Domain parked</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body {
+        margin: 0;
+      }
+      #parking {
+        color-scheme: light;
+        margin: 0;
+        background: #fff;
+        color: #1d2129;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        grid-template-rows: 1fr auto;
+        text-align: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      #parking main {
+        align-self: center;
+        padding: 56px 18px 70px;
+      }
+      .landscape {
+        display: block;
+        width: min(410px, 95%);
+        height: auto;
+        margin: 0 auto 32px;
+      }
+      #parking h1 {
+        font-size: clamp(28px, 6.8vw, 46px);
+        letter-spacing: -0.043em;
+        font-weight: 650;
+        line-height: 1.15;
+        margin: 0;
+      }
+      #parking p {
+        font-size: clamp(16px, 3vw, 19px);
+        color: #58616b;
+        margin: 14px auto 0;
+        line-height: 1.5;
+      }
+      footer {
+        padding: 0 10px 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        color: #686e76;
+        font-size: 13px;
+      }
+      footer b {
+        font-weight: 600;
+        color: #313840;
+        font-size: 14px;
+        letter-spacing: -0.015em;
+      }
+      footer svg {
+        margin-left: 3px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="parking">
+      <main>
+        <svg class="landscape" viewBox="0 0 420 166" aria-hidden="true" fill="none">
+          <defs>
+            <linearGradient id="sun" x2="0" y2="1">
+              <stop stop-color="#ffad41" />
+              <stop offset="1" stop-color="#f57210" />
+            </linearGradient>
+            <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r=".72" fill="#ffb16b" />
+            </pattern>
+            <clipPath id="disc"><circle cx="210" cy="88" r="63" /></clipPath>
+          </defs>
+          <circle cx="210" cy="88" r="63" fill="url(#sun)" />
+          <path
+            d="M140 80H280M140 88H280M140 96H280M140 104H280M140 112H280"
+            stroke="#fff"
+            stroke-opacity=".68"
+            stroke-width="2"
+            clip-path="url(#disc)"
+          />
+          <g stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">
+            <path
+              d="M86 63h91M66 63h10M105 63a11 11 0 0 1 11-11 18 18 0 0 1 35 1 10 10 0 0 1 12 10"
+              fill="#fff"
+              stroke="#ffac5c"
+            />
+            <path
+              d="M237 46h72M319 46h12M247 46a9 9 0 0 1 12-8 15 15 0 0 1 29-1 10 10 0 0 1 12 9"
+              fill="#fff"
+              stroke="#ffac5c"
+            />
+            <path d="M36 115 83 92l28 9 55-24 50 27 38-15 33 11 39-16 65 31Z" fill="#fff2e1" />
+            <path d="M36 115 83 92l28 9 55-24 50 27 38-15 33 11 39-16 65 31Z" fill="url(#dots)" />
+            <path d="M30 116Q74 91 112 106T203 112T308 103T392 116" fill="#fff" stroke="#ffaa51" />
+            <rect y="116" width="420" height="50" fill="#fff" />
+            <path d="M14 116H406M156 125h109m-83 9h68m-55 9h26m-16 9h8" stroke="#ff9636" />
+            <path d="M64 125h17m8 0h25m191 0h42m9 0h10m-91 11h20m-167 2h13" stroke="#ffd19e" />
+            <path d="M98 34q5-1 8 4 2-5 8-5m187 33q4-1 7 3 2-4 7-4" stroke="#df680d" />
+          </g>
+        </svg>
+        <h1>Domain parked</h1>
+        <p>This domain is parked.</p>
+      </main>
+      <footer>
+        Protected by
+        <svg width="29" height="16" viewBox="0 0 58 32" aria-hidden="true">
+          <path
+            fill="#f48120"
+            d="M1 29a9 9 0 0 1 10-10 7 7 0 0 1 9-9A13 13 0 0 1 45 14l-2 7-13 1 12 1-3 6Z"
+          />
+          <path fill="#faad3e" d="M41 29l3-6 10-1-9-1 2-6q10 1 10 14Z" /></svg
+        ><b>Cloudflare</b>
+      </footer>
+    </div>
+    <script type="module" src="/src/remote/parked.ts"></script>
+  </body>
+</html>

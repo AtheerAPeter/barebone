@@ -239,10 +239,10 @@ export class RemoteLink {
     this.awake = powerSaveBlocker.start('prevent-app-suspension')
     try {
       const { RemoteServer } = await import('./server')
-      this.server = new RemoteServer({
-        state: this.host.state,
-        sessionsChanged: () => this.changed()
-      })
+      this.server = new RemoteServer(
+        { state: this.host.state, sessionsChanged: () => this.changed() },
+        !!this.cloudflare && process.env.BAREBONE_PARK_DOMAIN === '1'
+      )
       const port = await this.server.start(provider.port)
       this.tunnel = new Tunnel(provider, this.tunnelEvents)
       await this.tunnel.start(port)

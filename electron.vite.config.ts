@@ -78,7 +78,8 @@ export default defineConfig({
           orb: resolve('src/renderer/orb.html'),
           // The app in a browser through the remote link, and its pairing page (main/remote).
           web: resolve('src/renderer/web.html'),
-          pair: resolve('src/renderer/pair.html')
+          pair: resolve('src/renderer/pair.html'),
+          parked: resolve('src/renderer/parked.html')
         }
       },
       // Fonts stay files: the page's CSP allows fonts from 'self', not data: URLs.
