@@ -136,6 +136,8 @@ export function ChatView({
   const [skills, setSkills] = useState<Skill[]>(() => initialSkills?.skills ?? [])
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
+  /** The scroll view's height when last seen: a scroll that comes with a new one is the layout's, not the user's. */
+  const viewHeight = useRef(0)
   const [scrolledUp, setScrolledUp] = useState(false)
   const dragStartY = useRef<number | null>(null)
 
@@ -315,11 +317,13 @@ export function ChatView({
     const el = scrollRef.current
     if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
   }, [items, chat.running])
-  // Likewise when the view gets shorter, as a strip docks on the composer: the end stays in sight.
+  // Likewise when the view gets shorter, as a strip docks on the composer or a
+  // phone's keyboard opens: the end stays in sight.
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
     const follow = new ResizeObserver(() => {
+      viewHeight.current = el.clientHeight
       if (stickToBottom.current) el.scrollTop = el.scrollHeight
     })
     follow.observe(el)
@@ -351,6 +355,13 @@ export function ChatView({
         }}
         onScroll={(e) => {
           const el = e.currentTarget
+          // Safari scrolls a view it shrinks before ResizeObserver hears of it: that
+          // is no reading up, so the end is kept in sight as above.
+          if (el.clientHeight !== viewHeight.current) {
+            viewHeight.current = el.clientHeight
+            if (stickToBottom.current) el.scrollTop = el.scrollHeight
+            return
+          }
           const gap = el.scrollHeight - el.scrollTop - el.clientHeight
           stickToBottom.current = gap < 80
           setScrolledUp(gap > 220)

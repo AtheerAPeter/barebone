@@ -13,7 +13,7 @@ import {
 } from '../components/icons'
 import { TabIcon } from '../components/BrowserPanel'
 import { dragDivider } from '../lib/side-panel'
-import { PHONE, useKeyboardArea, useMedia } from '../lib/touch'
+import { PHONE, useMedia } from '../lib/touch'
 import { useSheetSwipe, useSwipeBack } from '../lib/gestures'
 
 /**
@@ -102,7 +102,6 @@ export function BrowserSheet({
   /** While the keyboard types into the page: the field's label, '' for one with none, null for none. */
   const [typing, setTyping] = useState<{ field: string | null }>()
   const [notice, setNotice] = useState<string>()
-  const keyboard = useKeyboardArea(typing !== undefined)
   const phone = useMedia(PHONE)
   const shown = useRef<string>(undefined)
   const latestFrameUrl = useRef<string>(undefined)
@@ -383,11 +382,8 @@ export function BrowserSheet({
   return (
     <aside
       ref={panelRef}
-      className={`side-panel remote-browser${phone ? '' : ' wide'}${typing ? ' typing' : ''}${full ? ' full' : ''}`}
-      style={{
-        ...(full ? {} : { width }),
-        ...(keyboard ? { height: keyboard.height, top: keyboard.top, bottom: 'auto' } : {})
-      }}
+      className={`side-panel remote-browser${phone ? '' : ' wide'}${full ? ' full' : ''}`}
+      style={full ? undefined : { width }}
     >
       {!full && chatRef && onResize && (
         <div

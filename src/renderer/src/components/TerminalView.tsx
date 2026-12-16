@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal, type ITheme } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import type { TerminalInfo } from '../../../shared/types'
-import { touchScreen, useKeyboardArea } from '../lib/touch'
+import { touchScreen } from '../lib/touch'
 import { CloseIcon, PlusIcon } from './icons'
 
 /**
@@ -35,10 +35,7 @@ export function TerminalView(): React.JSX.Element {
   const backlogs = useRef(new Map<string, string>())
   /** Bumped when a terminal screen is first attached so the fit/ResizeObserver binds once. */
   const [attachedCount, setAttachedCount] = useState(0)
-  const viewRef = useRef<HTMLDivElement>(null)
   const hostRef = useRef<HTMLDivElement>(null)
-  // Above the phone's keyboard, so the line typed into stays in sight.
-  const keyboard = useKeyboardArea(touchScreen)
   const active = terminals.some((t) => t.id === picked) ? picked : terminals.at(-1)?.id
 
   const holdCtrl = (on: boolean): void => {
@@ -150,16 +147,6 @@ export function TerminalView(): React.JSX.Element {
     return () => observer.disconnect()
   }, [active, attachedCount])
 
-  // On a phone, the view ends where its keyboard starts: its size in the column is
-  // its flex basis (a height would be overruled by it).
-  useLayoutEffect(() => {
-    const view = viewRef.current
-    if (!view) return
-    view.style.flex = keyboard
-      ? `0 0 ${keyboard.top + keyboard.height - view.getBoundingClientRect().top}px`
-      : ''
-  }, [keyboard])
-
   // The page's colors, again when its theme changes (ignore unrelated style mutations like --sidebar-width).
   useEffect(() => {
     const apply = (): void => {
@@ -188,7 +175,7 @@ export function TerminalView(): React.JSX.Element {
   }
 
   return (
-    <div className="terminal-view" ref={viewRef}>
+    <div className="terminal-view">
       <div className="panel-tabs terminal-tabs" role="tablist">
         {terminals.map((t) => (
           <div

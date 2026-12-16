@@ -1,12 +1,12 @@
 /**
- * Keeps the page the size of what the phone shows, and in view.
+ * While the phone's keyboard is up, the page ends where the keys begin, and
+ * stays in view.
  *
- * CSS alone gets this wrong on iOS: installed on the home screen, 100lvh can be
- * taller than the screen shows, which hides the controls under the composer,
- * and when the keyboard opens iOS scrolls the whole page up to show the field,
- * which pushes the header behind the notch. The visual viewport is what is
- * actually on screen, so the page takes its height (--viewport-height) and
- * the page itself never scrolls: the chat scrolls inside it.
+ * Without the keyboard, CSS has the page's height (remote.css). With it, only
+ * the visual viewport knows where the keys start: its height becomes the
+ * page's (--above-keyboard), so the composer sits on the keys. The page itself
+ * never scrolls (the chat scrolls inside it): iOS scrolls it up to show the
+ * field being typed into, which would push the header behind the notch.
  */
 export function followViewport(): void {
   const viewport = window.visualViewport
@@ -14,10 +14,12 @@ export function followViewport(): void {
   const root = document.documentElement
 
   const update = (): void => {
-    root.style.setProperty('--viewport-height', `${viewport.height}px`)
-    // The keyboard is open when it covers a good part of the layout viewport (the
-    // root's clientHeight, which it does not shrink); the composer then sits on it.
-    root.classList.toggle('keyboard-open', root.clientHeight - viewport.height > 120)
+    // The keyboard is up when it covers a good part of the layout viewport (the
+    // root's clientHeight, which it does not shrink).
+    const keyboard = root.clientHeight - viewport.height > 120
+    root.classList.toggle('keyboard-open', keyboard)
+    if (keyboard) root.style.setProperty('--above-keyboard', `${viewport.height}px`)
+    else root.style.removeProperty('--above-keyboard')
     if (window.scrollY !== 0 || viewport.offsetTop !== 0) window.scrollTo(0, 0)
   }
 

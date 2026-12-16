@@ -27,6 +27,10 @@ export default defineConfig({
           // The speech engine's own process (main/speech).
           'speech-worker': resolve('src/main/speech/worker.ts')
         },
+        // Lazily imported modules land next to index.js, not in chunks/: the main
+        // process finds the renderer and preloads from import.meta.dirname
+        // (../renderer), which must be out/main in every module.
+        output: { chunkFileNames: '[name]-[hash].js' },
         external: ['onnxruntime-node', 'node-pty']
       }
     },

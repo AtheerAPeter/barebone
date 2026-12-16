@@ -657,42 +657,45 @@ export default function App(): React.JSX.Element {
               {view === 'chat' && chat && !bot && (
                 <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
               )}
-              <div className="topbar-actions">
-                <button
-                  className={`icon-btn${codeOpen ? ' on' : ''}`}
-                  title="Source control and walkthroughs"
-                  disabled={!chat}
-                  onClick={() => toggleCode(chat?.id)}
-                >
-                  <BranchIcon />
-                </button>
-                {!REMOTE && (
+              {/* On a phone the code panel covers the screen, so only a chat opens it. */}
+              {!(drawer && view !== 'chat') && (
+                <div className="topbar-actions">
                   <button
-                    className={`icon-btn${browserOpen ? ' on' : ''}`}
-                    title={`Toggle browser (${shortcut('B', true)})`}
+                    className={`icon-btn${codeOpen ? ' on' : ''}`}
+                    title="Source control and walkthroughs"
                     disabled={!chat}
-                    onClick={() => toggleBrowser(chat?.id)}
+                    onClick={() => toggleCode(chat?.id)}
                   >
-                    <GlobeIcon />
+                    <BranchIcon />
                   </button>
-                )}
-                {REMOTE && remoteBrowserAllowed && (
-                  <button
-                    className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
-                    title={
-                      chat?.running && chat.browserOpen
-                        ? 'Browser: the agent is using it'
-                        : 'Browser'
-                    }
-                    disabled={!chat}
-                    onClick={() => toggleRemoteBrowser(chat?.id)}
-                  >
-                    <GlobeIcon />
-                    {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
-                    {chat?.running && chat.browserOpen && <span className="agent-dot" />}
-                  </button>
-                )}
-              </div>
+                  {!REMOTE && (
+                    <button
+                      className={`icon-btn${browserOpen ? ' on' : ''}`}
+                      title={`Toggle browser (${shortcut('B', true)})`}
+                      disabled={!chat}
+                      onClick={() => toggleBrowser(chat?.id)}
+                    >
+                      <GlobeIcon />
+                    </button>
+                  )}
+                  {REMOTE && remoteBrowserAllowed && (
+                    <button
+                      className={`icon-btn${remoteBrowserOpen ? ' on' : ''}`}
+                      title={
+                        chat?.running && chat.browserOpen
+                          ? 'Browser: the agent is using it'
+                          : 'Browser'
+                      }
+                      disabled={!chat}
+                      onClick={() => toggleRemoteBrowser(chat?.id)}
+                    >
+                      <GlobeIcon />
+                      {/* The agent works in the browser: its panel opens on the Mac as it starts. */}
+                      {chat?.running && chat.browserOpen && <span className="agent-dot" />}
+                    </button>
+                  )}
+                </div>
+              )}
             </header>
           )}
           {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
