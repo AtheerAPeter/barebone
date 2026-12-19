@@ -148,16 +148,33 @@ const shortcut = 'Command+Control+Shift+Escape'
 const SECOND = 1000
 
 /**
- * Apps the agent never gets input into: shells and script runners (commands
- * outside the agent's own permissions), passwords and keychains, system
- * settings, and the system's authentication, permission and Gatekeeper prompts.
- * Barebone's own windows are refused by process (see blocked).
+ * Apps the agent never gets input into: shells, script runners and code
+ * editors with a terminal of their own (commands outside the agent's own
+ * permissions), passwords and keychains, system settings, and the system's
+ * authentication, permission and Gatekeeper prompts. Barebone's own windows
+ * are refused by process (see blocked). A list cannot name every such app:
+ * the user watching the screen, Stop and the time limit are the rest.
  */
 const BLOCKED_APPS = new Map([
   ['com.apple.Terminal', 'Terminal'],
   ['com.googlecode.iterm2', 'iTerm'],
   ['dev.warp.Warp-Stable', 'Warp'],
   ['com.mitchellh.ghostty', 'Ghostty'],
+  ['org.alacritty', 'Alacritty'],
+  ['net.kovidgoyal.kitty', 'kitty'],
+  ['com.github.wez.wezterm', 'WezTerm'],
+  ['co.zeit.hyper', 'Hyper'],
+  ['org.tabby', 'Tabby'],
+  ['com.microsoft.VSCode', 'Visual Studio Code'],
+  ['com.microsoft.VSCodeInsiders', 'Visual Studio Code'],
+  ['com.vscodium', 'VSCodium'],
+  ['com.todesktop.230313mzl4w4u92', 'Cursor'],
+  ['com.exafunction.windsurf', 'Windsurf'],
+  ['dev.zed.Zed', 'Zed'],
+  ['com.apple.dt.Xcode', 'Xcode'],
+  ['com.sublimetext.4', 'Sublime Text'],
+  ['com.panic.Nova', 'Nova'],
+  ['com.apple.ActivityMonitor', 'Activity Monitor'],
   ['com.apple.ScriptEditor2', 'Script Editor'],
   ['com.apple.Automator', 'Automator'],
   ['com.apple.shortcuts', 'Shortcuts'],
@@ -169,6 +186,19 @@ const BLOCKED_APPS = new Map([
   ['com.apple.UserNotificationCenter', 'a system prompt'],
   ['com.apple.coreservices.uiagent', 'a system prompt']
 ])
+
+/** Files that run when opened: scripts, apps, installers and workflows. */
+const RUNS =
+  /\.(app|command|tool|sh|bash|zsh|py|rb|pl|js|scpt|scptd|applescript|workflow|shortcut|pkg|mpkg|terminal)$/i
+
+/** A double click, or the keys that open what Finder has selected: Return, ⌘O and ⌘↓. */
+function opens(action: MacAction): boolean {
+  if (action.action === 'double_click') return true
+  if (action.action !== 'key') return false
+  const key = action.key!.toLowerCase()
+  const cmd = action.modifiers?.includes('cmd') ?? false
+  return key === 'enter' || (cmd && (key === 'o' || key === 'down'))
+}
 
 /** Buttons and links that spend money, as they are labelled (English and German). */
 const PAYMENT =
@@ -200,6 +230,11 @@ function blocked(action: MacAction, target: Target): string | undefined {
   if (target.pid === process.pid) return 'Barebone itself cannot be controlled'
   const app = BLOCKED_APPS.get(target.app)
   if (app) return `${app} is off limits`
+  // JetBrains' IDEs each have their own ID, and a terminal of their own.
+  if (target.app.startsWith('com.jetbrains.')) return 'JetBrains IDEs are off limits'
+  // Opening a script or an app from Finder runs it, outside the agent's permissions.
+  if (target.app === 'com.apple.finder' && opens(action) && RUNS.test(target.label))
+    return `opening "${target.label}" runs it, which is off limits`
   if (target.secure || target.sub === 'AXSecureTextField') return 'password fields are off limits'
   if (action.action === 'key') {
     const reason = dangerousKey(action.key!.toLowerCase(), action.modifiers ?? [], target.app)
