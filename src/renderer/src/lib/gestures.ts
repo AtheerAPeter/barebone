@@ -278,7 +278,8 @@ export function useDrawerSwipe({
             mode = 'ignored'
             return
           }
-          drawerWidth = sidebar.offsetWidth || Math.min(336, window.innerWidth * 0.86)
+          drawerWidth =
+            sidebar.offsetLeft + sidebar.offsetWidth || Math.min(336, window.innerWidth * 0.86)
           mode = isOpen ? 'close-drag' : 'open-drag'
           sidebar.dataset.dragging = 'true'
           sidebar.style.visibility = 'visible'
@@ -458,7 +459,8 @@ export function useDrawerSwipe({
             mouseMode = 'idle'
             return
           }
-          mouseWidth = sidebar.offsetWidth || Math.min(336, window.innerWidth * 0.86)
+          mouseWidth =
+            sidebar.offsetLeft + sidebar.offsetWidth || Math.min(336, window.innerWidth * 0.86)
           mouseMode = isOpen ? 'close-drag' : 'open-drag'
           sidebar.dataset.dragging = 'true'
           sidebar.style.visibility = 'visible'

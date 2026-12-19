@@ -542,6 +542,10 @@ html.remote .remote-browser.wide .rb-notice {
    * A tablet gets the Mac's layout, which is made for a pointer: its buttons
    * grow to Apple's 44pt, and the top bar with them. A phone's are set below.
    */
+  html.remote .sidebar.docked {
+    --sidebar-header-height: 56px;
+  }
+
   html.remote .topbar {
     height: 56px;
   }
@@ -1966,21 +1970,20 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .sidebar {
     position: fixed;
     z-index: 50;
-    top: 0;
+    top: max(8px, env(safe-area-inset-top));
     right: auto;
-    bottom: 0;
-    left: 0;
+    bottom: max(8px, var(--safe-bottom));
+    left: 8px;
     width: min(340px, 86vw);
     height: auto;
     margin-left: 0;
-    padding: max(8px, env(safe-area-inset-top)) 12px max(12px, var(--safe-bottom));
-    border-radius: 0 28px 28px 0;
+    padding: 8px 12px 12px;
+    border-radius: 28px;
     background: var(--lg-sidebar);
     backdrop-filter: var(--lg-blur);
     -webkit-backdrop-filter: var(--lg-blur);
     box-shadow:
-      inset -1px 0 0 var(--lg-border),
-      inset 0 1px 0 var(--lg-specular),
+      var(--glass-rim),
       20px 0 60px -12px rgba(0, 0, 0, 0.52);
     translate: 0 0;
     visibility: visible;
@@ -2068,10 +2071,6 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   /* New chat, at the drawer's bottom right, where the thumb reaches. */
-  html.remote .side-tools .side-compose.top {
-    display: none;
-  }
-
   html.remote .side-foot .side-compose.foot {
     display: inline-flex;
     margin-left: auto;

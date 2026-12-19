@@ -694,6 +694,7 @@ kbd {
 /* Sidebar */
 
 .sidebar {
+  --sidebar-header-height: 48px;
   position: relative;
   width: var(--sidebar-width);
   flex-shrink: 0;
@@ -709,36 +710,36 @@ kbd {
 
 /* Leave the window controls on the same clear row as the chat title.
  * The inset stays inside the measured width so resizing and hiding still line up. */
-html:not(.remote) .app {
+.app {
   background: var(--panel-main);
 }
 
-html:not(.remote) .app:has(> .main > .chat:not([hidden]), > .main > .welcome) {
+.app:has(> .main > .chat:not([hidden]), > .main > .welcome) {
   background: var(--chat-canvas);
 }
 
-html:not(.remote) .sidebar:not(.peek) {
-  margin-block: 48px 8px;
+.sidebar.docked:not(.peek) {
+  margin-block: var(--sidebar-header-height) 8px;
   border-left: 8px solid transparent;
   border-radius: 32px 24px 24px 32px / 24px;
   background-clip: padding-box;
   box-shadow: var(--glass-rim);
 }
 
-html:not(.remote) .sidebar:not(.peek) .sidebar-top {
-  margin-top: -48px;
+.sidebar.docked:not(.peek) .sidebar-top {
+  margin-top: calc(-1 * var(--sidebar-header-height));
 }
 
-html:not(.remote) .sidebar:not(.peek) .side-nav {
+.sidebar.docked:not(.peek) .side-nav {
   padding-top: 8px;
 }
 
-html:not(.remote) .sidebar-edge {
+.sidebar.docked .sidebar-edge {
   inset-block: 22px;
 }
 
 /*
- * What to do and where to go, each named (Sidebar.tsx, on the Mac): New chat,
+ * What to do and where to go, each named in the docked sidebar: New chat,
  * Open project, Files, Terminal, Browser, and Settings at the foot. A row's
  * key shows under the pointer; the open view is a raised tile.
  */
@@ -815,8 +816,8 @@ html:not(.remote) .sidebar-edge {
   box-shadow: var(--tile-edge);
 }
 
-/* The foot on the Mac: Settings, and the gear's other items behind ⋯. */
-.side-foot-mac {
+/* The docked footer: Settings, and the gear's other items behind ⋯. */
+.side-foot-docked {
   display: flex;
   align-items: center;
   gap: 2px;
@@ -827,20 +828,15 @@ html:not(.remote) .sidebar-edge {
   border-radius: var(--radius-pill);
 }
 
-.side-foot-mac .side-nav-row {
+.side-foot-docked .side-nav-row {
   flex: 1;
   min-width: 0;
 }
 
-.side-foot-mac .side-more {
+.side-foot-docked .side-more {
   width: 28px;
   height: 28px;
   border-radius: var(--radius-sm);
-}
-
-/* The glyphs along the foot are the phone's; on the Mac the rows above say the same. */
-html:not(.remote) .side-foot {
-  display: none;
 }
 
 /* The sidebar's right edge: dragged, it resizes the sidebar. */
@@ -873,7 +869,7 @@ html:not(.remote) .side-foot {
 
 /* The window buttons sit at its left (WINDOW_BUTTONS in main/look.ts). */
 .sidebar-top {
-  height: 48px;
+  height: var(--sidebar-header-height);
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -886,11 +882,7 @@ html:not(.remote) .side-foot {
   -webkit-app-region: no-drag;
 }
 
-/*
- * The top of the sidebar, as T3 Code's: one glass field to search the chats,
- * and beside it the two glyphs that begin something, a new chat and a new
- * project. Each glyph's tooltip names it.
- */
+/* Search and the project picker share a row in the drawer. */
 .side-tools {
   flex-shrink: 0;
   display: flex;
@@ -947,13 +939,13 @@ html:not(.remote) .side-foot {
   color: var(--text-muted);
 }
 
-/* On the Mac it sits under the rows, its glass lined up with their icons. */
-html:not(.remote) .sidebar-body > .sidebar-search {
+/* Search sits under the docked actions, aligned with their icons. */
+.sidebar-body > .sidebar-search {
   flex: 0 0 auto;
   margin-bottom: 4px;
 }
 
-html:not(.remote) .sidebar-search > svg {
+.sidebar.docked .sidebar-search > svg {
   width: 16px;
   height: 16px;
 }
@@ -978,11 +970,6 @@ html:not(.remote) .sidebar-search > svg {
   width: 30px;
   height: 30px;
   border-radius: var(--radius);
-}
-
-/* On the Mac New chat sits by the search; the foot's copy is for a phone (remote.css). */
-.side-compose.foot {
-  display: none;
 }
 
 /* The foot's glyphs: a touch smaller than the toolbar's, as a Mac's footer. */

@@ -815,7 +815,7 @@ export const Sidebar = memo(function Sidebar({
 
   return (
     <nav
-      className={`sidebar${open ? '' : ' closed'}${!open && peek ? ` peek ${peek}` : ''}${resizing ? ' resizing' : ''}`}
+      className={`sidebar${isDrawer ? '' : ' docked'}${open ? '' : ' closed'}${!open && peek ? ` peek ${peek}` : ''}${resizing ? ' resizing' : ''}`}
       inert={!open && peek !== 'in'}
       ref={navRef}
     >
@@ -838,28 +838,15 @@ export const Sidebar = memo(function Sidebar({
       </div>
       {/* The Settled sheet rises over everything between the top bar and the footer. */}
       <div className="sidebar-body">
-        {window.api.remote ? (
-          /* On a phone: the search, and beside it Choose project and New chat. */
+        {isDrawer ? (
           <div className="side-tools">
             {search}
             {/* The project picker, to start a chat in another project. */}
             <button className="icon-btn side-tool" title="Choose project" onClick={onPickProject}>
               <FolderPlusIcon width={17} height={17} />
             </button>
-            {/* Beside the search on a wide screen; in the drawer it moves to the bottom right. */}
-            <button
-              className="icon-btn side-tool side-compose top"
-              title={`New chat (${shortcut('N')}) — hold or right-click to pick project`}
-              {...newChatPress}
-            >
-              <ComposeIcon width={17} height={17} />
-            </button>
           </div>
         ) : (
-          /*
-           * On the Mac: what to do and where to go, each named, with its key;
-           * then the search over the chats.
-           */
           <>
             <div className="side-nav">
               <button
@@ -873,11 +860,13 @@ export const Sidebar = memo(function Sidebar({
               </button>
               <button
                 className="side-nav-row"
-                onClick={() => window.api.addProject(shownProfile.id)}
+                onClick={
+                  window.api.remote ? onPickProject : () => window.api.addProject(shownProfile.id)
+                }
               >
                 <FolderPlusIcon />
                 <span>Open project</span>
-                <kbd>{shortcut('O')}</kbd>
+                {!window.api.remote && <kbd>{shortcut('O')}</kbd>}
               </button>
               {PLACES.map((place) => (
                 <button
@@ -954,21 +943,17 @@ export const Sidebar = memo(function Sidebar({
               icon: theme.dark ? <SunIcon /> : <MoonIcon />,
               onSelect: theme.toggle
             },
-            // On the Mac, Settings has its own row beside the ⋯.
-            ...(window.api.remote
+            // The drawer puts Settings in the gear menu.
+            ...(isDrawer
               ? [{ name: 'Settings', icon: <SettingsIcon />, onSelect: () => onShow('settings') }]
               : [])
           ]}
         />
       )}
-      {/*
-       * The foot of the sidebar, as T3 Code's: the settings gear and the views
-       * used most, as glyphs, and above them the settled chats a newer release.
-       */}
       <div className="sidebar-footer">
         {update && <UpdateButton version={update} />}
-        {!window.api.remote && (
-          <div className="side-foot-mac">
+        {!isDrawer ? (
+          <div className="side-foot-docked">
             <button
               className={`side-nav-row${view === 'settings' ? ' on' : ''}`}
               aria-pressed={view === 'settings'}
@@ -976,7 +961,7 @@ export const Sidebar = memo(function Sidebar({
             >
               <SettingsIcon />
               <span>Settings</span>
-              <kbd>{shortcut(',')}</kbd>
+              {!window.api.remote && <kbd>{shortcut(',')}</kbd>}
             </button>
             <button
               className={`icon-btn side-more${more ? ' on' : ''}`}
@@ -988,37 +973,38 @@ export const Sidebar = memo(function Sidebar({
               <DotsIcon width={16} height={16} />
             </button>
           </div>
-        )}
-        <div className="side-foot">
-          <button
-            className={`icon-btn side-tool${more || MORE_VIEWS.includes(view) ? ' on' : ''}`}
-            title="Settings and more"
-            aria-haspopup="menu"
-            aria-expanded={Boolean(more)}
-            onClick={(e) => setMore(more ? undefined : { below: e.currentTarget, align: 'left' })}
-          >
-            <SettingsIcon width={17} height={17} />
-          </button>
-          {PLACES.map((place) => (
+        ) : (
+          <div className="side-foot">
             <button
-              key={place.view}
-              className={`icon-btn side-tool${view === place.view ? ' on' : ''}`}
-              title={place.name}
-              aria-pressed={view === place.view}
-              onClick={() => onShow(place.view)}
+              className={`icon-btn side-tool${more || MORE_VIEWS.includes(view) ? ' on' : ''}`}
+              title="Settings and more"
+              aria-haspopup="menu"
+              aria-expanded={Boolean(more)}
+              onClick={(e) => setMore(more ? undefined : { below: e.currentTarget, align: 'left' })}
             >
-              {place.icon}
+              <SettingsIcon width={17} height={17} />
             </button>
-          ))}
-          {/* A phone's New chat, at the foot's far end, where the thumb is. Tap for current project, hold to pick another. */}
-          <button
-            className="icon-btn side-tool side-compose foot"
-            title={`New chat (${shortcut('N')}) — hold to pick project`}
-            {...newChatPress}
-          >
-            <ComposeIcon width={17} height={17} />
-          </button>
-        </div>
+            {PLACES.map((place) => (
+              <button
+                key={place.view}
+                className={`icon-btn side-tool${view === place.view ? ' on' : ''}`}
+                title={place.name}
+                aria-pressed={view === place.view}
+                onClick={() => onShow(place.view)}
+              >
+                {place.icon}
+              </button>
+            ))}
+            {/* A phone's New chat, at the foot's far end, where the thumb is. Tap for current project, hold to pick another. */}
+            <button
+              className="icon-btn side-tool side-compose foot"
+              title={`New chat (${shortcut('N')}) — hold to pick project`}
+              {...newChatPress}
+            >
+              <ComposeIcon width={17} height={17} />
+            </button>
+          </div>
+        )}
       </div>
     </nav>
   )
