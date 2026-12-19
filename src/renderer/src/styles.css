@@ -707,6 +707,36 @@ kbd {
   font-size: 13px;
 }
 
+/* Leave the window controls on the same clear row as the chat title.
+ * The inset stays inside the measured width so resizing and hiding still line up. */
+html:not(.remote) .app {
+  background: var(--panel-main);
+}
+
+html:not(.remote) .app:has(> .main > .chat:not([hidden]), > .main > .welcome) {
+  background: var(--chat-canvas);
+}
+
+html:not(.remote) .sidebar:not(.peek) {
+  margin-block: 48px 8px;
+  border-left: 8px solid transparent;
+  border-radius: 32px 24px 24px 32px / 24px;
+  background-clip: padding-box;
+  box-shadow: var(--glass-rim);
+}
+
+html:not(.remote) .sidebar:not(.peek) .sidebar-top {
+  margin-top: -48px;
+}
+
+html:not(.remote) .sidebar:not(.peek) .side-nav {
+  padding-top: 8px;
+}
+
+html:not(.remote) .sidebar-edge {
+  inset-block: 22px;
+}
+
 /*
  * What to do and where to go, each named (Sidebar.tsx, on the Mac): New chat,
  * Open project, Files, Terminal, Browser, and Settings at the foot. A row's
