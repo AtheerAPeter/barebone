@@ -402,7 +402,8 @@ export function SettingsView({
       group: 'Connections',
       name: 'Remote link',
       summary: 'Use chats from a browser on your phone or another computer.',
-      keywords: 'remote zrok cloudflare tunnel phone browser pair qr link devices',
+      keywords:
+        'remote zrok cloudflare tunnel phone browser pair qr link devices Mac control screen sharing',
       icon: <GlobeIcon />,
       // Through the link, its line under the name is this browser's, with Sign out.
       control: remoteClient ? undefined : remote ? (

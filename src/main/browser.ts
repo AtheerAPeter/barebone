@@ -107,12 +107,15 @@ function uniquePath(folder: string, fileName: string): string {
 }
 
 /**
- * Where a page waits out of sight: left of the window, at its size. Pages are
+ * Where a page waits out of sight: right of the window, at its size. Pages are
  * parked rather than hidden because Chromium sends no mouse input to a page
  * that was never shown, and pages of background chats must stay clickable.
+ * A parked page can be drawn bigger than its view, out from the view's top
+ * left, while Chromium resizes it for a capture or lays it out at a new size.
+ * Left of the window, that part showed over the sidebar; here it grows away.
  */
-function parked(bounds: Electron.Rectangle): Electron.Rectangle {
-  return { ...bounds, x: -bounds.width - 100 }
+function parked(bounds: Electron.Rectangle, windowWidth: number): Electron.Rectangle {
+  return { ...bounds, x: windowWidth + 100 }
 }
 
 /**
@@ -378,6 +381,8 @@ export class BuiltinBrowser {
         for (const chatId of this.chats.keys()) this.onChatChanged?.(chatId)
       })
     }
+    // Parked pages wait right of the window (see parked), so a wider window would show them.
+    window.on('resize', () => this.layout())
   }
 
   /** A profile's session, set up for pages the first time it is used. */
@@ -561,7 +566,7 @@ export class BuiltinBrowser {
     })
     // Closed by the page itself (window.close()) or with the rest of the browser.
     contents.once('destroyed', () => this.removeTab(chatId, tab))
-    view.setBounds(parked(this.pageArea))
+    view.setBounds(parked(this.pageArea, this.window.getContentSize()[0]))
     this.window.contentView.addChildView(view)
     browser.tabs.push(tab)
     if (options.activate || !browser.active) browser.active = tab
@@ -863,6 +868,7 @@ export class BuiltinBrowser {
    * each page at the size it has there.
    */
   private layout(): void {
+    const windowWidth = this.window.getContentSize()[0]
     for (const [chatId, browser] of this.chats) {
       for (const tab of browser.tabs) {
         const size = this.sizeOf(chatId, tab)
@@ -872,7 +878,7 @@ export class BuiltinBrowser {
           chatId === this.activeChat &&
           tab === browser.active &&
           !this.panelHidden
-        tab.view.setBounds(tab.shown ? bounds : parked(bounds))
+        tab.view.setBounds(tab.shown ? bounds : parked(bounds, windowWidth))
         this.updateThrottling(chatId, tab)
         // A page at a set size is scaled anew as the panel changes size; one
         // not loaded yet gets its scale as it loads.

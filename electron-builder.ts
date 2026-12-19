@@ -73,7 +73,7 @@ const config: Configuration = {
       '!node_modules/serve-sim/dist/*.{js,cjs}',
       '!node_modules/node-pty/prebuilds/{linux,win32}-*/**'
     ],
-    asarUnpack: ['node_modules/serve-sim/dist/native/**'],
+    asarUnpack: ['node_modules/serve-sim/dist/native/**', 'out/main/mac-input.node'],
     // Signed with a self-signed certificate in the login keychain of the Mac that
     // builds releases. macOS remembers a privacy grant (Desktop, microphone) by the
     // signature's designated requirement: an ad-hoc one is the build's hash, so each

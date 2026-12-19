@@ -2544,6 +2544,95 @@ img.project-icon {
   gap: 8px;
 }
 
+/*
+ * A chat whose messages are still coming: the shape of a message and its answer, breathing.
+ * It waits a moment first, since a chat read before shows at once.
+ */
+.chat-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 8px;
+  animation:
+    fade-in 0.2s ease-out 0.15s both,
+    chat-loading 1.4s ease-in-out 0.35s infinite;
+}
+
+.chat-loading > span {
+  height: 12px;
+  background: var(--fill-strong);
+  border-radius: 6px;
+}
+
+.chat-loading > .mine {
+  align-self: flex-end;
+  width: 56%;
+  height: 40px;
+  margin-bottom: 6px;
+  border-radius: var(--radius-xl);
+}
+
+@keyframes chat-loading {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-loading {
+    animation: fade-in 0.2s ease-out 0.15s both;
+  }
+}
+
+/* The answers that hold from now on: under the keys, as plain words. */
+.ask-lasting {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 16px;
+}
+
+.ask-quiet {
+  padding: 4px 0;
+  background: none;
+  border: 0;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ask-quiet:hover:not(:disabled) {
+  color: var(--text);
+}
+
+/* Once one answer is picked, the others step back and it pulses until the agent has it. */
+.ask-card button:disabled:not(.answering) {
+  opacity: 0.35;
+}
+
+.ask-card button.answering {
+  animation: answering 1s ease-in-out infinite;
+}
+
+@keyframes answering {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* A request answered just now settles into its line. */
+.resolved.settling {
+  animation: appear 0.25s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ask-card button.answering,
+  .resolved.settling {
+    animation: none;
+  }
+}
+
 /* A form the agent asks the user to fill in: its options as rows to pick. */
 .form-field {
   display: grid;

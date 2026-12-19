@@ -7,6 +7,7 @@ import {
 } from '../../shared/types'
 import type { BuiltinBrowser } from '../browser'
 import { endSession, newPairingCode } from './auth'
+import { mac } from './mac'
 import { RemoteBrowser } from './browser'
 import { HEADLESS, loadConfig, saveConfig } from './config'
 import { handle, MAC_ONLY, type Caller } from './registry'
@@ -54,11 +55,26 @@ export class RemoteLink {
     private host: {
       state(): AppState
       statusChanged(status: RemoteStatus): void
+      cancel(chatId: string): void
     }
   ) {}
 
   /** Register Settings' requests, and open the link if it was open when the app quit. */
   start(browser: BuiltinBrowser): void {
+    if (process.platform === 'darwin' && !HEADLESS) {
+      mac.register({
+        paired: (caller) => this.sessionOf(caller),
+        valid: (id) => this.link === 'online' && loadConfig().sessions.some((s) => s.id === id),
+        running: (id) => this.host.state().chats.find((c) => c.id === id)?.running,
+        cancel: (id) => {
+          if (this.host.state().chats.some((c) => c.id === id && c.running)) this.host.cancel(id)
+        },
+        changed: () => {
+          this.changed()
+          this.event('mac:changed', [])
+        }
+      })
+    }
     this.browser = new RemoteBrowser(browser, {
       // A chat's browser, or the user's own (Browser in the sidebar).
       chatExists: (chatId) => {
@@ -150,6 +166,7 @@ export class RemoteLink {
   }
 
   async stop(): Promise<void> {
+    mac.revoke()
     if (this.awake !== undefined) powerSaveBlocker.stop(this.awake)
     this.awake = undefined
     await this.tunnel?.stop()
@@ -165,6 +182,10 @@ export class RemoteLink {
       ready: this.ready(),
       on: Boolean(config.on),
       browser: config.browser === true,
+      mac:
+        process.platform === 'darwin' && !HEADLESS
+          ? { device: mac.allowed, active: mac.active }
+          : undefined,
       link: this.link,
       url: this.link === 'online' ? this.url : undefined,
       error: this.link === 'error' ? this.error : undefined,
@@ -183,10 +204,12 @@ export class RemoteLink {
   }
 
   private changed(): void {
+    if (mac.allowed && !loadConfig().sessions.some((s) => s.id === mac.allowed)) mac.revoke()
     this.host.statusChanged(this.status())
   }
 
   private setLink(link: RemoteStatus['link'], error?: string): void {
+    if (link !== 'online') mac.revoke()
     this.link = link
     this.error = error
     this.changed()

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { isHarnessAgent, type Chat, type WaitingMessage } from '../../../shared/types'
+import type { Unsent } from '../lib/outbox'
 import { elapsed } from '../lib/time'
 import { ClockIcon, ListIcon } from './icons'
 import { RowMenu, type RowMenuItem } from './RowMenu'
@@ -9,15 +10,19 @@ import { RowMenu, type RowMenuItem } from './RowMenu'
  * top edge until they join the chat. Each row says what it waits for: a
  * steer the agent takes at once ("Steering in"), the step the agent is on,
  * or for a queued one the turn's end. A queued one can steer instead, and
- * one held by a step can end it to go in now.
+ * one held by a step can end it to go in now. Through the remote link, a
+ * message the Mac has been slow to take shows here too, as sending.
  */
 export function WaitingStrip({
   chat,
   messages,
+  sending,
   onEdit
 }: {
   chat: Chat
   messages: WaitingMessage[]
+  /** Messages the Mac does not have yet, through the remote link (lib/outbox.ts). */
+  sending: Unsent[]
   /** Take the message back into the composer to edit it. */
   onEdit: (id: string) => void
 }): React.JSX.Element {
@@ -114,6 +119,17 @@ export function WaitingStrip({
           </div>
         )
       })}
+      {sending.map((message) => (
+        <div className="waiting-row" key={message.id}>
+          <span className="spinner" />
+          <span className="waiting-body">
+            <span className="waiting-text" title={message.text}>
+              {message.text || message.attachments.map((a) => a.name).join(', ')}
+            </span>
+            <span className="waiting-state shimmer">Sending</span>
+          </span>
+        </div>
+      ))}
     </div>
   )
 }

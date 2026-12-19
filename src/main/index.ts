@@ -2,6 +2,7 @@
 import './former-name'
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeTheme, protocol } from 'electron'
 import { handle, handleAs, listen, MAC_ONLY, onCallerGone, type Caller } from './remote/registry'
+import { mac } from './remote/mac'
 import { HEADLESS } from './remote/config'
 import { Terminals } from './terminals'
 import { registerFileManager } from './file-manager'
@@ -154,7 +155,8 @@ function send(channel: string, ...args: unknown[]): boolean {
 /** This app in a browser anywhere, through zrok (remote/index.ts). */
 const remote = new RemoteLink({
   state: () => store.getState(),
-  statusChanged: (status) => send('remote:status', status)
+  statusChanged: (status) => send('remote:status', status),
+  cancel: (chatId) => void cancelChat(chatId).catch(console.error)
 })
 
 /** The user's shells (terminals.ts), shown in the window and on the remote link's pages. */
@@ -278,6 +280,7 @@ const agents = new AgentManager(
     },
     commands: (chatId: string, commands: AgentCommand[]) => send('chat:commands', chatId, commands),
     turnEnded: (chatId, end) => {
+      mac.endTurn(chatId)
       flushStreamItem(chatId)
       streamCoalesce.delete(chatId)
       telegram.turnEnded(chatId, end)
@@ -310,6 +313,7 @@ const routines = new Routines((chatId, note) => agents.runRoutine(chatId, note),
 
 /** Stop a chat's turn, as its Stop button does: what it says out loud stops too. */
 function cancelChat(chatId: string): Promise<void> {
+  mac.endTurn(chatId)
   speech.stop(chatId)
   return agents.cancel(chatId)
 }
@@ -1237,9 +1241,14 @@ function registerIpc(browser: BuiltinBrowser): void {
   // Fire and forget: progress arrives through chat:item and state:changed events.
   handle(
     'chat:send',
-    (chatId: string, text: string, attachments?: Attachment[], queued?: boolean) => {
-      void agents.send(chatId, text, attachments, undefined, false, undefined, queued === true)
-    }
+    (chatId: string, text: string, attachments?: Attachment[], queued?: boolean, id?: string) =>
+      agents.sendOnce(
+        chatId,
+        text,
+        attachments,
+        queued === true,
+        typeof id === 'string' ? id : undefined
+      )
   )
   handle(
     'files:pick',

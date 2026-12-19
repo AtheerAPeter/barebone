@@ -12,6 +12,8 @@ import type { AppState, Chat, Project } from './types'
 export type ClientMessage =
   | { t: 'call'; id: number; ch: string; args: unknown[] }
   | { t: 'send'; ch: string; args: unknown[] }
+  /** Asks whether the socket still reaches the Mac; answered with a pong. */
+  | { t: 'ping' }
 
 /** The changes since the last state the page was sent. */
 export interface StatePatch {
@@ -34,6 +36,7 @@ export type ServerMessage =
   | { t: 'state'; patch: StatePatch }
   | { t: 'ret'; id: number; value?: unknown; error?: string }
   | { t: 'ev'; ch: string; args: unknown[] }
+  | { t: 'pong' }
 
 const CHUNK = 0x8000
 

@@ -12,6 +12,7 @@ import {
   type Prompt
 } from '../../shared/types'
 import { Sidebar, type View } from './components/Sidebar'
+import { useMacControl } from './remote/MacControl'
 import { ChatView } from './components/ChatView'
 import { WorkspaceChip } from './components/Workspaces'
 import { BotAvatar } from './components/BotAvatar'
@@ -289,6 +290,9 @@ export default function App(): React.JSX.Element {
   // A bot's chat shows its dashboard or memory in its place until the user goes back to it.
   const [botPane, setBotPane] = useState<{ chatId: string; pane: BotPaneName }>()
   const pane: BotPaneName = bot && botPane && botPane.chatId === chat?.id ? botPane.pane : 'chat'
+  const macControl = useMacControl(
+    view === 'chat' && pane === 'chat' && !codeOpen && !remoteBrowserOpen ? chat?.id : undefined
+  )
   /**
    * A chat on a phone through the link: Chats and New chat sit under the
    * composer, where the thumb reaches, instead of in the top bar.
@@ -660,6 +664,7 @@ export default function App(): React.JSX.Element {
               {/* On a phone the code panel covers the screen, so only a chat opens it. */}
               {!(drawer && view !== 'chat') && (
                 <div className="topbar-actions">
+                  {macControl.button}
                   <button
                     className={`icon-btn${codeOpen ? ' on' : ''}`}
                     title="Source control and walkthroughs"
@@ -698,6 +703,7 @@ export default function App(): React.JSX.Element {
               )}
             </header>
           )}
+          {macControl.panel}
           {botTabs && narrowBar && <div className="bot-tabs-row">{botTabs}</div>}
           {view === 'skills' ? (
             <Suspense fallback={null}>

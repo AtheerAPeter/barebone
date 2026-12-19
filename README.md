@@ -12,6 +12,18 @@
 
 ---
 
+### Mac control from your phone
+
+On macOS, go to **Settings → Connections → Remote link**, pair a browser, then choose **Allow Mac control** next to its name. Grant Barebone Accessibility and Screen Recording when prompted. Reopen the app if macOS asks, then enable the device again. Keep the Mac awake, unlocked and connected.
+
+On that device, open an idle chat with a vision model that supports Barebone's chat tools. Tap the desktop icon, choose **Start sharing**, and try "Open Calculator and work out 42 × 17." Tap the live circle in the toolbar for full screen. Pinch to zoom and drag to pan. The Mac tool clicks, double-clicks, scrolls, types and presses shortcuts without asking. Other agent tools keep their usual permissions.
+
+Barebone refuses some steps outright and tells the chat why: anything in Barebone itself, in Terminal, iTerm, Warp, Ghostty, Script Editor, Automator or Shortcuts, in Passwords, Keychain Access or System Settings, in password, Touch ID, permission or Gatekeeper prompts, and in password fields. It also refuses clicks on buttons labelled as payments (Pay, Buy, Checkout, Kaufen, Bestellen and similar), log out, lock, Force Quit, emptying the Trash and moving files to the Trash in Finder. The agent is told to ask in the chat before it sends, posts or deletes anything.
+
+**Stop** ends the session and cancels the current turn. Leaving the chat, disconnecting or reaching ten minutes ends sharing without cancelling the chat. **⌃ ⇧ ⌘ Esc** on the Mac revokes the device grant. Locking, sleeping, quitting or turning off the remote link revokes it too. Keep sensitive windows and notifications off the display. The model receives full-screen snapshots as tool results, which can stay in the chat and provider history. Use a private chat and only pair devices you trust.
+
+Mac builds use the Xcode command line tools and the Node headers installed alongside Node to compile the native input module.
+
 Barebone has no model providers and no API keys of its own. It starts the CLIs you already have installed, talks to them over the [Agent Client Protocol](https://agentclientprotocol.com) (`opencode acp`, `cline --acp`, `cmd acp`), and shows whatever models they report. Codex and Claude Code have no ACP mode of their own, so the app runs them through the ACP adapters their makers co-maintain, [codex-acp](https://github.com/agentclientprotocol/codex-acp) and [claude-agent-acp](https://github.com/agentclientprotocol/claude-agent-acp). The adapters come with the app and run your own `codex` and `claude`, so there is nothing else to install for them. If a model works in your terminal, it works here.
 
 The exceptions are **Command Code API**, **OpenCode API** and **Cline API**. For these the app runs its own small agent, modeled on [pi](https://github.com/earendil-works/pi): four tools (read, bash, edit, write), opencode's Exa web search, and the browser panel. Web search works without a key on Exa's free tier; add your own Exa API key in Settings (⌘,) to use your Exa account. It calls each provider's API directly with the login its CLI already saved: `cmd login`, `opencode auth login` (Zen and Go) or `cline auth` (usage billing and ClinePass). Model lists come from the providers live, so new models show up without an update. The free models of OpenCode and Cline are not listed: both serve them only to their own apps.
@@ -60,13 +72,13 @@ The app reads the bot's messages by asking Telegram for them (long polling), so 
 
 ## Keyboard shortcuts
 
-| Shortcut | Action |
-|---|---|
-| ⌘N | New chat |
-| ⌘O | Open project folder |
-| ⌃⌘S | Show or hide the sidebar |
-| ⌘B | Show or hide the browser |
-| Enter / Shift+Enter | Send / new line |
+| Shortcut            | Action                   |
+| ------------------- | ------------------------ |
+| ⌘N                  | New chat                 |
+| ⌘O                  | Open project folder      |
+| ⌃⌘S                 | Show or hide the sidebar |
+| ⌘B                  | Show or hide the browser |
+| Enter / Shift+Enter | Send / new line          |
 
 ## Install
 
@@ -81,6 +93,7 @@ It downloads the latest release, installs Barebone in Applications and opens it.
 Or download the `.dmg` from [Releases](https://github.com/AtheerAPeter/barebone/releases/latest) and drag Barebone to Applications. The app isn't notarized by Apple, so the first launch from a browser download is blocked: click **Done**, then **System Settings → Privacy & Security → Open Anyway** (once).
 
 Apple Silicon only. You also need at least one agent installed and signed in:
+
 - opencode (1 or 2): `curl -fsSL https://opencode.ai/install | bash`, then `opencode auth login`. OpenCode API follows the opencode you have installed: opencode 2 keeps its keys in its database and reads its config in its own order, opencode 1 keeps them in `auth.json`.
 - Cline: `npm i -g cline`, then `cline auth`
 - Command Code (1.74 or newer): `npm i -g command-code`, then `cmd login`. Command Code API uses the same login; its API access needs a GOAT plan or higher. OpenCode API and Cline API use the opencode and Cline logins above.

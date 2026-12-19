@@ -32,6 +32,7 @@ import type {
   Project,
   Prompt,
   RecordingRequest,
+  MacPreview,
   RemoteBrowserView,
   RemotePairing,
   RemoteStatus,
@@ -256,6 +257,19 @@ export function makeApi(t: Transport) {
       setBrowser: (on: boolean): Promise<void> => invoke('remote:setBrowser', on)
     },
 
+    mac: {
+      permissions: (): Promise<{ input: boolean; screen: boolean }> => invoke('mac:permissions'),
+      allow: (device: string | null): Promise<void> => invoke('mac:allow', device),
+      revoke: (): Promise<void> => invoke('mac:revoke'),
+      available: (): Promise<boolean> => invoke('mac:available'),
+      onChanged: (listener: () => void) => on('mac:changed', listener),
+      start: (id: string): Promise<void> => invoke('mac:start', id),
+      heartbeat: (id: string): void => send('mac:heartbeat', id),
+      preview: (id: string, compact: boolean): Promise<MacPreview> =>
+        invoke('mac:preview', id, compact),
+      stop: (id: string, explicit = false): Promise<void> => invoke('mac:stop', id, explicit)
+    },
+
     /**
      * A chat's browser tab, live, in a browser through the remote link
      * (main/remote/browser.ts), while Settings on the Mac allow it. Points are
@@ -358,13 +372,17 @@ export function makeApi(t: Transport) {
     getMessages: (chatId: string): Promise<ChatItem[]> => invoke('chat:messages', chatId),
     setAgent: (chatId: string, agent: AgentId, settings: Record<string, string>): Promise<void> =>
       invoke('chat:setAgent', chatId, agent, settings),
-    /** `queued`: to a working chat, wait for its turn to end instead of steering it. */
+    /**
+     * `queued`: to a working chat, wait for its turn to end instead of steering it.
+     * `id`: the ID the message gets. Sent again with the same one, it is taken once.
+     */
     send: (
       chatId: string,
       text: string,
       attachments: Attachment[] = [],
-      queued = false
-    ): Promise<void> => invoke('chat:send', chatId, text, attachments, queued),
+      queued = false,
+      id?: string
+    ): Promise<void> => invoke('chat:send', chatId, text, attachments, queued, id),
     /** Choose files to attach with the system file picker. */
     pickFiles: (): Promise<Attachment[]> => invoke('files:pick'),
     /** A small preview of an image file, as a data URL; null when it cannot be read. */

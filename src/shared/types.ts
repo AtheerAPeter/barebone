@@ -481,6 +481,12 @@ export interface TelegramStatus {
   error?: string
 }
 
+/** A picture of the Mac's main display while it is shared, and when sharing ends. */
+export interface MacPreview {
+  jpeg: string
+  until: number
+}
+
 /**
  * The remote link (main/remote): Barebone in a browser, through a tunnel:
  * zrok, or on a server a Cloudflare tunnel. `ready` says whether the tunnel
@@ -488,6 +494,8 @@ export interface TelegramStatus {
  * on. Devices are paired by a QR code and listed newest first.
  */
 export interface RemoteStatus {
+  /** Only the Mac sees the grant. It is never stored on disk. */
+  mac?: { device?: string; active: boolean }
   tunnel: 'zrok' | 'cloudflare'
   ready: boolean
   on: boolean

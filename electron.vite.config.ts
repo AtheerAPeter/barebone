@@ -1,9 +1,47 @@
-import { resolve } from 'path'
+import { execFileSync } from 'node:child_process'
+import { dirname, resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   main: {
+    plugins: [
+      {
+        name: 'barebone-mac-input',
+        writeBundle({ dir }) {
+          if (process.platform !== 'darwin' || !dir) return
+          const source = resolve('src/main/remote/mac-input.m')
+          this.addWatchFile(source)
+          execFileSync('/usr/bin/clang', [
+            '-bundle',
+            '-undefined',
+            'dynamic_lookup',
+            '-fobjc-arc',
+            '-O2',
+            '-framework',
+            'AppKit',
+            '-framework',
+            'Carbon',
+            '-framework',
+            'CoreGraphics',
+            '-framework',
+            'ScreenCaptureKit',
+            '-I',
+            resolve(dirname(process.execPath), '../include/node'),
+            source,
+            '-o',
+            resolve(dir, 'mac-input.node')
+          ])
+          // Check the actual binary in a fresh process, including on watch rebuilds.
+          execFileSync(process.execPath, [
+            '-e',
+            "const driver = require(process.argv[1]); for (const name of ['front', 'capturePermission', 'checkDisplays', 'context', 'perform']) " +
+              "if (typeof driver[name] !== 'function') throw new Error('Missing Mac input method ' + name)",
+            resolve(dir, 'mac-input.node')
+          ])
+        }
+      }
+    ],
     // ws (the remote link's socket, main/remote/server.ts) tries its optional
     // native helpers, bufferutil and utf-8-validate, in a try. Bundled, a
     // missing one becomes an empty module that loads without failing, and the

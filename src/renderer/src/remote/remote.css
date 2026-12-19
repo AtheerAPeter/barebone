@@ -8,10 +8,8 @@
 /*
  * The page is what the phone shows, and never scrolls itself (viewport.ts):
  * - in a browser tab, the space between its bars (100dvh);
- * - installed on the Home Screen, the whole screen (100lvh). iOS 26 draws such
- *   an app from the top of the screen but makes every other measure of it a
- *   status bar shorter (innerHeight, the visual viewport, dvh, a fixed
- *   element's inset: 0), which left a band under the app;
+ * - on the Home Screen, the visible viewport. Older installations with a
+ *   translucent status bar extend under it, up to the full screen height;
  * - with the keyboard up, what is above the keys (--above-keyboard).
  * Sheets and menus take their most height as a share of it (--page-height).
  * What sits on the bottom edge keeps clear of the home indicator
@@ -28,7 +26,23 @@ html.remote.keyboard-open {
 
 @media (display-mode: standalone) {
   html.remote {
-    --page-height: var(--above-keyboard, 100lvh);
+    --page-height: var(--above-keyboard, min(100lvh, 100dvh + env(safe-area-inset-top, 0px)));
+  }
+
+  /* WebKit can use the opaque toolbar itself for the status bar colour. */
+  html.remote .topbar {
+    position: sticky;
+    top: 0;
+  }
+
+  html.remote .topbar,
+  html.remote .topbar *,
+  html.remote .topbar::before,
+  html.remote .topbar::after,
+  html.remote .connection-bar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    filter: none !important;
   }
 }
 
@@ -36,7 +50,9 @@ html.remote,
 html.remote body,
 html.remote #root {
   height: var(--page-height);
-  overflow: hidden;
+  /* clip, not hidden: a hidden box can still be scrolled (by focus, or by what opens off
+     the screen's edge), and the whole page then sits a few pixels aside. */
+  overflow: clip;
   overscroll-behavior: none;
 }
 
@@ -127,12 +143,40 @@ html.remote {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: var(--menu);
-  backdrop-filter: var(--glass-blur);
+  background: var(--panel-main);
   box-shadow: var(--menu-shadow);
   font-size: 13px;
   color: var(--text-soft);
   white-space: nowrap;
+  animation: connection-in 0.45s var(--spring, cubic-bezier(0.22, 1, 0.36, 1));
+}
+
+.connection-bar > svg {
+  color: var(--ok);
+}
+
+.connection-bar.leaving {
+  animation: connection-out 0.25s ease-in forwards;
+}
+
+@keyframes connection-in {
+  from {
+    transform: translateY(-64px);
+  }
+}
+
+@keyframes connection-out {
+  to {
+    transform: translateY(-64px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connection-bar,
+  .connection-bar.leaving {
+    animation: none;
+  }
 }
 
 /*
@@ -1069,6 +1113,30 @@ html.remote .remote-browser.wide .rb-notice {
     height: 34px;
   }
 
+  /* The two answers: keys a thumb cannot miss, side by side. */
+  html.remote .ask-keys {
+    flex-wrap: nowrap;
+  }
+
+  html.remote .ask-keys > .btn {
+    flex: 1;
+    min-width: 0;
+    height: 48px;
+    border-radius: 24px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  html.remote .ask-lasting {
+    justify-content: center;
+    gap: 0 20px;
+  }
+
+  html.remote .ask-quiet {
+    min-height: 44px;
+    font-size: 14px;
+  }
+
   html.remote .ask-tool,
   html.remote .ask-args {
     font-size: 13.5px;
@@ -1855,7 +1923,7 @@ html.remote .remote-browser.wide .rb-notice {
   /*
    * Native iOS 26 navigation header: no harsh dividing line, airy left-aligned
    * title with a quiet borderless project subtitle underneath, and the right-hand
-   * toolbar actions grouped inside one floating Liquid Glass capsule.
+   * toolbar actions grouped inside one capsule.
    */
   html.remote .topbar {
     background: var(--panel-main);
@@ -1935,8 +2003,6 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 2px;
     border-radius: var(--radius-pill);
     background: var(--lg-pill);
-    backdrop-filter: var(--lg-pill-blur);
-    -webkit-backdrop-filter: var(--lg-pill-blur);
     box-shadow:
       inset 0 1px 0 var(--lg-specular),
       var(--lg-rim);

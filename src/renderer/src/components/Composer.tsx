@@ -34,6 +34,7 @@ import { addPrompt } from '../../../shared/prompt-history'
 import { getCachedHistory, setCachedHistory } from '../lib/chat-cache'
 import { LevelMeter } from './LevelMeter'
 import { LimitsMeter } from './LimitsMeter'
+import { sendKept, useUnsent } from '../lib/outbox'
 import { writePref } from '../lib/prefs'
 import { TALK_KEY } from '../lib/platform'
 import { useVoiceInput, type VoiceState } from '../lib/voice'
@@ -393,6 +394,12 @@ export const Composer = memo(function Composer({
   }, [resize])
 
   const [attachments, setAttachments] = useState<Attachment[]>([])
+  /** This chat's messages that the Mac has been slow to take, through the remote link. */
+  const unsent = useUnsent()
+  const sending = useMemo(
+    () => unsent.filter((m) => m.chatId === chat.id && m.slow),
+    [unsent, chat.id]
+  )
   /** Why files could not be sent to the Mac, through the remote link. */
   const [uploadError, setUploadError] = useState<string>()
   const [dragging, setDragging] = useState(false)
@@ -437,7 +444,10 @@ export const Composer = memo(function Composer({
   /** Send what is written. `queued`: to a working chat, it follows the turn instead of steering it. */
   function submit(queued = false): void {
     if (!canSend) return
-    window.api.send(chat.id, text.trim(), attachments, queued)
+    // Through the remote link the connection can be gone without a sign: the message is kept
+    // until the Mac has it.
+    if (window.api.remote) sendKept(chat.id, text.trim(), attachments, queued)
+    else window.api.send(chat.id, text.trim(), attachments, queued)
     setHistory((current) => {
       const next = addPrompt(current, text)
       setCachedHistory(chat.projectId, next)
@@ -639,8 +649,13 @@ export const Composer = memo(function Composer({
 
   return (
     <>
-      {chat.waitingMessages && (
-        <WaitingStrip chat={chat} messages={chat.waitingMessages} onEdit={editWaiting} />
+      {(chat.waitingMessages || sending.length > 0) && (
+        <WaitingStrip
+          chat={chat}
+          messages={chat.waitingMessages ?? []}
+          sending={sending}
+          onEdit={editWaiting}
+        />
       )}
       <div
         className={`composer${expanded ? ' expanded' : ''}${dragging ? ' dragging' : ''}${voice.state !== 'idle' ? ' listening' : ''}`}

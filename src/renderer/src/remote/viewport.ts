@@ -9,6 +9,14 @@
  * field being typed into, which would push the header behind the notch.
  */
 export function followViewport(): void {
+  // Older iOS Home Screen icons keep the translucent status bar they were
+  // installed with. Let iOS reserve that area instead of drawing the chat
+  // under its blur. The matching CSS safe-area inset then becomes zero.
+  if ('standalone' in navigator && navigator.standalone) {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
+    if (meta) meta.content = meta.content.replace('viewport-fit=cover', 'viewport-fit=contain')
+  }
+
   const viewport = window.visualViewport
   if (!viewport) return
   const root = document.documentElement

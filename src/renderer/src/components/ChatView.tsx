@@ -369,6 +369,16 @@ export function ChatView({
       >
         <ChatImages.Provider value={images}>
           <div className="chat-items">
+            {!loaded && (
+              // The chat's place is held while its messages come, so the screen is never bare.
+              <div className="chat-loading" aria-hidden>
+                <span className="mine" />
+                <span style={{ width: '82%' }} />
+                <span style={{ width: '64%' }} />
+                <span style={{ width: '90%' }} />
+                <span style={{ width: '48%' }} />
+              </div>
+            )}
             {loaded && items.length === 0 && (
               // A bot's conversation starts with who it is, as a contact's profile.
               <div className={`chat-empty${bot ? ' bot-profile' : ''}`}>
@@ -837,52 +847,7 @@ const Item = memo(function Item({
     case 'plan':
       return <PlanStep entries={item.entries} />
     case 'permission': {
-      if (item.resolved) {
-        const choice = item.options.find((o) => o.optionId === item.resolved)
-        const allowed = choice?.kind.startsWith('allow')
-        return (
-          <div className="resolved">
-            {item.resolved === 'cancelled' ? 'Cancelled' : allowed ? 'Allowed' : 'Denied'}{' '}
-            <span className="resolved-tool">{toolLabel(item.title)}</span>
-          </div>
-        )
-      }
-      const args = item.title.includes(':') ? item.title.slice(item.title.indexOf(':') + 1) : ''
-      // Refusing on the left, the usual answer on the far right.
-      const options = [...item.options].sort((a, b) => OPTION_ORDER[a.kind] - OPTION_ORDER[b.kind])
-      return (
-        <div className="ask-card">
-          <div className="ask-head">
-            <span className="ask-icon">
-              <ShieldIcon width={15} height={15} />
-            </span>
-            <div className="ask-question">
-              {item.question ?? (
-                <>
-                  Allow <span className="ask-tool">{toolLabel(item.title)}</span>?
-                </>
-              )}
-            </div>
-          </div>
-          {!item.question && args.trim() && <div className="ask-args">{args.trim()}</div>}
-          {item.outside && (
-            <div className="permission-note">
-              <LockIcon width={12} height={12} /> Outside the project: {item.outside}
-            </div>
-          )}
-          <div className="ask-actions">
-            {options.map((option, index) => (
-              <button
-                key={option.optionId}
-                className={index === options.length - 1 ? 'btn primary' : 'btn'}
-                onClick={() => window.api.resolvePermission(chatId, item.id, option.optionId)}
-              >
-                {option.name}
-              </button>
-            ))}
-          </div>
-        </div>
-      )
+      return <PermissionCard item={item} chatId={chatId} />
     }
     case 'form':
       return <FormCard item={item} chatId={chatId} />
@@ -894,6 +859,86 @@ const Item = memo(function Item({
 })
 
 const agentLabel = (agent: AgentId): string => AGENTS.find((a) => a.id === agent)?.label ?? agent
+
+type PermissionItem = Extract<ChatItem, { kind: 'permission' }>
+
+/**
+ * A tool the agent asks to run. The two answers for this once are the keys,
+ * refusing on the left; the answers that hold from now on sit under them,
+ * quieter. The answer picked stays lit until the agent has it, so a tap on a
+ * slow connection shows.
+ */
+function PermissionCard({
+  item,
+  chatId
+}: {
+  item: PermissionItem
+  chatId: string
+}): React.JSX.Element {
+  const [answer, setAnswer] = useState<string>()
+  /** Asked while it was on screen: its answer settles in, where an old one is just there. */
+  const [asked] = useState(!item.resolved)
+  if (item.resolved) {
+    const choice = item.options.find((o) => o.optionId === item.resolved)
+    const allowed = choice?.kind.startsWith('allow')
+    return (
+      <div className={`resolved${asked ? ' settling' : ''}`}>
+        {item.resolved === 'cancelled' ? 'Cancelled' : allowed ? 'Allowed' : 'Denied'}{' '}
+        <span className="resolved-tool">{toolLabel(item.title)}</span>
+      </div>
+    )
+  }
+  const args = item.title.includes(':') ? item.title.slice(item.title.indexOf(':') + 1) : ''
+  const options = [...item.options].sort((a, b) => OPTION_ORDER[a.kind] - OPTION_ORDER[b.kind])
+  const once = options.filter((o) => o.kind.endsWith('_once'))
+  // A question with answers of its own kind has only keys.
+  const keys = once.length > 0 ? once : options
+  const lasting = once.length > 0 ? options.filter((o) => !o.kind.endsWith('_once')) : []
+  const choose = (optionId: string): void => {
+    setAnswer(optionId)
+    window.api.resolvePermission(chatId, item.id, optionId).catch(() => setAnswer(undefined))
+  }
+  const key = (option: PermissionItem['options'][number], className: string): React.JSX.Element => (
+    <button
+      key={option.optionId}
+      className={`${className}${answer === option.optionId ? ' answering' : ''}`}
+      disabled={answer !== undefined}
+      onClick={() => choose(option.optionId)}
+    >
+      {option.name}
+    </button>
+  )
+  return (
+    <div className="ask-card">
+      <div className="ask-head">
+        <span className="ask-icon">
+          <ShieldIcon width={15} height={15} />
+        </span>
+        <div className="ask-question">
+          {item.question ?? (
+            <>
+              Allow <span className="ask-tool">{toolLabel(item.title)}</span>?
+            </>
+          )}
+        </div>
+      </div>
+      {!item.question && args.trim() && <div className="ask-args">{args.trim()}</div>}
+      {item.outside && (
+        <div className="permission-note">
+          <LockIcon width={12} height={12} /> Outside the project: {item.outside}
+        </div>
+      )}
+      <div className="ask-actions ask-keys">
+        {keys.map((option, index) =>
+          key(option, index === keys.length - 1 ? 'btn primary' : 'btn')
+        )}
+      </div>
+      {lasting.length > 0 && (
+        <div className="ask-lasting">{lasting.map((option) => key(option, 'ask-quiet'))}</div>
+      )}
+    </div>
+  )
+}
 
 type FormItem = Extract<ChatItem, { kind: 'form' }>
 

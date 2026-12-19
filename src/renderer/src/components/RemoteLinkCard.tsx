@@ -234,14 +234,83 @@ function BrowserAccess({ on }: { on: boolean }): React.JSX.Element {
 
 /** The paired devices, a line each. */
 function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
+  const [error, setError] = useState<string>()
+  const [access, setAccess] = useState<{ input: boolean; screen: boolean }>()
+  const [checking, setChecking] = useState(false)
+  const showMac = !!status.mac && status.on && status.sessions.length > 0
+  function refreshPermissions(): void {
+    window.api.mac.permissions().then(
+      (next) => {
+        setAccess(next)
+        if (next.input && next.screen) setError(undefined)
+      },
+      (e) => setError(errorMessage(e))
+    )
+  }
+  useEffect(() => {
+    if (!showMac) return
+    refreshPermissions()
+    window.addEventListener('focus', refreshPermissions)
+    return () => window.removeEventListener('focus', refreshPermissions)
+  }, [showMac])
+
+  async function allow(id: string | null): Promise<void> {
+    setChecking(true)
+    setError(undefined)
+    try {
+      await window.api.mac.allow(id)
+    } catch (e) {
+      setError(errorMessage(e))
+    } finally {
+      setChecking(false)
+    }
+  }
   return (
     <>
+      {showMac && (
+        <p>
+          Allow one device to share the main display with a chat, which then uses the mouse and
+          keyboard without asking. Barebone blocks passwords, payments, terminals and System
+          Settings. Control turns off when you lock your Mac or quit Barebone. Press ⌃ ⇧ ⌘ Esc to
+          turn it off immediately.
+        </p>
+      )}
+      {showMac && access && (
+        <SubSetting
+          name="Mac permissions"
+          note={
+            status.mac?.device
+              ? 'Mac control enabled'
+              : `Device control ${access.input ? 'ready' : 'unavailable'} · Screen recording ${access.screen ? 'ready' : 'not confirmed'}`
+          }
+        >
+          <button type="button" className="btn" disabled={checking} onClick={refreshPermissions}>
+            Check again
+          </button>
+        </SubSetting>
+      )}
+      {error && (
+        <div className="msg-error" role="alert">
+          {error}
+        </div>
+      )}
       {status.sessions.map((session) => (
         <SubSetting
           key={session.id}
           name={session.device}
           note={`Paired ${when(session.createdAt)} · last used ${when(session.lastSeenAt)}`}
         >
+          {status.mac && status.on && (
+            <button
+              type="button"
+              className="btn"
+              aria-pressed={status.mac.device === session.id}
+              disabled={checking && status.mac.device !== session.id}
+              onClick={() => void allow(status.mac?.device === session.id ? null : session.id)}
+            >
+              {status.mac.device === session.id ? 'Turn off Mac control' : 'Allow Mac control'}
+            </button>
+          )}
           <button
             type="button"
             className="label-btn danger"

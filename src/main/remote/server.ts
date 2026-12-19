@@ -69,6 +69,7 @@ const BROADCAST = new Set([
   'downloads:status',
   'telegram:status',
   'remoteBrowser:allowed',
+  'mac:changed',
   'bots:changed',
   // The user's look.css: the pages draw it as the Mac's window does.
   'look:changed',
@@ -335,6 +336,7 @@ export class RemoteServer {
   private async receive(page: Page, message: ClientMessage): Promise<void> {
     // A session signed out in Settings is refused at once, before its socket closes.
     if (!this.sessionStillOn(page.sessionId)) return void page.socket.close(4401, 'Signed out.')
+    if (message.t === 'ping') return this.post(page, { t: 'pong' })
     if (message.t === 'send') {
       if (typeof message.ch === 'string' && Array.isArray(message.args)) {
         sendFromRemote(page.caller, message.ch, message.args)
