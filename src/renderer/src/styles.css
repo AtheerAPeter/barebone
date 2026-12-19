@@ -1,17 +1,7 @@
 /*
- * Laid out like ChatGPT: the chats in a sidebar beside one centered chat
- * column, the user's messages in pills on the right, the agent's replies as
- * plain text, and a rounded composer docked under them. The system font at
- * regular weight, crisp, the system monospace for paths, commands and output.
- * Every color and shadow is a token, so dark mode is the same design with its
- * own values.
- *
- * A precision instrument: graphite surfaces, hairline edges, and color only
- * where it means something (amber for a chat that needs you, blue for one at
- * work and for focus). The sidebar, the chat and the browser meet edge to
- * edge, with a hairline between them and no space lost to gaps. What is open
- * or chosen is a raised tile; nothing glows, bounces or blurs. Dark is the
- * same design in graphite.
+ * Shared desktop and remote surfaces. Keep the transcript flat and put the
+ * optics on controls and floating layers. Long chats should cost no extra
+ * backdrop filters per message.
  */
 
 /*
@@ -89,7 +79,7 @@
   --text: #0d0d0d;
   --text-soft: #3b3a3b;
   --text-muted: #5a595a;
-  --placeholder: #a6a6a6;
+  --placeholder: #737681;
   /* Codex's lines: #d5d5d5, and #c0c0c0 where they must show more. */
   --border: #d5d5d5;
   --border-strong: #c0c0c0;
@@ -105,46 +95,53 @@
   --fill: rgba(0, 0, 0, 0.045);
   --fill-strong: rgba(0, 0, 0, 0.075);
   --hover: rgba(0, 0, 0, 0.04);
-  /* A picked row in a menu or list: a plain fill. */
-  --selected: rgba(0, 0, 0, 0.06);
-  /* The open chat or view in the sidebar: Codex's flat #d6d6d6 on its #f2f2f2. */
-  --tile: #d6d6d6;
-  --menu-hover: rgba(0, 0, 0, 0.05);
+  --selected: rgba(26, 34, 52, 0.075);
+  --menu-hover: rgba(26, 34, 52, 0.065);
 
-  /* Codex's: the sidebar #f2f2f2, the chat white, with no line between. */
-  --canvas: #f2f2f2;
-  --panel: var(--canvas);
-  --panel-main: #ffffff;
-
-  /* Raised: the on segment, the active browser tab. */
-  --raised: var(--glass-strong);
-  --raised-shadow: var(--glass-rim);
-
-  /* Cards: the edits card, the new-skill form, settings. */
-  --card: #ffffff;
-  --card-edge: 0 0 0 var(--hairline) var(--border);
-  /* Settings' sheets: a solid card, a crisp hairline and only a contact shadow. */
-  --sheet: #ffffff;
-  --sheet-edge: 0 0 0 var(--hairline) var(--border), 0 1px 2px rgba(0, 0, 0, 0.04);
-  /* Sunken: output, diffs, code. */
-  --well: rgba(0, 0, 0, 0.035);
-  /* Opaque, for a field that must hide what is under it. */
+  /* The chat has its own canvas. Files, settings and browser panes use panel-main. */
+  --canvas: #e6e8ed;
+  --panel: #e9ebef;
+  --panel-main: #f5f6f8;
+  --chat-canvas: #ffffff;
   --surface: #ffffff;
+  --well: rgba(20, 30, 50, 0.045);
 
-  /* What floats: menus, pickers and the palette blur what is under them. */
-  --glass-blur: blur(28px) saturate(180%);
-  /*
-   * A control's fill and edge: a veil and a hairline. Strong is the hovered,
-   * selected or raised one.
-   */
-  --glass: rgba(0, 0, 0, 0.04);
-  --glass-strong: rgba(0, 0, 0, 0.06);
-  --glass-rim: 0 0 0 1px rgba(0, 0, 0, 0.08);
+  /* Body tint, light across the face and the two edges of the glass. */
+  --frost: rgba(248, 249, 253, 0.78);
+  --rail: rgba(233, 236, 242, 0.78);
+  --glint: rgba(255, 255, 255, 0.98);
+  --reflection: rgba(255, 255, 255, 0.65);
+  --edge: rgba(32, 38, 58, 0.13);
+  --shade: rgba(24, 31, 48, 0.12);
+  --glass: rgba(255, 255, 255, 0.54);
+  --glass-strong: rgba(255, 255, 255, 0.87);
+  --glass-blur: blur(26px) saturate(165%);
+  --diffusion: blur(9px);
+  --glass-face: linear-gradient(
+    155deg,
+    var(--reflection),
+    transparent 44%,
+    transparent 72%,
+    var(--reflection)
+  );
+  --glass-rim:
+    inset 0 1px 0 var(--glint), inset 0 -1px 0 var(--reflection), inset 0 0 0 1px var(--edge);
+  --glass-lift: var(--glass-rim), 0 2px 6px -2px var(--shade), 0 8px 20px -8px var(--shade);
+  --raised: var(--glass-strong);
+  --raised-shadow: var(--glass-lift);
+  --tile: var(--glass-face), var(--glass-strong);
+  --tile-edge: var(--glass-lift);
+  --selected-edge: var(--glass-rim);
+  --sidebar-edge: inset -1px 0 0 var(--edge), inset 0 1px 0 var(--glint);
+  --card: rgba(255, 255, 255, 0.72);
+  --card-edge: var(--glass-rim), 0 2px 5px -3px var(--shade);
+  --sheet: linear-gradient(152deg, var(--glass), transparent 35%), var(--card);
+  --sheet-edge: var(--card-edge);
   /* A row pressed in: the shade along its inner top edge. */
   --press-in: rgba(0, 0, 0, 0.12);
   /* The veil a pressed control takes, and the light along a glass edge. */
-  --press-light: rgba(0, 0, 0, 0.03);
-  /* The send key: a flat disc, ink in light. */
+  --press-light: rgba(24, 31, 48, 0.08);
+  /* The send key is ink in light mode, white in dark. */
   --key: #000000;
   --key-pressed: #262626;
   --key-text: #ffffff;
@@ -170,41 +167,27 @@
   --graph-4: #2a9d93;
   --graph-5: #a35cf0;
 
-  /* Menus: glass, with a light rim and a hairline around it. */
-  --menu: #ffffff;
-  /* Opaque, for titles that stay put while rows scroll under them. */
-  --menu-title: #ffffff;
-  --menu-shadow: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 12px 32px -8px rgba(0, 0, 0, 0.18);
-
-  /* The composer: a solid card, a hairline and a soft shadow. */
-  --composer: #ffffff;
-  --composer-edge: 0 0 0 1px rgba(0, 0, 0, 0.1), 0 4px 16px -6px rgba(0, 0, 0, 0.1);
-  --selected-edge: 0 0 0 transparent;
-  /* The sidebar's right edge: none, as in Codex; the change of color is the edge. */
-  --sidebar-edge: none;
-  --tile-edge: 0 0 0 transparent;
-  /* The phone's sheets through the link (remote.css). */
-  --sheet-bg: var(--panel-main);
-  --strip: #ffffff;
-  --strip-edge: 0 0 0 var(--hairline) var(--border);
-  --ask-bg: #ffffff;
+  --menu: var(--glass-face), var(--frost);
+  --menu-title: #f8f9fc;
+  --menu-shadow: var(--glass-rim), 0 5px 16px -6px var(--shade), 0 22px 56px -16px var(--shade);
+  --composer: rgba(248, 249, 252, 0.76);
+  --composer-edge: var(--glass-lift);
+  --sheet-bg: var(--frost);
+  --strip: var(--menu);
+  --strip-edge: var(--glass-lift);
+  --ask-bg: var(--card);
   /* Inset, so the ring survives the group's clipping while the card animates open. */
   --ask-edge: inset 0 0 0 1px rgba(47, 111, 237, 0.45);
 
-  /* The user's messages: a flat gray bubble. */
-  --bubble: #f4f3f3;
-  --bubble-text: #0d0d0d;
-  --bubble-edge: 0 0 0 transparent;
+  --bubble: #e9edf3;
+  --bubble-text: #111318;
+  --bubble-edge: var(--glass-rim), 0 2px 5px -3px var(--shade);
 
-  /*
-   * Corners, Codex's: chips and inline code, rows and buttons, menus and
-   * cards, the user's messages, and the composer.
-   */
-  --radius-sm: 6px;
-  --radius: 8px;
-  --radius-lg: 14px;
+  --radius-sm: 9px;
+  --radius: 12px;
+  --radius-lg: 18px;
   --radius-bubble: 22px;
-  --radius-xl: 28px;
+  --radius-xl: 27px;
   --radius-pill: 999px;
 
   /* Width of the chat column; the composer lines up with it. */
@@ -245,8 +228,8 @@
     /* Codex's text: near-white, the sidebar's items a step down, labels gray, placeholders dim. */
     --text: #fcfcfc;
     --text-soft: #cfcecf;
-    --text-muted: #8d8d8d;
-    --placeholder: #5c5c5c;
+    --text-muted: #acadb5;
+    --placeholder: #a0a1a9;
     --border: #2a2a2a;
     --border-strong: #373737;
     --danger: #ff6b64;
@@ -259,33 +242,28 @@
     --fill: rgba(255, 255, 255, 0.06);
     --fill-strong: rgba(255, 255, 255, 0.1);
     --hover: rgba(255, 255, 255, 0.05);
-    --selected: #272727;
-    /* The open chat: Codex's flat #272727, no edge. */
-    --tile: #272727;
-    --menu-hover: rgba(255, 255, 255, 0.06);
+    --selected: rgba(255, 255, 255, 0.105);
+    --menu-hover: rgba(255, 255, 255, 0.09);
 
-    /* Codex's: the sidebar #181818, the chat a step darker at #111111, with no line between. */
-    --canvas: #181818;
-    --panel-main: #111111;
+    --canvas: #18191c;
+    --panel: #1c1d21;
+    --panel-main: #131417;
+    --chat-canvas: #000000;
+    --card: rgba(42, 44, 49, 0.76);
+    --surface: #27282d;
+    --well: rgba(8, 9, 12, 0.52);
 
-    --raised: var(--glass-strong);
-
-    /* Cards and panels: Codex's #242424 with a #323232 edge. */
-    --card: #242424;
-    --card-edge: 0 0 0 1px #323232;
-    --sheet: #242424;
-    --sheet-edge: 0 0 0 1px #323232;
-    --well: #181818;
-    --surface: #242424;
-
-    /* Controls: a fill, and only an edge where one is drawn. */
-    --glass: rgba(255, 255, 255, 0.05);
-    --glass-strong: rgba(255, 255, 255, 0.08);
+    --frost: rgba(34, 35, 40, 0.8);
+    --rail: rgba(26, 27, 31, 0.78);
+    --glint: rgba(255, 255, 255, 0.26);
+    --reflection: rgba(255, 255, 255, 0.085);
+    --edge: rgba(255, 255, 255, 0.115);
+    --shade: rgba(0, 0, 0, 0.46);
+    --glass: rgba(235, 240, 255, 0.065);
+    --glass-strong: rgba(235, 240, 255, 0.12);
     --press-in: rgba(0, 0, 0, 0.4);
-    --press-light: rgba(255, 255, 255, 0.04);
-    --glass-rim: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-    --raised-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-    --tint-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+    --press-light: rgba(255, 255, 255, 0.14);
+    --tint-rim: inset 0 1px 0 var(--glint), 0 2px 6px -2px var(--shade);
 
     --solid: #ffffff;
     --on-solid: #0d0d0d;
@@ -302,29 +280,37 @@
     --graph-4: #40b0a6;
     --graph-5: #b66dff;
 
-    /* Menus and sheets: opaque, an edge, and a shadow that darkens what is under them. */
-    --menu: #242424;
-    --menu-title: #242424;
-    --menu-shadow: 0 0 0 1px #323232, 0 16px 40px -8px rgba(0, 0, 0, 0.6);
-
-    /* Codex's composer: #2a2a2a with a 1px #373737 edge, and no shadow. */
-    --composer: #2a2a2a;
-    --composer-edge: 0 0 0 1px #373737;
-    --sheet-bg: #111111;
-    --strip: #242424;
-    --strip-edge: 0 0 0 1px #323232;
-    --ask-bg: #242424;
+    --menu-title: #28292e;
+    --composer: rgba(29, 30, 34, 0.72);
     --ask-edge: inset 0 0 0 1px rgba(138, 176, 255, 0.4);
-
-    /* The user's messages: a flat gray bubble. */
-    --bubble: #2e2e2d;
+    --bubble: rgba(54, 57, 64, 0.72);
     --bubble-text: #ffffff;
-    --bubble-edge: 0 0 0 transparent;
-    /* The send key: a flat white disc. */
     --key: #ffffff;
     --key-pressed: #d9d9d9;
     --key-text: #000000;
     color-scheme: dark;
+  }
+}
+
+/* Keep menus legible without compositing, including Reduce Transparency on Apple devices. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --frost: var(--surface);
+    --composer: var(--surface);
+    --rail: var(--panel);
+    --diffusion: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root {
+    --glass-blur: none;
+    --frost: var(--surface);
+    --composer: var(--surface);
+    --rail: var(--panel);
+    --diffusion: none;
+    --card: var(--surface);
+    --glass-face: linear-gradient(transparent, transparent);
   }
 }
 
@@ -547,6 +533,18 @@ kbd {
   -webkit-app-region: drag;
 }
 
+.topbar-actions .icon-btn,
+.topbar > .icon-btn,
+.sidebar-top .icon-btn {
+  border-radius: 50%;
+}
+
+.topbar > .icon-btn,
+.sidebar-top .icon-btn {
+  background: var(--glass-face), var(--glass);
+  box-shadow: var(--glass-rim);
+}
+
 /* With the sidebar hidden, the window buttons sit over the toolbar. */
 .sidebar-hidden .topbar {
   padding-left: 80px;
@@ -556,70 +554,59 @@ kbd {
   -webkit-app-region: no-drag;
 }
 
+.topbar-actions,
+.topbar-project,
+.topbar-name {
+  background: var(--glass-face), var(--glass);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--glass-lift);
+}
+
 .topbar-actions {
+  padding: 2px;
   display: inline-flex;
   align-items: center;
-  gap: 0;
   flex-shrink: 0;
 }
 
 .topbar-title {
-  flex: 0 1 auto;
+  --title-height: 34px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 6px;
+  gap: 7px;
   font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  white-space: nowrap;
-  overflow: hidden;
 }
 
 .topbar-name {
   min-width: 0;
+  padding: 0 14px;
+  line-height: var(--title-height);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .topbar-project {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  padding: 0 7px 0 5px;
-  border-radius: var(--radius);
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 400;
-  transition:
-    background-color var(--fast) ease,
-    color var(--fast) ease,
-    transform 400ms cubic-bezier(0.3, 1.6, 0.5, 1);
+  anchor-name: --project-button;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--title-height);
+  height: var(--title-height);
+  cursor: pointer;
 }
 
-.topbar-project:hover {
-  background: var(--fill-strong);
-  color: var(--text);
+.topbar-project:is(:hover, [aria-expanded='true']) {
+  background-color: var(--glass-strong);
 }
 
-@media (hover: none) {
+@media (prefers-reduced-motion: no-preference) {
   .topbar-project:active {
     transform: scale(0.94);
   }
-}
-
-.topbar-project-name {
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.topbar-project-chevron {
-  opacity: 0.6;
 }
 
 .crumb {
@@ -662,31 +649,10 @@ kbd {
   height: 10px;
 }
 
-/*
- * The top bar gives way as the chat narrows (the browser or the code panel
- * beside it, a small window), so its buttons always fit and the title keeps
- * what room is left, as on a phone. First the chips keep only their marks
- * (each one's title says the rest) and the branch chip goes, as the source
- * control button beside it opens the same panel; then the project's mark
- * goes too, and the buttons get smaller.
- */
+/* Keep the project switcher reachable even while the chat is narrow. */
 @container topbar (max-width: 900px) {
-  /* The phone's header has a layout of its own (remote.css). */
-  html:not(.remote)
-    :is(
-      .crumb,
-      .topbar-project-name,
-      .topbar-project-chevron,
-      .status-chip-label,
-      .topbar .workspace-chip
-    ) {
+  html:not(.remote) :is(.crumb, .status-chip-label, .topbar .workspace-chip) {
     display: none;
-  }
-
-  html:not(.remote) .topbar-project {
-    width: 26px;
-    padding: 0;
-    justify-content: center;
   }
 
   html:not(.remote) .status-chip {
@@ -698,7 +664,6 @@ kbd {
 
 @container topbar (max-width: 600px) {
   .crumb,
-  .topbar-project,
   .status-chip-label,
   .workspace-chip-branch {
     display: none;
@@ -713,7 +678,11 @@ kbd {
 
 @container topbar (max-width: 440px) {
   .topbar-title {
-    padding: 0 2px;
+    gap: 4px;
+  }
+
+  .topbar-name {
+    padding-inline: 10px;
   }
 
   .topbar .icon-btn {
@@ -731,7 +700,9 @@ kbd {
   display: flex;
   flex-direction: column;
   padding: 0 8px 8px;
-  background: var(--panel);
+  background:
+    radial-gradient(ellipse 130% 54% at 0 0, var(--reflection), transparent),
+    linear-gradient(155deg, transparent 56%, var(--glass)), var(--rail);
   box-shadow: var(--sidebar-edge);
   font-size: 13px;
 }
@@ -742,6 +713,7 @@ kbd {
  * key shows under the pointer; the open view is a raised tile.
  */
 .side-nav {
+  margin-bottom: 2px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -755,11 +727,25 @@ kbd {
   align-items: center;
   gap: 9px;
   width: 100%;
-  height: 28px;
+  height: 30px;
   padding: 0 8px;
   color: var(--text-soft);
   text-align: left;
   border-radius: var(--radius-sm);
+}
+
+.side-nav > .side-nav-row:first-child {
+  height: 34px;
+  margin-bottom: 5px;
+  background: var(--glass-face), var(--glass);
+  box-shadow: var(--glass-lift);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.side-nav > .side-nav-row:first-child:hover {
+  background-color: var(--glass-strong);
 }
 
 .side-nav-row > svg {
@@ -804,8 +790,11 @@ kbd {
   display: flex;
   align-items: center;
   gap: 2px;
-  padding-top: 6px;
-  border-top: var(--hairline) solid var(--border);
+  padding: 3px 4px;
+  margin-top: 5px;
+  background: var(--glass-face), var(--glass);
+  box-shadow: var(--glass-lift);
+  border-radius: var(--radius-pill);
 }
 
 .side-foot-mac .side-nav-row {
@@ -886,11 +875,14 @@ html:not(.remote) .side-foot {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 28px;
+  height: 32px;
   padding: 0 8px;
-  background: var(--fill);
+  background: var(--well);
+  box-shadow:
+    inset 0 1px 4px var(--shade),
+    inset 0 -1px 0 var(--edge);
   color: var(--text-muted);
-  border-radius: var(--radius);
+  border-radius: var(--radius-pill);
   transition:
     background-color 160ms ease,
     box-shadow 160ms ease,
@@ -1053,6 +1045,7 @@ html:not(.remote) .sidebar-search > svg {
   padding: 0 8px;
   /* Frosted like the menus: the sidebar itself is the window's clear glass. */
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   box-shadow: var(--menu-shadow);
@@ -1276,7 +1269,7 @@ img.project-icon {
   column-gap: 9px;
   min-height: 28px;
   padding: 0 4px 0 8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
 }
 
 .chat-row:hover {
@@ -1410,7 +1403,7 @@ img.project-icon {
  * show their status at the end.
  */
 .chat-row.flat {
-  min-height: 28px;
+  min-height: 32px;
   padding-right: 8px;
 }
 
@@ -1485,6 +1478,7 @@ img.project-icon {
   min-width: 180px;
   padding: 4px;
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
@@ -1661,9 +1655,10 @@ img.project-icon {
 }
 
 .btn {
+  background-image: var(--glass-face);
   height: 30px;
   padding: 0 12px;
-  background: var(--glass);
+  background-color: var(--glass);
   font-size: 13px;
   font-weight: 500;
   border-radius: var(--radius);
@@ -1671,17 +1666,17 @@ img.project-icon {
 }
 
 .btn:hover:not(:disabled) {
-  background: var(--glass-strong);
+  background-color: var(--glass-strong);
 }
 
 .btn.primary {
-  background: var(--accent);
+  background: var(--glass-face), var(--accent);
   color: var(--on-accent);
   box-shadow: var(--tint-rim);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background-color: var(--accent-hover);
 }
 
 .btn:disabled {
@@ -1754,6 +1749,49 @@ img.project-icon {
   height: 100vh;
   padding: 0 32px;
   text-align: center;
+}
+
+/* The transparent header and the conversation share one uninterrupted canvas. */
+.main:has(> .chat:not([hidden]), > .welcome) {
+  background: var(--chat-canvas);
+}
+
+/* Equal inset and overlap keep the last message clear. Let the moving
+ * transcript diffuse underneath the composer, fading before the pickers. */
+.chat:not(.empty) {
+  --under-composer: 84px;
+}
+
+.chat:not(.empty) .chat-scroll {
+  margin-bottom: calc(-1 * var(--under-composer));
+  padding-bottom: var(--under-composer);
+  scroll-padding-bottom: var(--under-composer);
+  mask-image: linear-gradient(
+    transparent,
+    black 14px,
+    black calc(100% - var(--under-composer) - 12px),
+    transparent
+  );
+}
+
+.chat:not(.empty) .composer-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -14px 0 auto;
+  height: calc(var(--under-composer) + 14px);
+  pointer-events: none;
+  background: linear-gradient(transparent, var(--chat-canvas) 75%);
+  -webkit-backdrop-filter: var(--diffusion);
+  backdrop-filter: var(--diffusion);
+  mask-image: linear-gradient(transparent, black 32px);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .chat:not(.empty) .composer-wrap::before {
+    background: var(--chat-canvas);
+    mask-image: none;
+    top: 0;
+  }
 }
 
 /* Chat */
@@ -1837,9 +1875,10 @@ img.project-icon {
 }
 
 .bubble {
+  position: relative;
   max-width: 75%;
   padding: 8px 14px;
-  background: var(--bubble);
+  background: var(--glass-face), var(--bubble);
   color: var(--bubble-text);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2482,8 +2521,8 @@ img.project-icon {
   gap: 10px;
   margin-top: 4px;
   padding: 16px 18px;
-  background: var(--ask-bg);
-  box-shadow: var(--ask-edge);
+  background: var(--glass-face), var(--ask-bg);
+  box-shadow: var(--ask-edge), var(--glass-rim);
   border-radius: var(--radius-lg);
 }
 
@@ -3169,6 +3208,12 @@ img.project-icon {
   font-variant-numeric: tabular-nums;
 }
 
+.todo-strip,
+.background-strip,
+.waiting-strip {
+  position: relative;
+}
+
 .todo-strip {
   /* Inset from the composer's own width, so the tab clears its corners at any window size. */
   width: calc(min(100%, var(--chat-width)) - 2 * var(--radius-xl));
@@ -3275,6 +3320,7 @@ img.project-icon {
 
 /* Floating Liquid Glass scroll-to-latest pill above the composer when scrolled up. */
 .scroll-bottom-btn {
+  isolation: isolate;
   position: absolute;
   left: 50%;
   top: -48px;
@@ -3287,8 +3333,8 @@ img.project-icon {
   border-radius: 50%;
   color: var(--text);
   background: var(--menu);
-  backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
     inset 0 1px 0 var(--press-light),
     var(--menu-shadow);
@@ -3311,12 +3357,37 @@ img.project-icon {
   max-width: var(--chat-width);
   margin: 0 auto;
   padding: 8px;
-  background: var(--composer);
+  background: var(--glass-face), var(--composer);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--composer-edge);
   transition:
     box-shadow 0.2s,
     transform var(--flex) var(--spring);
   border-radius: var(--radius-xl);
+}
+
+/* Reflections on the bevel stop at its inside edge, clear of the text. */
+.composer::before,
+.bubble::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(119deg, var(--glint), transparent 28%, transparent 70%, var(--glint));
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+
+.composer:focus-within {
+  box-shadow:
+    var(--composer-edge),
+    0 0 0 1px var(--edge);
 }
 
 .composer textarea {
@@ -3465,6 +3536,7 @@ img.project-icon {
  * two circles: + adds a prompt, the pencil edits them (× on each deletes it).
  */
 .pinned-prompts {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -4059,8 +4131,12 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
-/* The send key: a flat disc; pressed, it sinks. */
+/* The send key sinks when pressed. */
 .send-button {
+  box-shadow:
+    inset 0 1px 0 var(--glint),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.18),
+    0 2px 6px var(--shade);
   width: 36px;
   height: 36px;
   flex-shrink: 0;
@@ -4152,6 +4228,7 @@ img.project-icon {
   overflow-y: auto;
   padding: 6px;
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
@@ -4265,6 +4342,7 @@ img.project-icon {
   display: flex;
   flex-direction: column;
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   overflow: hidden;
@@ -5862,6 +5940,7 @@ a.workspace-review:hover {
   gap: 6px;
   padding: 0 12px 0 10px;
   background: var(--menu-title);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   border-bottom: var(--hairline) solid var(--border);
   font-family: var(--sans);
@@ -6338,6 +6417,7 @@ a.workspace-review:hover {
   gap: 11px;
   padding: 10px 16px;
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   font-size: 14px;
@@ -6638,12 +6718,13 @@ a.workspace-review:hover {
 
 /* The rail: the sidebar's surface behind a hairline, the search, the sections. */
 .settings-nav {
+  background-image: var(--glass-face);
   flex: none;
   display: flex;
   flex-direction: column;
   width: clamp(190px, 22%, 240px);
   padding: 20px 8px 14px;
-  background: var(--canvas);
+  background-color: var(--canvas);
   box-shadow: var(--sidebar-edge);
 }
 
@@ -6792,9 +6873,12 @@ a.workspace-review:hover {
   line-height: 1.25;
 }
 
-/* A section's settings: plain lines under a hairline, with no box around them. */
+/* Let the settings in a section share one sheet. */
 .settings-list {
-  border-top: var(--hairline) solid var(--border);
+  padding: 0 16px;
+  background: var(--sheet);
+  box-shadow: var(--sheet-edge);
+  border-radius: var(--radius-lg);
 }
 
 /* One setting: its line, what is under it, and what went wrong saving it. */
@@ -7141,9 +7225,11 @@ a.workspace-review:hover {
   width: min(560px, calc(100vw - 32px));
   max-height: 76vh;
   transform: translateX(-50%);
-  background: var(--panel-main);
+  background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   animation: fade-in var(--fast) ease both;
 }
 
@@ -7561,6 +7647,7 @@ button,
   padding: 6px 8px 16px;
   border-right: var(--hairline) solid var(--border);
   background: color-mix(in srgb, var(--glass) 30%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
 
@@ -7638,7 +7725,8 @@ button,
   align-items: center;
   gap: 2px;
   padding: 2px;
-  background: var(--fill);
+  background: var(--glass-face), var(--glass);
+  box-shadow: var(--glass-rim);
   border-radius: var(--radius);
 }
 
@@ -7669,9 +7757,9 @@ button,
 .icon-btn.glass-round {
   width: 30px;
   height: 30px;
-  background: var(--fill);
-  border-radius: var(--radius);
-  box-shadow: none;
+  background: var(--glass-face), var(--glass);
+  border-radius: 50%;
+  box-shadow: var(--glass-rim);
 }
 
 .finder-search {
@@ -7980,6 +8068,7 @@ button,
   height: 44px;
   border-bottom: var(--hairline) solid var(--border);
   background: color-mix(in srgb, var(--glass) 40%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
 
@@ -8022,6 +8111,7 @@ button,
   scrollbar-width: none;
   border-top: var(--hairline) solid var(--border);
   background: color-mix(in srgb, var(--glass) 40%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
 
@@ -8086,8 +8176,7 @@ button,
 .model-row,
 .model-source-item,
 .settings-summary,
-.topbar-project,
-.scroll-bottom-btn {
+.topbar-project {
   position: relative;
   isolation: isolate;
 }
@@ -8099,8 +8188,7 @@ button,
  * tabs and its chats keep Liquid Glass's press: the composer swells a little,
  * a tab or chat lifts into glass (a chat does not move: it holds its ⋮ menu,
  * fixed to the window, which a transform would carry), and all of them light
- * up from under the finger. Only on touch screens, where the finger hides the
- * control; with a pointer, states change crisply and nothing moves, as in Codex.
+ * up from under the finger. Pointer presses have a smaller travel.
  */
 @media (hover: none) {
   .btn,
@@ -8183,14 +8271,23 @@ button,
     background: var(--glass-strong);
     box-shadow: var(--selected-edge);
   }
+}
 
-  /* And it shades: the pressed surface takes a flat veil while held. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  :is(.btn, .icon-btn, .send-button, .picker-button):active:not(:disabled) {
+    transform: scale(0.94);
+    transition-duration: 85ms;
+  }
+}
+
+/* The reflection fades even when a press turns into a scroll. */
+@media (prefers-reduced-motion: no-preference) {
   .btn::after,
   .icon-btn::after,
   .label-btn::after,
   .viewport-chip::after,
   .send-button::after,
-  .panel-tab::after,
+  .panel-tab:not(.active)::after,
   .segmented button::after,
   .composer::after,
   .chat-row::after,
@@ -8208,7 +8305,11 @@ button,
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: var(--press-light);
+    background: radial-gradient(
+      90px circle at var(--press-at, center),
+      var(--press-light),
+      transparent
+    );
     opacity: 0;
     pointer-events: none;
     transition: opacity 300ms ease;
@@ -8220,7 +8321,7 @@ button,
   .label-btn:active::after,
   .viewport-chip:active::after,
   .send-button:active::after,
-  .panel-tab:active::after,
+  .panel-tab:not(.active):active::after,
   .segmented button:active::after,
   .composer:active::after,
   .chat-row:active::after,
@@ -8320,6 +8421,8 @@ button,
   left: var(--sidebar-width);
   z-index: 30;
   visibility: visible;
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
     inset -1px 0 0 var(--border),
     12px 0 40px -12px rgba(0, 0, 0, 0.35);
@@ -8544,9 +8647,37 @@ button,
   flex-direction: column;
   overflow: hidden;
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
+}
+
+/* The project button owns this dropdown. Its siblings still open the centered palette. */
+html .palette-backdrop.project-dropdown {
+  background: rgba(0, 0, 0, 0.16);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  animation: tint-in var(--fast) ease;
+}
+
+html .project-dropdown .palette {
+  --menu-width: min(420px, 100vw - 24px);
+  position: fixed;
+  position-anchor: --project-button;
+  top: 48px;
+  top: calc(anchor(bottom, 40px) + 8px);
+  right: auto;
+  bottom: auto;
+  left: 12px;
+  left: clamp(12px, anchor(left, 12px), 100vw - var(--menu-width) - 12px);
+  width: var(--menu-width);
+  max-height: calc(
+    var(--page-height, 100dvh) - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+  margin: 0;
+  transform-origin: top left;
+  animation: pop-down var(--fast) var(--ease);
 }
 
 .palette-search {

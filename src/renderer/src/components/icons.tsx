@@ -10,6 +10,7 @@ import {
   IconArrowsExchange,
   IconDevices,
   IconBook,
+  IconBookmarkPlus,
   IconBrandTelegram,
   IconCheck,
   IconChevronDown,
@@ -122,6 +123,7 @@ export const SendIcon = fromTabler(IconArrowUp)
 export const StopIcon = fromTabler(IconSquareFilled)
 export const MicIcon = fromTabler(IconMicrophone)
 export const BookIcon = fromTabler(IconBook)
+export const BookmarkPlusIcon = fromTabler(IconBookmarkPlus)
 export const TrashIcon = fromTabler(IconTrash)
 export const TerminalIcon = fromTabler(IconTerminal2)
 export const PencilIcon = fromTabler(IconPencil)

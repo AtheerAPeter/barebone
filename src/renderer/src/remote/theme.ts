@@ -63,6 +63,6 @@ export function applyPageTheme(): void {
   // Scrollbars and form controls, and the phone's toolbar color.
   document.documentElement.style.colorScheme = chosen ?? ''
   for (const meta of Array.from(document.querySelectorAll('meta[name="theme-color"]'))) {
-    meta.setAttribute('content', pageDark() ? '#181818' : '#ffffff')
+    meta.setAttribute('content', pageDark() ? '#000000' : '#ffffff')
   }
 }

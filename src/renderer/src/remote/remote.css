@@ -29,7 +29,7 @@ html.remote.keyboard-open {
     --page-height: var(--above-keyboard, min(100lvh, 100dvh + env(safe-area-inset-top, 0px)));
   }
 
-  /* WebKit can use the opaque toolbar itself for the status bar colour. */
+  /* Keep the status bar free of compositing layers in the installed PWA. */
   html.remote .topbar {
     position: sticky;
     top: 0;
@@ -71,7 +71,7 @@ html.remote body {
  */
 html.remote,
 html.remote body {
-  background: var(--panel-main);
+  background: var(--chat-canvas);
 }
 
 html.remote body {
@@ -87,37 +87,17 @@ html.swiping * {
   -webkit-user-select: none !important;
 }
 
-/*
- * Native iOS Liquid Glass material tokens for the mobile web experience:
- * translucent frosted panes with luminous specular rims that adapt cleanly
- * across light and dark appearances.
- */
+/* Touch surfaces use the same material as the desktop menus and toolbars. */
 html.remote {
-  --lg-blur: blur(38px) saturate(190%);
-  --lg-pill-blur: blur(24px) saturate(180%);
-  --lg-sidebar: rgba(247, 247, 251, 0.78);
-  --lg-sheet: rgba(250, 250, 253, 0.82);
-  --lg-topbar: rgba(255, 255, 255, 0.76);
-  --lg-pill: rgba(255, 255, 255, 0.68);
-  --lg-pill-active: rgba(255, 255, 255, 0.9);
-  --lg-specular: rgba(255, 255, 255, 0.92);
-  --lg-border: rgba(0, 0, 0, 0.09);
-  --lg-rim: 0 0 0 0.5px rgba(0, 0, 0, 0.1), 0 4px 16px -4px rgba(0, 0, 0, 0.12);
-  --lg-grabber: rgba(0, 0, 0, 0.2);
-}
-
-@media (prefers-color-scheme: dark) {
-  html.remote {
-    --lg-sidebar: rgba(31, 31, 31, 0.85);
-    --lg-sheet: rgba(36, 36, 36, 0.88);
-    --lg-topbar: rgba(24, 24, 24, 0.8);
-    --lg-pill: rgba(255, 255, 255, 0.07);
-    --lg-pill-active: rgba(255, 255, 255, 0.12);
-    --lg-specular: rgba(255, 255, 255, 0.1);
-    --lg-border: rgba(255, 255, 255, 0.09);
-    --lg-rim: 0 0 0 0.5px rgba(255, 255, 255, 0.11), 0 6px 20px -6px rgba(0, 0, 0, 0.7);
-    --lg-grabber: rgba(255, 255, 255, 0.28);
-  }
+  --lg-blur: var(--glass-blur);
+  --lg-pill-blur: var(--glass-blur);
+  --lg-sidebar: var(--glass-face), var(--rail);
+  --lg-sheet: var(--menu);
+  --lg-pill: var(--glass-face), var(--glass);
+  --lg-specular: var(--glint);
+  --lg-border: var(--edge);
+  --lg-rim: var(--glass-lift);
+  --lg-grabber: var(--text-muted);
 }
 
 /* Native iOS sheet grabber handle at the top of swipeable bottom sheets. */
@@ -143,7 +123,7 @@ html.remote {
   gap: 8px;
   padding: 6px 14px;
   border-radius: 999px;
-  background: var(--panel-main);
+  background: var(--menu);
   box-shadow: var(--menu-shadow);
   font-size: 13px;
   color: var(--text-soft);
@@ -224,7 +204,8 @@ html.remote .remote-browser.wide .rb-notice {
   padding: 0 14px;
   color: var(--text);
   font-size: 15px;
-  background: var(--fill);
+  background: var(--lg-pill);
+  box-shadow: var(--glass-rim);
   border-radius: var(--radius-pill);
 }
 
@@ -351,6 +332,7 @@ html.remote .remote-browser.wide .rb-notice {
   padding: 14px 16px;
   /* Over the page, as the app's menus float over what is under them. */
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-xl);
@@ -387,6 +369,7 @@ html.remote .remote-browser.wide .rb-notice {
   font-size: 13px;
   color: var(--text-soft);
   background: var(--menu);
+  -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
@@ -568,7 +551,11 @@ html.remote .remote-browser.wide .rb-notice {
     height: 44px;
   }
 
-  html.remote :is(.topbar-project, .workspace-chip, .status-chip) {
+  html.remote .topbar-title {
+    --title-height: 48px;
+  }
+
+  html.remote :is(.workspace-chip, .status-chip) {
     height: 36px;
   }
 
@@ -809,11 +796,6 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 0 8px;
   }
 
-  html.remote .topbar-title {
-    padding: 0 8px;
-    font-size: 18px;
-  }
-
   html.remote .topbar .icon-btn,
   html.remote .sidebar-top .icon-btn {
     width: 40px;
@@ -971,6 +953,10 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .chat-more button,
   html.remote .side-empty {
     font-size: 15px;
+  }
+
+  html.remote .chat:not(.empty) {
+    --under-composer: 108px;
   }
 
   /* The chat: 17px at 1.65, as a page of prose. */
@@ -1400,7 +1386,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   /* New chat: a full-height search line and 56px project rows. */
-  html.remote .palette {
+  html.remote :where(.palette-backdrop:not(.project-dropdown)) .palette {
     top: 8vh;
     width: calc(100vw - 20px);
     border-radius: 22px;
@@ -1508,10 +1494,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   /* The phone keeps Settings as cards of lines, each led by its icon. */
   html.remote .settings-list {
-    background: var(--card);
-    box-shadow: var(--card-edge);
-    border-top: 0;
-    border-radius: var(--radius-lg);
+    padding: 0;
   }
 
   html.remote .setting-icon {
@@ -1920,97 +1903,33 @@ html.remote .remote-browser.wide .rb-notice {
 /* ── A phone ──────────────────────────────────────────────────── */
 
 @media (max-width: 700px) {
-  /*
-   * Native iOS 26 navigation header: no harsh dividing line, airy left-aligned
-   * title with a quiet borderless project subtitle underneath, and the right-hand
-   * toolbar actions grouped inside one capsule.
-   */
+  /* Three floating controls share one height, including the project switcher. */
   html.remote .topbar {
-    background: var(--panel-main);
-    border-bottom: 0;
-    padding: env(safe-area-inset-top) 12px 4px 16px;
+    padding: env(safe-area-inset-top) 12px 0;
     height: calc(60px + env(safe-area-inset-top));
-    gap: 10px;
-  }
-
-  html.remote .topbar .spacer {
-    display: none;
+    gap: 7px;
   }
 
   html.remote .topbar-title {
-    flex: 1;
-    min-width: 0;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    gap: 1px;
-    text-align: left;
-    padding: 0;
-    font-size: 16.5px;
-    font-weight: 600;
+    --title-height: 44px;
+    font-size: 16px;
     letter-spacing: -0.02em;
-    line-height: 1.22;
-  }
-
-  html.remote .topbar-name {
-    max-width: 100%;
-    order: 1;
-  }
-
-  /* Quiet native iOS nav subtitle under the title: borderless, clean, 1-tap to switch projects. */
-  html.remote .topbar-project {
-    display: inline-flex !important;
-    order: 2;
-    height: 19px;
-    padding: 0 2px 0 0;
-    gap: 5px;
-    font-size: 12.5px;
-    font-weight: 500;
-    letter-spacing: -0.005em;
-    color: var(--text-muted);
-    background: none;
-    box-shadow: none;
-    border-radius: var(--radius-sm);
-  }
-
-  html.remote .topbar-project:active {
-    color: var(--text);
-    background: none;
-    transform: scale(0.96);
-  }
-
-  html.remote .topbar-project::after {
-    display: none;
+    gap: 7px;
   }
 
   html.remote .topbar-project .project-icon {
-    width: 13px !important;
-    height: 13px !important;
-    border-radius: 3.5px !important;
+    width: 21px;
+    height: 21px;
   }
 
-  html.remote .topbar-project-name {
-    max-width: 180px;
-  }
-
-  html.remote .topbar-project-chevron {
-    opacity: 0.55;
+  html.remote .topbar-actions {
+    padding: 0;
   }
 
   /* Right-hand topbar icons grouped in a single iOS 26 Liquid Glass capsule. */
-  html.remote .topbar-actions {
-    gap: 0;
-    padding: 2px;
-    border-radius: var(--radius-pill);
-    background: var(--lg-pill);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      var(--lg-rim);
-  }
-
   html.remote .topbar-actions .icon-btn {
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
   }
 
@@ -2029,8 +1948,14 @@ html.remote .remote-browser.wide .rb-notice {
 
   /* Quiet status indicator beside the glass capsule without crowding the title. */
   html.remote .topbar .status-chip {
-    min-width: 28px;
+    min-width: 14px;
     height: 28px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  html.remote .topbar .status-chip.waiting {
+    min-width: 28px;
     padding: 0 6px;
   }
 
@@ -2174,13 +2099,13 @@ html.remote .remote-browser.wide .rb-notice {
    * Project picker & Settings dialogs: floating Liquid Glass sheets from the bottom,
    * swipeable downward to dismiss.
    */
-  html.remote .palette-backdrop {
+  html.remote .palette-backdrop:not(.project-dropdown) {
     background: rgba(0, 0, 0, 0.48);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: var(--diffusion);
+    backdrop-filter: var(--diffusion);
   }
 
-  html.remote .palette,
+  html.remote :where(.palette-backdrop:not(.project-dropdown)) .palette,
   html.remote .settings-dialog {
     position: fixed;
     top: auto;
@@ -2200,6 +2125,12 @@ html.remote .remote-browser.wide .rb-notice {
       0 0 0 0.5px var(--lg-border),
       0 20px 60px -12px rgba(0, 0, 0, 0.55);
     transform-origin: bottom center;
+  }
+
+  html.remote .project-dropdown .palette {
+    top: calc(60px + env(safe-area-inset-top));
+    max-height: calc(var(--page-height) - 72px - env(safe-area-inset-top) - var(--safe-bottom));
+    border-radius: 22px;
   }
 
   html.remote .palette {
@@ -2419,10 +2350,28 @@ html.remote .remote-browser.wide .rb-notice {
 
   /*
    * In a chat, the top bar's Chats and New chat sit at the two ends of the
-   * row under the composer (App.tsx), 44px each, clean and bare without heavy glass borders.
+   * row under the composer (App.tsx), each with its own 44px glass target.
    */
   html.remote .composer-settings {
     justify-content: space-between;
+    padding-inline: 0;
+  }
+
+  html.remote .composer-settings > .icon-btn,
+  html.remote .composer-trailing-end .icon-btn,
+  html.remote .settings-summary {
+    background: var(--lg-pill);
+    box-shadow: var(--glass-lift);
+    border-radius: var(--radius-pill);
+  }
+
+  html.remote .settings-summary {
+    flex: 0 1 auto;
+    padding: 0 18px;
+  }
+
+  html.remote .settings-summary:active {
+    background-color: var(--glass-strong);
   }
 
   html.remote .composer-settings .icon-btn,
@@ -2813,7 +2762,7 @@ html.remote .settings-sheet .picker-menu[data-side='below'] {
       .picker-menu,
       .picker-menu[data-side='below'],
       .menu.sheet,
-      .palette,
+      :where(.palette-backdrop:not(.project-dropdown)) .palette,
       .settings-dialog,
       .settings-sheet
     ) {
@@ -2826,7 +2775,7 @@ html.remote .settings-sheet .picker-menu[data-side='below'] {
     animation: fade-in var(--move) var(--ease);
   }
 
-  html.remote .palette-backdrop {
+  html.remote .palette-backdrop:not(.project-dropdown) {
     animation: fade-in var(--sheet-time) var(--sheet-ease);
   }
 

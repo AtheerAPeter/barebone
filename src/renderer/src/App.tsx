@@ -49,11 +49,9 @@ import {
   BranchIcon,
   ChatIcon,
   ChatsIcon,
-  ChevronDownIcon,
   ComposeIcon,
   GlobeIcon,
   OrbIcon,
-  PlusIcon,
   SidebarIcon
 } from './components/icons'
 import { ProjectIcon } from './components/ProjectIcon'
@@ -92,6 +90,20 @@ const VIEW_TITLES: Record<Exclude<View, 'chat'>, string> = {
   settings: 'Settings'
 }
 
+/** Light the point of contact once per press, without tracking pointer movement. */
+function lightPress(event: React.PointerEvent): void {
+  if (event.button !== 0 || !(event.target instanceof Element)) return
+  const control = event.target.closest<HTMLElement>(
+    'button, .composer, .chat-row, .palette-row, .model-row'
+  )
+  if (!control) return
+  const rect = control.getBoundingClientRect()
+  control.style.setProperty(
+    '--press-at',
+    `${event.clientX - rect.left}px ${event.clientY - rect.top}px`
+  )
+}
+
 export default function App(): React.JSX.Element {
   const [fullState, setState] = useState<AppState>({
     profiles: [],
@@ -128,10 +140,11 @@ export default function App(): React.JSX.Element {
   const browserPeekRef = useRef<HTMLDivElement>(null)
   /** The top bar has no room for a bot's switch beside its name: a phone, or the chat next to the browser. */
   const narrowBar = useNarrower(mainRef, BOT_TABS_BESIDE)
-  /** Whether the user is picking the project of a new chat. */
-  const [picking, setPicking] = useState(false)
+  /** The header opens a dropdown. Other entry points keep the full project picker. */
+  const [picking, setPicking] = useState<'header' | 'palette'>()
+  const projectButton = useRef<HTMLButtonElement>(null)
   /** New chat's projects stay while they sink away as a phone's sheet. */
-  const picker = useLeaving(picking)
+  const picker = useLeaving(picking === 'palette')
   /** Last non-bot project used, so New chat starts there immediately even from a bot or view. */
   const [lastProjectId, setLastProjectId] = useState<string | undefined>(() =>
     readPref('lastProject', undefined)
@@ -341,12 +354,12 @@ export default function App(): React.JSX.Element {
       void newChat(activeProject.id)
       return
     }
-    setPicking(true)
+    setPicking('palette')
     if (drawer) setSidebarOpen(false)
   }, [activeProject, newChat, drawer])
 
   const openProjectPicker = useCallback(() => {
-    setPicking(true)
+    setPicking('palette')
     if (drawer) setSidebarOpen(false)
   }, [drawer])
 
@@ -357,7 +370,7 @@ export default function App(): React.JSX.Element {
   useDrawerSwipe({
     enabled: drawer,
     open: sidebarOpen,
-    blocked: picking || codeOpen || remoteBrowserOpen,
+    blocked: !!picking || codeOpen || remoteBrowserOpen,
     edgeOnly: view === 'terminal' || view === 'browser',
     sidebarRef,
     scrimRef: drawerScrimRef,
@@ -504,6 +517,7 @@ export default function App(): React.JSX.Element {
   return (
     <ProfileContext.Provider value={profile}>
       <div
+        onPointerDownCapture={lightPress}
         className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
       >
         {/* Stays mounted so hiding it can slide instead of cut. */}
@@ -578,18 +592,23 @@ export default function App(): React.JSX.Element {
                   </button>
                 </>
               )}
-              {bot && view === 'chat' && <BotAvatar project={bot} size={26} chat={chat} />}
               <div className="topbar-title">
-                {project && (view === 'skills' || (view === 'chat' && chat && !bot)) && (
+                {project && (view === 'skills' || (view === 'chat' && chat)) && (
                   <button
+                    ref={projectButton}
                     type="button"
                     className="topbar-project"
-                    title="Switch project or start a chat in another project"
-                    onClick={openProjectPicker}
+                    title={`Switch project (${project.name})`}
+                    aria-label={`Switch project, current project ${project.name}`}
+                    aria-haspopup="dialog"
+                    aria-expanded={picking === 'header'}
+                    onClick={() => setPicking('header')}
                   >
-                    <ProjectIcon project={project} size={16} />
-                    <span className="topbar-project-name">{project.name}</span>
-                    <ChevronDownIcon width={11} height={11} className="topbar-project-chevron" />
+                    {bot && view === 'chat' ? (
+                      <BotAvatar project={bot} size={24} chat={chat} />
+                    ) : (
+                      <ProjectIcon project={project} size={18} />
+                    )}
                   </button>
                 )}
                 <TopbarName
@@ -806,7 +825,7 @@ export default function App(): React.JSX.Element {
                       }
                       {...newChatPress}
                     >
-                      <PlusIcon />
+                      <ComposeIcon />
                     </button>
                   )
                 }
@@ -835,7 +854,7 @@ export default function App(): React.JSX.Element {
                   <p>Chats run OpenCode, Cline or Command Code inside a project folder.</p>
                   {REMOTE ? (
                     // No folder dialog here: the picker opens a folder by its path.
-                    <button className="btn primary" onClick={() => setPicking(true)}>
+                    <button className="btn primary" onClick={() => setPicking('palette')}>
                       Open folder
                     </button>
                   ) : (
@@ -858,18 +877,22 @@ export default function App(): React.JSX.Element {
             </div>
           )}
         </main>
-        {picker.shown && (
+        {(picker.shown || picking === 'header') && (
           <Suspense fallback={null}>
             <ProjectPicker
-              leaving={picker.leaving}
+              dropdown={picking === 'header'}
+              leaving={picker.leaving && !picking}
               currentProjectId={activeProject?.id}
               // A bot has its one conversation, opened from Bots in the sidebar.
               projects={nonBotProjects}
               onPick={(projectId) => {
-                setPicking(false)
+                setPicking(undefined)
                 newChat(projectId)
               }}
-              onClose={() => setPicking(false)}
+              onClose={() => {
+                if (picking === 'header') projectButton.current?.focus({ preventScroll: true })
+                setPicking(undefined)
+              }}
             />
           </Suspense>
         )}
@@ -956,7 +979,11 @@ function TopbarName({ id, text }: { id?: string; text: string }): React.JSX.Elem
   const [last, setLast] = useState({ id, text, changed: false })
   if (last.id !== id || last.text !== text) setLast({ id, text, changed: last.id === id })
   return (
-    <span key={`${id}:${text}`} className={`topbar-name${last.changed ? ' changed' : ''}`}>
+    <span
+      key={`${id}:${text}`}
+      title={text}
+      className={`topbar-name${last.changed ? ' changed' : ''}`}
+    >
       {text}
     </span>
   )

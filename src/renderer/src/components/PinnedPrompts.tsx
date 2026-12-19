@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { Prompt } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { SettingsDialog } from './SettingsRow'
-import { CheckIcon, CloseIcon, PencilIcon, PlusIcon } from './icons'
+import { BookmarkPlusIcon, CheckIcon, CloseIcon, PencilIcon } from './icons'
 
 /**
  * The user's prompts over the composer: a click sends one. The + adds one, and
@@ -88,7 +88,7 @@ export const PinnedPrompts = memo(function PinnedPrompts({
         title="New prompt"
         onClick={() => setOpen(null)}
       >
-        <PlusIcon width={14} height={14} />
+        <BookmarkPlusIcon width={16} height={16} />
       </button>
       {prompts.length > 0 && (
         <button

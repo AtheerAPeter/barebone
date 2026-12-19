@@ -6,7 +6,9 @@
   --text-soft: #5d5d5d;
   --text-muted: #737373;
   --fill: rgba(0, 0, 0, 0.05);
-  --surface: #ffffff;
+  --surface: #f5f6f8;
+  --glint: rgba(255, 255, 255, 0.96);
+  --edge: rgba(32, 38, 58, 0.13);
   --danger: #d92d20;
   color-scheme: light dark;
 }
@@ -18,7 +20,9 @@
     --text-soft: #b4b4b4;
     --text-muted: #8f8f8f;
     --fill: rgba(255, 255, 255, 0.08);
-    --surface: #000000;
+    --surface: #131417;
+    --glint: rgba(255, 255, 255, 0.26);
+    --edge: rgba(255, 255, 255, 0.115);
     --danger: #ff6b5e;
   }
 }
@@ -37,7 +41,7 @@ body {
     system-ui,
     sans-serif;
   color: var(--text);
-  background: var(--surface);
+  background: radial-gradient(ellipse at 10% 0, var(--fill), transparent 70%), var(--surface);
   -webkit-font-smoothing: antialiased;
 }
 .pair {
@@ -75,7 +79,14 @@ h1 {
 .paste {
   width: 100%;
   display: flex;
-  gap: 8px;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 999px;
+  background: linear-gradient(155deg, var(--fill), transparent 55%, var(--fill)), var(--fill);
+  box-shadow:
+    inset 0 1px var(--glint),
+    inset 0 0 0 1px var(--edge),
+    0 6px 18px -8px rgba(0, 0, 0, 0.24);
 }
 .paste[hidden] {
   display: none;
@@ -85,11 +96,14 @@ h1 {
   min-width: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: 10px;
-  background: var(--fill);
+  border-radius: 999px;
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-size: 16px; /* iOS zooms into a field with smaller text */
+}
+.paste input::placeholder {
+  color: var(--text-soft);
 }
 .paste input:focus {
   outline: 2px solid var(--accent);
@@ -98,8 +112,8 @@ h1 {
 .paste button {
   padding: 10px 16px;
   border: 0;
-  border-radius: 10px;
-  /* The app's keys (Pitch): white on black, black on white. */
+  border-radius: 999px;
+  box-shadow: inset 0 -2px 6px rgba(0, 0, 0, 0.18);
   background: var(--text);
   color: var(--surface);
   font: inherit;

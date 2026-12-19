@@ -747,10 +747,12 @@ export const Composer = memo(function Composer({
           }}
           placeholder={
             chat.waiting
-              ? 'Waiting for your answer above'
+              ? settingsSheet
+                ? 'Reply above'
+                : 'Waiting for your answer above'
               : chat.running
                 ? touchScreen
-                  ? 'Send a message to steer it'
+                  ? 'Steer the agent…'
                   : 'Steer, or Tab to queue'
                 : `Ask ${addressee}…`
           }

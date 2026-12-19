@@ -49,12 +49,14 @@ export function ProjectPicker({
   currentProjectId,
   onPick,
   onClose,
+  dropdown = false,
   leaving = false
 }: {
   projects: Project[]
   currentProjectId?: string
   onPick: (projectId: string) => void
   onClose: () => void
+  dropdown?: boolean
   /** Closed, and sinking away as a phone's sheet (lib/leaving.ts). */
   leaving?: boolean
 }): React.JSX.Element {
@@ -67,7 +69,7 @@ export function ProjectPicker({
   const [error, setError] = useState<string>()
   const backdropRef = useRef<HTMLDivElement>(null)
   const ref = useRef<HTMLDivElement>(null)
-  const asSheet = menusAsSheets()
+  const asSheet = !dropdown && menusAsSheets()
   /** A folder opened here is a project in the profile this window shows. */
   const profile = useProfile()
   // The backdrop covers the whole window, so the browser's page always steps
@@ -162,7 +164,7 @@ export function ProjectPicker({
   return (
     <div
       ref={backdropRef}
-      className={`palette-backdrop${leaving ? ' leaving' : ''}`}
+      className={`palette-backdrop${dropdown ? ' project-dropdown' : ''}${leaving ? ' leaving' : ''}`}
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="palette" role="dialog" aria-label="New chat in" ref={ref}>
