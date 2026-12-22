@@ -18,6 +18,8 @@
 html.remote {
   --page-height: var(--above-keyboard, 100dvh);
   --safe-bottom: env(safe-area-inset-bottom);
+  /* A sheet stands on the screen's bottom edge, so only its top is rounded. */
+  --sheet-radius: 22px 22px 0 0;
 }
 
 html.remote.keyboard-open {
@@ -40,8 +42,6 @@ html.remote.keyboard-open {
   html.remote .topbar::before,
   html.remote .topbar::after,
   html.remote .connection-bar {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
     filter: none !important;
   }
 }
@@ -87,19 +87,6 @@ html.swiping * {
   -webkit-user-select: none !important;
 }
 
-/* Touch surfaces use the same material as the desktop menus and toolbars. */
-html.remote {
-  --lg-blur: var(--glass-blur);
-  --lg-pill-blur: var(--glass-blur);
-  --lg-sidebar: var(--glass-face), var(--rail);
-  --lg-sheet: var(--menu);
-  --lg-pill: var(--glass-face), var(--glass);
-  --lg-specular: var(--glint);
-  --lg-border: var(--edge);
-  --lg-rim: var(--glass-lift);
-  --lg-grabber: var(--text-muted);
-}
-
 /* Native iOS sheet grabber handle at the top of swipeable bottom sheets. */
 .sheet-grabber {
   flex-shrink: 0;
@@ -107,7 +94,7 @@ html.remote {
   height: 5px;
   margin: 4px auto 6px;
   border-radius: 999px;
-  background: var(--lg-grabber, var(--border-strong));
+  background: var(--text-muted);
   pointer-events: none;
 }
 
@@ -204,8 +191,7 @@ html.remote .remote-browser.wide .rb-notice {
   padding: 0 14px;
   color: var(--text);
   font-size: 15px;
-  background: var(--lg-pill);
-  box-shadow: var(--glass-rim);
+  background: var(--cap);
   border-radius: var(--radius-pill);
 }
 
@@ -268,7 +254,7 @@ html.remote .remote-browser.wide .rb-notice {
   width: 8px;
   height: 8px;
   flex-shrink: 0;
-  border-radius: 50%;
+  border-radius: var(--radius);
   background: var(--accent);
   animation: agent-pulse 1.6s ease-in-out infinite;
 }
@@ -332,8 +318,6 @@ html.remote .remote-browser.wide .rb-notice {
   padding: 14px 16px;
   /* Over the page, as the app's menus float over what is under them. */
   background: var(--menu);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-xl);
   animation: pop-up var(--move) var(--spring) both;
@@ -369,8 +353,6 @@ html.remote .remote-browser.wide .rb-notice {
   font-size: 13px;
   color: var(--text-soft);
   background: var(--menu);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
   animation: appear var(--move) var(--ease) both;
@@ -455,8 +437,7 @@ html.remote .remote-browser.wide .rb-notice {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--sheet);
-  box-shadow: var(--sheet-edge);
+  background: var(--card);
   border-radius: var(--radius-lg);
 }
 
@@ -567,17 +548,6 @@ html.remote .remote-browser.wide .rb-notice {
     min-height: 44px;
     padding: 0 12px;
   }
-
-  html.remote .picker-button.icon-only {
-    width: 44px;
-    padding: 0;
-  }
-
-  /* The thinking slider in the model's menu keeps its full, finger-sized thumb. */
-  html.remote .model-menu-footer .effort-slider {
-    --thumb: 32px;
-    --track: 26px;
-  }
 }
 
 /* A phone */
@@ -666,12 +636,8 @@ html.remote .remote-browser.wide .rb-notice {
     padding-bottom: calc(6px + var(--safe-bottom));
   }
 
-  /*
-   * The pickers under the composer. Their row is a size container in
-   * styles.css, which would hold a fixed menu inside it, so here it is none,
-   * and its narrow rule (pickers as icons) is repeated for the phone.
-   */
-  html.remote .composer-settings {
+  /* As a size container it would hold the fixed sheets inside it. */
+  html.remote .composer-wrap {
     container-type: normal;
   }
 
@@ -695,19 +661,20 @@ html.remote .remote-browser.wide .rb-notice {
     position: fixed;
     z-index: 70;
     top: auto;
-    right: 8px;
-    bottom: calc(8px + var(--safe-bottom));
-    left: 8px;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: auto;
     min-width: 0;
     max-height: calc(var(--page-height) * 0.7);
-    border-radius: 22px;
+    padding-bottom: var(--safe-bottom);
+    border-radius: var(--sheet-radius);
+    box-shadow: none;
     transform-origin: bottom center;
     animation-name: pop-up;
   }
 
   html.remote .menu.sheet {
-    padding: 8px;
     overflow-y: auto;
   }
 
@@ -865,22 +832,8 @@ html.remote .remote-browser.wide .rb-notice {
     height: 44px;
   }
 
-  /*
-   * On a phone every glyph is a button: a disc of Liquid Glass, a veil lit
-   * along its top edge, that reads as tappable without hover.
-   */
-  html.remote .side-tool,
-  html.remote .sidebar-top .icon-btn {
-    border-radius: 50%;
-    background: var(--glass);
-    box-shadow:
-      inset 0 1px 0 var(--press-light),
-      var(--glass-rim);
-  }
-
   html.remote .side-tool.on {
     background: var(--selected);
-    box-shadow: var(--selected-edge);
   }
 
   html.remote .side-label {
@@ -1251,7 +1204,7 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .voice-live {
     min-height: 44px;
     padding: 8px;
-    font-size: 17px;
+    font-size: 18px;
     line-height: 28px;
   }
 
@@ -1315,8 +1268,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   /* A menu as a sheet: 50px rows at 16px, and a search field that is read, not squinted at. */
   html.remote .menu.sheet {
-    padding: 10px;
-    border-radius: 24px;
+    padding: 6px 10px max(10px, var(--safe-bottom));
   }
 
   html.remote .menu.sheet > button {
@@ -1324,11 +1276,6 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 0 12px;
     font-size: 16.5px;
     border-radius: var(--radius);
-  }
-
-  html.remote .picker-menu,
-  html.remote .picker-menu[data-side='below'] {
-    border-radius: 24px;
   }
 
   html.remote .picker-search {
@@ -1907,7 +1854,7 @@ html.remote .remote-browser.wide .rb-notice {
 /* ── A phone ──────────────────────────────────────────────────── */
 
 @media (max-width: 700px) {
-  /* Three floating controls share one height, including the project switcher. */
+  /* The top bar's controls share one height, including the project switcher. */
   html.remote .topbar {
     padding: env(safe-area-inset-top) 12px 0;
     height: calc(60px + env(safe-area-inset-top));
@@ -1930,11 +1877,11 @@ html.remote .remote-browser.wide .rb-notice {
     padding: 0;
   }
 
-  /* Right-hand topbar icons grouped in a single iOS 26 Liquid Glass capsule. */
+  /* The top bar's icons at the right: thumb-sized. */
   html.remote .topbar-actions .icon-btn {
     width: 44px;
     height: 44px;
-    border-radius: 50%;
+    border-radius: var(--radius);
   }
 
   html.remote .topbar-actions .icon-btn svg {
@@ -1950,7 +1897,7 @@ html.remote .remote-browser.wide .rb-notice {
     display: none;
   }
 
-  /* Quiet status indicator beside the glass capsule without crowding the title. */
+  /* Quiet status indicator beside the capsule without crowding the title. */
   html.remote .topbar .status-chip {
     min-width: 14px;
     height: 28px;
@@ -1964,35 +1911,28 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   /*
-   * Left Sidebar Drawer: native iOS Liquid Glass sidebar that slides in from
-   * the left edge (1:1 finger tracking via swipe right, dismiss via swipe left).
+   * The sidebar is a drawer on the screen's left edge, full height. It follows
+   * the finger: a swipe right opens it, a swipe left shuts it.
    */
   html.remote .sidebar {
     position: fixed;
     z-index: 50;
-    top: max(8px, env(safe-area-inset-top));
+    top: 0;
     right: auto;
-    bottom: max(8px, var(--safe-bottom));
-    left: 8px;
+    bottom: 0;
+    left: 0;
     width: min(340px, 86vw);
     height: auto;
     margin-left: 0;
-    padding: 8px 12px 12px;
-    border-radius: 28px;
-    background: var(--lg-sidebar);
-    backdrop-filter: var(--lg-blur);
-    -webkit-backdrop-filter: var(--lg-blur);
-    box-shadow:
-      var(--glass-rim),
-      20px 0 60px -12px rgba(0, 0, 0, 0.52);
+    padding: max(8px, env(safe-area-inset-top)) 12px max(10px, var(--safe-bottom));
+    background: var(--panel);
     translate: 0 0;
     visibility: visible;
     will-change: translate;
   }
 
   html.remote .sidebar.closed {
-    translate: -104% 0;
-    box-shadow: none;
+    translate: -100% 0;
     visibility: hidden;
   }
 
@@ -2015,13 +1955,8 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .sidebar-search {
-    border-radius: var(--radius-pill);
-    background: var(--lg-pill);
-    backdrop-filter: var(--lg-pill-blur);
-    -webkit-backdrop-filter: var(--lg-pill-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 0 0 0.5px var(--lg-border);
+    border-radius: var(--radius);
+    background: var(--cap);
   }
 
   /* Scrim stays mounted on mobile so interactive swipe-right fades it 0 → 1 seamlessly. */
@@ -2055,7 +1990,7 @@ html.remote .remote-browser.wide .rb-notice {
     pointer-events: none;
   }
 
-  /* The gear and the views at the drawer's foot, where the thumb is: 46px Liquid Glass discs. */
+  /* The gear and the views at the drawer's foot, where the thumb is. */
   html.remote .sidebar-footer {
     padding-top: 4px;
   }
@@ -2081,48 +2016,36 @@ html.remote .remote-browser.wide .rb-notice {
     height: 21px;
   }
 
-  /* Liquid Glass surfaces on sidebar discs and topbar buttons. */
-  html.remote .side-tool,
-  html.remote .sidebar-top .icon-btn {
+  /* New chat is the drawer's one filled button; the views beside it are plain icons. */
+  html.remote .side-foot .side-compose.foot {
     border-radius: 50%;
-    background: var(--lg-pill);
-    backdrop-filter: var(--lg-pill-blur);
-    -webkit-backdrop-filter: var(--lg-pill-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 0 0 0.5px var(--lg-border),
-      0 2px 10px -3px rgba(0, 0, 0, 0.18);
+    background: var(--key);
+    color: var(--key-text);
   }
 
   /*
-   * Project picker & Settings dialogs: floating Liquid Glass sheets from the bottom,
-   * swipeable downward to dismiss.
+   * The project picker and Settings: sheets on the screen's bottom edge, swiped
+   * down to dismiss.
    */
   html.remote .palette-backdrop:not(.project-dropdown) {
     background: rgba(0, 0, 0, 0.48);
-    -webkit-backdrop-filter: var(--diffusion);
-    backdrop-filter: var(--diffusion);
   }
 
   html.remote :where(.palette-backdrop:not(.project-dropdown)) .palette,
   html.remote .settings-dialog {
     position: fixed;
     top: auto;
-    right: 8px;
-    bottom: max(8px, var(--safe-bottom));
-    left: 8px;
+    right: 0;
+    bottom: 0;
+    left: 0;
     width: auto;
     max-width: none;
     max-height: calc(var(--page-height) * 0.82);
     margin: 0;
-    border-radius: 28px;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-blur);
-    -webkit-backdrop-filter: var(--lg-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 0 0 0.5px var(--lg-border),
-      0 20px 60px -12px rgba(0, 0, 0, 0.55);
+    padding-bottom: var(--safe-bottom);
+    border-radius: var(--sheet-radius);
+    box-shadow: none;
+    background: var(--menu);
     transform-origin: bottom center;
   }
 
@@ -2165,36 +2088,26 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 15px;
   }
 
-  /* Liquid Glass on every bottom sheet menu & picker. */
-  html.remote .picker-menu,
-  html.remote .picker-menu[data-side='below'],
-  html.remote .menu.sheet {
-    border-radius: 28px;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-blur);
-    -webkit-backdrop-filter: var(--lg-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 0 0 0.5px var(--lg-border),
-      0 20px 60px -12px rgba(0, 0, 0, 0.55);
-  }
-
-  html.remote .menu.sheet {
-    padding: 6px 10px 10px;
-  }
-
   /*
-   * Mobile model picker sheet:
-   * - One horizontal scrollable row of big thumb-sized provider logos only (enabled first)
-   * - Optional sub-source pills for multi-source agents (Cline, Custom API)
-   * - Pinned search field and smoothly scrolling provider-only models list
+   * The model picker as a sheet: a row of thumb-sized logos over the models,
+   * with the providers of an agent that has several under it.
    */
   html.remote .model-menu {
+    container-type: normal;
     display: flex;
     flex-direction: column;
     height: auto;
     max-height: calc(var(--page-height) * 0.75);
     overflow: hidden;
+  }
+
+  html.remote .model-browse {
+    display: flex;
+    flex-direction: column;
+  }
+
+  html.remote .model-pane {
+    flex: 1;
   }
 
   html.remote .model-provider-strip {
@@ -2207,10 +2120,7 @@ html.remote .remote-browser.wide .rb-notice {
     overflow-y: hidden;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
-    scroll-snap-type: x proximity;
-    /* Snapped tiles keep the strip's padding, so the first one's ring is not cut. */
-    scroll-padding-inline: 10px;
-    border-bottom: 0.5px solid var(--lg-border, var(--border));
+    border-bottom: 0.5px solid var(--border);
   }
 
   html.remote .model-provider-strip::-webkit-scrollbar {
@@ -2225,11 +2135,7 @@ html.remote .remote-browser.wide .rb-notice {
     display: inline-grid;
     place-items: center;
     border-radius: 18px;
-    scroll-snap-align: start;
-    background: var(--lg-pill, var(--glass));
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular, var(--press-light)),
-      0 0 0 0.5px var(--lg-border, var(--border));
+    background: var(--cap);
     transition:
       transform 400ms cubic-bezier(0.3, 1.6, 0.5, 1),
       background-color 150ms ease,
@@ -2246,9 +2152,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .model-provider-tile.selected {
     background: var(--selected);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular, var(--press-light)),
-      0 0 0 2px var(--accent);
+    box-shadow: 0 0 0 2px var(--accent);
   }
 
   html.remote .model-provider-tile:disabled {
@@ -2258,15 +2162,6 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .model-provider-tile:active:not(:disabled) {
     transform: scale(0.92);
     transition-duration: 90ms;
-  }
-
-  html.remote .model-provider-dot {
-    position: absolute;
-    bottom: 5px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--accent);
   }
 
   html.remote .model-subsource-strip {
@@ -2291,16 +2186,13 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 13.5px;
     font-weight: 500;
     color: var(--text-soft);
-    background: var(--lg-pill, var(--fill));
-    box-shadow: 0 0 0 0.5px var(--lg-border, var(--border));
+    background: var(--cap);
   }
 
   html.remote .model-subsource-pill.selected {
     color: var(--text);
     background: var(--selected);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular, var(--press-light)),
-      0 0 0 1px var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
 
   html.remote .model-search {
@@ -2329,27 +2221,20 @@ html.remote .remote-browser.wide .rb-notice {
     display: none;
   }
 
-  html.remote :is(.model-row, .model-source-item, .model-source-back) {
+  html.remote .model-row {
     min-height: 50px;
-    padding: 0 14px;
+    padding: 6px 14px;
     font-size: 16.5px;
-  }
-
-  html.remote .model-agent-name {
-    min-height: 44px;
-    font-size: 16px;
   }
 
   html.remote .model-section-title {
     padding: 12px 14px 6px;
     font-size: 12.5px;
-    background: transparent;
-    position: static;
   }
 
   /*
    * In a chat, the top bar's Chats and New chat sit at the two ends of the
-   * row under the composer (App.tsx), each with its own 44px glass target.
+   * row under the composer (App.tsx), each with its own 44px target.
    */
   html.remote .composer-settings {
     justify-content: space-between;
@@ -2359,8 +2244,6 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .composer-settings > .icon-btn,
   html.remote .composer-trailing-end .icon-btn,
   html.remote .settings-summary {
-    background: var(--lg-pill);
-    box-shadow: var(--glass-lift);
     border-radius: var(--radius-pill);
   }
 
@@ -2370,7 +2253,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .settings-summary:active {
-    background-color: var(--glass-strong);
+    background-color: var(--latch);
   }
 
   html.remote .composer-settings .icon-btn,
@@ -2420,7 +2303,7 @@ html.remote .remote-browser.wide .rb-notice {
     letter-spacing: -0.04em;
   }
 
-  /* Floating Liquid Glass pill peeking from the right edge while swiping left to open Browser. */
+  /* A pill peeking from the right edge while swiping left to open Browser. */
   html.remote .browser-swipe-peek {
     position: fixed;
     z-index: 45;
@@ -2435,13 +2318,7 @@ html.remote .remote-browser.wide .rb-notice {
     color: var(--text);
     font-size: 14.5px;
     font-weight: 600;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-blur);
-    -webkit-backdrop-filter: var(--lg-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 0 0 0.5px var(--lg-border),
-      0 12px 32px -6px rgba(0, 0, 0, 0.45);
+    background: var(--menu);
     opacity: 0;
     transform: translate3d(24px, -50%, 0) scale(0.88);
     pointer-events: none;
@@ -2461,20 +2338,14 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .browser-swipe-peek[data-ready='true'] {
     background: var(--accent);
     color: var(--on-accent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
   }
 
-  /* Floating scroll-to-latest Liquid Glass disc on phone. */
+  /* The scroll-to-latest button on a phone. */
   html.remote .scroll-bottom-btn {
     top: -54px;
     width: 42px;
     height: 42px;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-pill-blur);
-    -webkit-backdrop-filter: var(--lg-pill-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      var(--lg-rim);
+    background: var(--menu);
   }
 
   /* Pushed mobile overlays slide cleanly from the right like iOS view controllers. */
@@ -2487,15 +2358,10 @@ html.remote .remote-browser.wide .rb-notice {
     animation: panel-slide-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 
-  /* Settled sheet inside the glass sidebar matches the same Liquid Glass aesthetic. */
+  /* Settled sheet inside the sidebar, on the same surface. */
   html.remote .settled-sheet {
-    border-radius: 24px 24px 0 0;
-    background: var(--lg-sheet);
-    backdrop-filter: var(--lg-blur);
-    -webkit-backdrop-filter: var(--lg-blur);
-    box-shadow:
-      inset 0 1px 0 var(--lg-specular),
-      0 -12px 36px -8px rgba(0, 0, 0, 0.35);
+    border-radius: var(--sheet-radius);
+    background: var(--menu);
   }
 }
 
@@ -2548,7 +2414,7 @@ html.remote .remote-browser.wide .rb-notice {
 /*
  * The chat's settings on a phone: the row under the composer is the chats,
  * one clean button naming the model, and New chat. The button opens a
- * Liquid Glass sheet from the bottom with each setting on its row.
+ * sheet from the bottom with each setting on its row.
  */
 .settings-summary {
   flex: 1;
@@ -2560,7 +2426,7 @@ html.remote .remote-browser.wide .rb-notice {
   gap: 8px;
   color: var(--text);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 600;
   border-radius: var(--radius);
 }
 
@@ -2582,22 +2448,16 @@ html.remote .remote-browser.wide .rb-notice {
 .settings-sheet {
   position: fixed;
   z-index: 60;
-  right: 8px;
-  bottom: max(8px, var(--safe-bottom));
-  left: 8px;
+  right: 0;
+  bottom: 0;
+  left: 0;
   max-height: calc(var(--page-height) * 0.82);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 4px 12px 12px;
-  border-radius: 28px;
-  background: var(--lg-sheet, var(--sheet-bg));
-  backdrop-filter: var(--lg-blur, var(--glass-blur));
-  -webkit-backdrop-filter: var(--lg-blur, var(--glass-blur));
-  box-shadow:
-    inset 0 1px 0 var(--lg-specular, var(--press-light)),
-    0 0 0 0.5px var(--lg-border, var(--border)),
-    0 20px 60px -12px rgba(0, 0, 0, 0.55);
+  padding: 4px 12px max(12px, var(--safe-bottom));
+  border-radius: var(--sheet-radius);
+  background: var(--sheet-bg);
   /*
    * Fades in, with no transform: one would make the sheet the frame of the
    * pickers' own sheets inside it, and clip them to it.
@@ -2727,12 +2587,15 @@ html.remote .settings-sheet .picker-menu[data-side='below'] {
   max-height: calc(var(--page-height) * 0.68);
   margin: 0;
   background: none;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   box-shadow: none;
   border-radius: 0;
   overflow: hidden;
   animation: fade-in var(--move) var(--ease);
+}
+
+/* One height for every provider, however many models it has: the sheet does not jump between them. */
+html.remote .settings-sheet .picker-menu.model-menu {
+  min-height: calc(var(--page-height) * 0.68);
 }
 
 /* The ends of the row under the composer: New chat at its far end. */

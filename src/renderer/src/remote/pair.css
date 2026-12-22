@@ -1,28 +1,27 @@
 /* The remote link's pairing page, in the app's colors (styles.css). */
 :root {
-  --accent: #2f6fed;
-  --accent-soft: rgba(47, 111, 237, 0.16);
-  --text: #0d0d0d;
-  --text-soft: #5d5d5d;
-  --text-muted: #737373;
+  --accent: #2647b8;
+  --accent-soft: rgba(38, 71, 184, 0.16);
+  --text: #111111;
+  --text-soft: #333333;
+  --text-muted: #5c5c5c;
   --fill: rgba(0, 0, 0, 0.05);
-  --surface: #f5f6f8;
-  --glint: rgba(255, 255, 255, 0.96);
-  --edge: rgba(32, 38, 58, 0.13);
-  --danger: #d92d20;
+  --surface: #ffffff;
+  --well: #e6e6e5;
+  --radius-lg: 11px;
+  --danger: #b3261b;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --accent: #3b7bff;
-    --accent-soft: rgba(59, 123, 255, 0.25);
-    --text: #ececec;
-    --text-soft: #b4b4b4;
-    --text-muted: #8f8f8f;
+    --accent: #3f63dc;
+    --accent-soft: rgba(84, 120, 240, 0.25);
+    --text: #ffffff;
+    --text-soft: #d6d6d6;
+    --text-muted: #a5a5a5;
     --fill: rgba(255, 255, 255, 0.08);
-    --surface: #131417;
-    --glint: rgba(255, 255, 255, 0.26);
-    --edge: rgba(255, 255, 255, 0.115);
+    --surface: #000000;
+    --well: #262626;
     --danger: #ff6b5e;
   }
 }
@@ -41,7 +40,7 @@ body {
     system-ui,
     sans-serif;
   color: var(--text);
-  background: radial-gradient(ellipse at 10% 0, var(--fill), transparent 70%), var(--surface);
+  background: var(--surface);
   -webkit-font-smoothing: antialiased;
 }
 .pair {
@@ -60,7 +59,6 @@ body {
   width: 56px;
   height: 56px;
   border-radius: 13px;
-  box-shadow: 0 6px 18px -8px rgba(0, 0, 0, 0.45);
 }
 h1 {
   font-size: 22px;
@@ -81,12 +79,8 @@ h1 {
   display: flex;
   gap: 4px;
   padding: 5px;
-  border-radius: 999px;
-  background: linear-gradient(155deg, var(--fill), transparent 55%, var(--fill)), var(--fill);
-  box-shadow:
-    inset 0 1px var(--glint),
-    inset 0 0 0 1px var(--edge),
-    0 6px 18px -8px rgba(0, 0, 0, 0.24);
+  border-radius: var(--radius-lg);
+  background: var(--well);
 }
 .paste[hidden] {
   display: none;
@@ -96,7 +90,7 @@ h1 {
   min-width: 0;
   padding: 10px 12px;
   border: 0;
-  border-radius: 999px;
+  border-radius: 7px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -112,10 +106,9 @@ h1 {
 .paste button {
   padding: 10px 16px;
   border: 0;
-  border-radius: 999px;
-  box-shadow: inset 0 -2px 6px rgba(0, 0, 0, 0.18);
-  background: var(--text);
-  color: var(--surface);
+  border-radius: 7px;
+  background: var(--accent);
+  color: #ffffff;
   font: inherit;
   font-weight: 600;
 }

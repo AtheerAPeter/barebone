@@ -22,7 +22,7 @@ import {
   type Attachment
 } from '../../../shared/types'
 import { Picker } from './Picker'
-import { EffortControls, EffortLevel, EffortPicker } from './EffortPicker'
+import { EffortLevel, EffortLevels, EffortPicker } from './EffortPicker'
 import { ModelPicker } from './model-picker/ModelPicker'
 import { AgentLogo } from './model-picker/AgentLogo'
 import { CompletionMenu, type CompletionItem } from './CompletionMenu'
@@ -33,7 +33,7 @@ import { useSheetSwipe } from '../lib/gestures'
 import { addPrompt } from '../../../shared/prompt-history'
 import { getCachedHistory, setCachedHistory } from '../lib/chat-cache'
 import { LevelMeter } from './LevelMeter'
-import { LimitsMeter } from './LimitsMeter'
+import { LimitsMeter, LimitsSetup, LimitsWarning } from './LimitsMeter'
 import { sendKept, useUnsent } from '../lib/outbox'
 import { writePref } from '../lib/prefs'
 import { TALK_KEY } from '../lib/platform'
@@ -108,8 +108,8 @@ const AUTO_MODE = {
 
 const CLAUDE_PERMISSION_MODES = [PERMISSION_MODES[0], AUTO_MODE, ...PERMISSION_MODES.slice(1)]
 
-function permissionModes(chat: Chat): typeof PERMISSION_MODES {
-  return chat.agent === 'claude' ? CLAUDE_PERMISSION_MODES : PERMISSION_MODES
+function permissionModes(agent: AgentId): typeof PERMISSION_MODES {
+  return agent === 'claude' ? CLAUDE_PERMISSION_MODES : PERMISSION_MODES
 }
 
 function permissionMode(chat: Chat): string {
@@ -561,23 +561,111 @@ export const Composer = memo(function Composer({
   )
   const error = status?.error ?? optionsError
 
+  const access = permissionMode(chat)
+  const setAccess = useCallback(
+    (mode: string): void => {
+      // Per-chat settings underneath: bypass approves requests,
+      // project-only still asks for anything outside the project,
+      // auto mode leaves approving to Claude Code's classifier.
+      const permissions: ChatPermissions = {
+        bypassPermissions: mode === 'project' || mode === 'full',
+        projectOnly: mode === 'project',
+        autoMode: mode === 'auto'
+      }
+      void window.api.setPermissions(chat.id, permissions)
+      // Remembered for new chats.
+      writePref('permissions', permissions)
+    },
+    [chat.id]
+  )
+  const limitsSource = options?.find((o) => o.id === 'source')?.currentValue
+
   /**
-   * The chat's settings, beside the composer, or each on its row in the
-   * settings sheet. Beside the composer the thinking effort is set in the
-   * model's menu, its signal on the model's button, and the agent and the
-   * permissions are icons: one row of buttons, as on a phone.
+   * The chat's settings are all in the model's menu, or each on its row in a
+   * phone's settings sheet. What must not go unseen is on the model's button
+   * too: full access, and a plan that is running out.
    */
-  const thinking = !settingsSheet && (effort || switches.length > 0)
+  const starting = !options && !error
   const modelBadge = useMemo(
-    () => (thinking && effort ? <EffortLevel option={effort} /> : undefined),
-    [thinking, effort]
+    () =>
+      settingsSheet ? undefined : (
+        <>
+          {starting
+            ? 'Starting…'
+            : effort && (
+                <span
+                  className="effort-signal"
+                  title={`Thinking: ${effort.values.find((v) => v.value === effort.currentValue)?.name}`}
+                >
+                  <EffortLevel option={effort} />
+                </span>
+              )}
+          {access === 'full' && (
+            <span className="full-access" title="Full access: runs every request without asking">
+              <ShieldIcon width={16} height={16} />
+            </span>
+          )}
+          <LimitsWarning chatId={chat.id} agent={chat.agent} source={limitsSource} />
+        </>
+      ),
+    [settingsSheet, starting, effort, access, chat.id, chat.agent, limitsSource]
   )
   const modelFooter = useMemo(
     () =>
-      thinking ? (
-        <EffortControls option={effort} switches={switches} onChange={onOptionChange} titled />
-      ) : undefined,
-    [thinking, effort, switches, onOptionChange]
+      settingsSheet ? undefined : (
+        <>
+          <EffortLevels option={effort} switches={switches} onChange={onOptionChange} />
+          <div className="setup-row">
+            <span>Access</span>
+            <div className="segments" role="group" aria-label="Permissions">
+              {permissionModes(chat.agent).map((mode) => (
+                <button
+                  key={mode.value}
+                  type="button"
+                  title={mode.description}
+                  aria-pressed={mode.value === access}
+                  data-mode={mode.value}
+                  onClick={() => setAccess(mode.value)}
+                >
+                  {mode.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          {persona && personaValues && (
+            <label className="setup-row">
+              <span>{persona.name}</span>
+              <span className="setup-select">
+                <select
+                  value={persona.currentValue}
+                  onChange={(e) => void onOptionChange(persona.id, e.target.value)}
+                >
+                  {personaValues.map((v) => (
+                    <option key={v.value} value={v.value}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDownIcon width={14} height={14} />
+              </span>
+            </label>
+          )}
+          <LimitsSetup chatId={chat.id} agent={chat.agent} source={limitsSource} />
+        </>
+      ),
+    [
+      settingsSheet,
+      effort,
+      switches,
+      onOptionChange,
+      access,
+      setAccess,
+      persona,
+      personaValues,
+      chat.id,
+      chat.agent,
+      limitsSource
+    ]
   )
   const modelPicker = (
     <ModelPicker
@@ -592,18 +680,12 @@ export const Composer = memo(function Composer({
     />
   )
   const effortPicker = (effort || switches.length > 0) && (
-    <EffortPicker
-      option={effort}
-      switches={switches}
-      onChange={onOptionChange}
-      showLevel={settingsSheet}
-    />
+    <EffortPicker option={effort} switches={switches} onChange={onOptionChange} />
   )
   const personaPicker = persona && personaValues && (
     <Picker
       title={persona.name}
       icon={<PersonaIcon width={15} height={15} />}
-      iconOnly={!settingsSheet}
       value={persona.currentValue}
       // Claude Code's "Default" says nothing on its own beside the other pickers.
       values={personaValues}
@@ -611,36 +693,17 @@ export const Composer = memo(function Composer({
     />
   )
   const permissionPicker = (
-    <div className="permission-mode" data-mode={permissionMode(chat)}>
+    <div className="permission-mode" data-mode={access}>
       <Picker
         title="Permissions"
         icon={<ShieldIcon width={15} height={15} />}
-        iconOnly={!settingsSheet}
-        value={permissionMode(chat)}
-        values={permissionModes(chat)}
-        onChange={(mode) => {
-          // Per-chat settings underneath: bypass approves requests,
-          // project-only still asks for anything outside the project,
-          // auto mode leaves approving to Claude Code's classifier.
-          const permissions: ChatPermissions = {
-            bypassPermissions: mode === 'project' || mode === 'full',
-            projectOnly: mode === 'project',
-            autoMode: mode === 'auto'
-          }
-          void window.api.setPermissions(chat.id, permissions)
-          // Remembered for new chats.
-          writePref('permissions', permissions)
-        }}
+        value={access}
+        values={permissionModes(chat.agent)}
+        onChange={setAccess}
       />
     </div>
   )
-  const limitsMeter = (
-    <LimitsMeter
-      chatId={chat.id}
-      agent={chat.agent}
-      source={options?.find((o) => o.id === 'source')?.currentValue}
-    />
-  )
+  const limitsMeter = <LimitsMeter chatId={chat.id} agent={chat.agent} source={limitsSource} />
   /** The model's name on the settings button, else the agent's. */
   const modelName =
     modelOption?.values.find((v) => v.value === modelOption.currentValue)?.name ??
@@ -823,6 +886,7 @@ export const Composer = memo(function Composer({
           }}
         />
         <div className="composer-trailing">
+          {!settingsSheet && modelPicker}
           <button
             type="button"
             className={`icon-btn round voice-button${voice.state === 'recording' ? ' recording' : ''}`}
@@ -872,10 +936,10 @@ export const Composer = memo(function Composer({
           )}
         </div>
       </div>
-      {/* The chat's settings, in their own row under the composer. */}
+      {/* Under the composer: a phone's buttons, and what went wrong; otherwise nothing. */}
       <div className="composer-settings">
         {leading}
-        {settingsSheet ? (
+        {settingsSheet && (
           <button
             type="button"
             className="settings-summary"
@@ -888,13 +952,6 @@ export const Composer = memo(function Composer({
             {effort && <EffortLevel option={effort} />}
             <ChevronDownIcon width={14} height={14} />
           </button>
-        ) : (
-          <>
-            {modelPicker}
-            {personaPicker}
-            {permissionPicker}
-            {limitsMeter}
-          </>
         )}
         {voice.error && (
           <span className="composer-error" title={voice.error}>
@@ -906,7 +963,7 @@ export const Composer = memo(function Composer({
             {uploadError}
           </span>
         )}
-        {!options && !error && <span className="composer-hint">Starting agent…</span>}
+        {settingsSheet && starting && <span className="composer-hint">Starting agent…</span>}
         {error && (
           <span className="composer-error" title={error}>
             {error}

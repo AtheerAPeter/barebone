@@ -7,26 +7,41 @@ import {
   type AgentModels,
   type AgentOption,
   type AgentStatus,
+  type Chat,
   type ModelSource
 } from '../../../../shared/types'
 import { useOverlay } from '../../lib/overlays'
 import { menusAsSheets, touchScreen } from '../../lib/touch'
 import { useSheetSwipe } from '../../lib/gestures'
-import { menuPlacement, placementProps, type MenuPlacement } from '../../lib/menuPlacement'
-import { BackIcon, SearchIcon } from '../icons'
+import {
+  largeMenuPlacement,
+  menuPlacement,
+  placementProps,
+  type MenuPlacement
+} from '../../lib/menuPlacement'
+import { SearchIcon } from '../icons'
 import { AgentLogo } from './AgentLogo'
 import {
   currentRowOf,
   groupsOf,
+  isFrom,
   matches,
   settingOf,
   sourceKey,
-  sourceMatches,
+  sourceName,
+  usedRows,
   type ModelRow,
   type Source
 } from './catalog'
 import { ModelList, type ModelSection } from './ModelList'
-import { SourceList } from './SourceList'
+import { SourceRail } from './SourceRail'
+import { SourceStrip } from './SourceStrip'
+
+/** Shown instead of a source's models: the ones the user's chats are on, of every source. */
+const USED = 'used'
+
+/** The menu's height in the composer, in px, where the window has the room. */
+const HEIGHT = 740
 
 interface ModelPickerProps {
   agent: AgentId
@@ -38,17 +53,16 @@ interface ModelPickerProps {
   agentFixed: boolean
   /** The settings that pick the model, in the order to apply them (provider first). */
   onChange: (agent: AgentId, settings: [optionId: string, value: string][]) => void
-  /** Shown on the button after the model's name: the thinking level's signal. */
+  /** Shown on the button after the model's name: the thinking level, and what must not go unseen. */
   badge?: React.ReactNode
-  /** Under the models in the menu: the thinking controls, set in the same menu. */
+  /** Under the models in the menu: the chat's other settings. */
   footer?: React.ReactNode
 }
 
 /**
- * Picks the agent and its model in one menu. It opens on the models of where the
- * chat's model comes from (an agent, or one of its providers), by provider; a
- * row above them goes back to every agent and provider. The search looks only
- * through the list on screen: the shown source's models, or the agents and providers.
+ * Picks the agent and its model in one menu: where models come from (an agent,
+ * or one of its providers) beside the models of the open one. It opens on the
+ * models the user's chats are on. The search looks through every source.
  */
 export const ModelPicker = memo(function ModelPicker({
   agent,
@@ -65,12 +79,13 @@ export const ModelPicker = memo(function ModelPicker({
   const menu = useLeaving(open)
   const [placement, setPlacement] = useState<MenuPlacement>()
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
-  const [shownKey, setShownKey] = useState<string>()
-  /** The list of agents and providers, instead of the models of one. */
-  const [choosingSource, setChoosingSource] = useState(false)
+  /** The row the keys or the pointer are on; the chat's model until one moves. */
+  const [active, setActive] = useState<number>()
+  const [shownKey, setShownKey] = useState(USED)
   /** Every agent's model lists, read when the picker opens. */
   const [lists, setLists] = useState<Partial<Record<AgentId, AgentModels>>>({})
+  /** The profile's chats, read when the picker opens: the models they are on are the ones the user uses. */
+  const [chats, setChats] = useState<Chat[]>([])
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -121,53 +136,53 @@ export const ModelPicker = memo(function ModelPicker({
   )
 
   const q = query.trim().toLowerCase()
-  const shown = useMemo(
-    () => sources.find((s) => s.key === (shownKey ?? currentKey)) ?? sources[0],
-    [sources, shownKey, currentKey]
-  )
 
   // Skip expensive provider grouping, sorting, and filtering completely while the menu is closed.
   const menuData = useMemo(() => {
-    if (!menu.shown) {
-      return {
-        orderedAgents: AGENTS,
-        shownAgentSources: [] as Source[],
-        listedSources: [] as Source[],
-        pickable: [] as Source[],
-        sections: [] as ModelSection[],
-        rows: [] as ModelRow[]
-      }
-    }
-    const orderedAgents = [...AGENTS].sort(
-      (a, b) => Number(Boolean(disabledReason(a.id))) - Number(Boolean(disabledReason(b.id)))
+    if (!menu.shown) return { listed: [] as Source[], used: [] as ModelRow[] }
+    const usable = (s: Source): boolean => !disabledReason(s.agent)
+    const uses = new Map(sources.map((s) => [s, chats.filter((c) => isFrom(c, s)).length]))
+    // What can be picked first, and of that the most used.
+    const listed = [...sources].sort(
+      (a, b) => Number(usable(b)) - Number(usable(a)) || uses.get(b)! - uses.get(a)!
     )
-    const shownAgentSources = sources.filter((s) => s.agent === shown.agent)
-    const listedSources = choosingSource
-      ? sources.filter((s) => sourceMatches(s, label(s.agent), q))
-      : sources
-    const pickable = listedSources.filter((s) => !disabledReason(s.agent))
-    const groups = groupsOf(shown)
-    const sections: ModelSection[] = groups
-      .map((g) => ({
-        key: g.provider,
-        // One unnamed group needs no heading.
-        title: g.provider || (groups.length > 1 ? 'Other' : undefined),
-        rows: q ? g.rows.filter((r) => matches(r, q)) : g.rows
-      }))
-      .filter((section) => section.rows.length > 0)
-    const rows = sections.flatMap((s) => s.rows)
-    return { orderedAgents, shownAgentSources, listedSources, pickable, sections, rows }
-  }, [menu.shown, disabledReason, sources, shown, choosingSource, q])
+    return { listed, used: usedRows(listed.filter(usable), chats) }
+  }, [menu.shown, disabledReason, sources, chats])
+  const { listed, used } = menuData
 
-  const { orderedAgents, shownAgentSources, listedSources, pickable, sections, rows } = menuData
+  const usedShown = !q && shownKey === USED && used.length > 0
+  /** The source whose models are listed; none while the list is of several. */
+  const shown =
+    q || usedShown ? undefined : (listed.find((s) => s.key === shownKey) ?? currentSource)
+
+  const sections = useMemo((): ModelSection[] => {
+    if (q) {
+      const words = q.split(/\s+/)
+      return listed
+        .filter((s) => !disabledReason(s.agent))
+        .map((s) => ({
+          key: s.key,
+          title: sourceName(s),
+          rows: groupsOf(s).flatMap((g) => g.rows.filter((r) => matches(r, words)))
+        }))
+        .filter((section) => section.rows.length > 0)
+    }
+    if (usedShown) return [{ key: USED, rows: used }]
+    if (!shown) return []
+    const groups = groupsOf(shown)
+    return groups.map((g) => ({
+      key: g.provider,
+      // One unnamed group needs no heading.
+      title: g.provider || (groups.length > 1 ? 'Other' : undefined),
+      rows: g.rows
+    }))
+  }, [q, listed, disabledReason, usedShown, used, shown])
+  const rows = useMemo(() => sections.flatMap((s) => s.rows), [sections])
+
   const isCurrent = (row: ModelRow): boolean =>
     row.source.key === currentKey && row.value === live.model?.currentValue
 
-  const sourceName = (source: Source): string =>
-    [label(source.agent), source.setting?.name].filter(Boolean).join(' · ')
-
-  /** How many entries the arrow keys move through. */
-  const count = choosingSource ? pickable.length : rows.length
+  const activeRow = active ?? Math.max(0, rows.findIndex(isCurrent))
 
   useOverlay(menuRef, open)
   const asSheet = menusAsSheets()
@@ -185,33 +200,32 @@ export const ModelPicker = memo(function ModelPicker({
   // A different list starts at its top, not where the previous one was scrolled to.
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = 0
-  }, [shownKey, choosingSource, q])
+  }, [shownKey, q])
 
   useEffect(() => {
     if (!open) return
-    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
-  }, [open, active])
+    listRef.current
+      ?.querySelector(`[data-index="${activeRow}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [open, activeRow])
 
   function toggle(): void {
     if (open) {
       setOpen(false)
       return
     }
-    if (rootRef.current) setPlacement(menuPlacement(rootRef.current))
+    const composer = rootRef.current?.closest<HTMLElement>('.composer')
+    if (composer) setPlacement(largeMenuPlacement(composer, HEIGHT))
+    else if (rootRef.current) setPlacement(menuPlacement(rootRef.current))
     setQuery('')
-    setShownKey(currentKey)
-    setChoosingSource(false)
-    setActive(
-      Math.max(
-        0,
-        currentSource
-          ? groupsOf(currentSource)
-              .flatMap((g) => g.rows)
-              .findIndex(isCurrent)
-          : 0
-      )
-    )
+    setShownKey(USED)
+    setActive(undefined)
     setOpen(true)
+    void window.api.getState().then((state) => {
+      const profileOf = (id: string): string | undefined =>
+        state.projects.find((p) => p.id === id)?.profileId
+      setChats(state.chats.filter((c) => profileOf(c.projectId) === profileOf(projectId)))
+    })
     // Agents cache their lists, so asking on every open is cheap after the first.
     for (const { id } of AGENTS) {
       if (disabledReason(id)) continue
@@ -221,23 +235,10 @@ export const ModelPicker = memo(function ModelPicker({
     }
   }
 
-  function showSource(source: Source): void {
-    setShownKey(source.key)
-    setChoosingSource(false)
+  function show(key: string): void {
+    setShownKey(key)
     setQuery('')
-    setActive(0)
-    if (!touchScreen) searchRef.current?.focus()
-  }
-
-  function showSources(): void {
-    setChoosingSource(true)
-    setQuery('')
-    setActive(
-      Math.max(
-        0,
-        pickable.findIndex((s) => s.key === shown.key)
-      )
-    )
+    setActive(undefined)
     if (!touchScreen) searchRef.current?.focus()
   }
 
@@ -256,33 +257,44 @@ export const ModelPicker = memo(function ModelPicker({
       // Handled: closing the list must not also stop the agent.
       event.preventDefault()
       setOpen(false)
-    } else if ((event.target as HTMLElement).closest('.model-menu-footer')) {
-      // The footer's slider and switches take their own keys.
+    } else if (event.target !== searchRef.current) {
+      // The providers and what is under the models take their own keys.
       return
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
-      setActive((i) => Math.min(count - 1, i + 1))
+      setActive(Math.min(rows.length - 1, activeRow + 1))
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      setActive((i) => Math.max(0, i - 1))
+      setActive(Math.max(0, activeRow - 1))
     } else if (event.key === 'Enter') {
       event.preventDefault()
-      if (!choosingSource) choose(rows[active])
-      else if (pickable[active]) showSource(pickable[active])
-    } else if (event.key === 'Backspace' && !query && !choosingSource) {
-      // Backspace in an empty search goes back, as the row above the models does.
-      event.preventDefault()
-      showSources()
+      choose(rows[activeRow])
     }
   }
 
   function emptyText(): string {
-    if (q) return 'No matches'
-    if (shown.error) return shown.error
-    if (!shown.option && !lists[shown.agent]) {
-      return shown.agent === agent && !options ? 'Starting agent…' : 'Loading models…'
+    if (q) return 'No model by that name'
+    const from = shown?.agent ?? agent
+    if (shown?.error) return shown.error
+    if (!shown?.option && !lists[from]) {
+      return from === agent && !options ? 'Starting agent…' : 'Loading models…'
     }
-    return `${label(shown.agent)} offers no model choice`
+    return `${label(from)} offers no model choice`
+  }
+
+  /** Which source a row is from, where the list does not say. */
+  function noteOf(row: ModelRow): string {
+    return [!q && sourceName(row.source), row.provider].filter(Boolean).join(', ')
+  }
+
+  const sourcePicks = {
+    sources: listed,
+    shown,
+    hasUsed: used.length > 0,
+    usedShown,
+    disabledReason,
+    onShow: (source: Source) => show(source.key),
+    onShowUsed: () => show(USED)
   }
 
   return (
@@ -304,74 +316,25 @@ export const ModelPicker = memo(function ModelPicker({
       {menu.shown && (
         <div
           className={`picker-menu model-menu${asSheet ? ' model-sheet' : ''}${menu.leaving ? ' leaving' : ''}`}
-          role="listbox"
+          role="dialog"
+          aria-label="Model"
           ref={menuRef}
           {...(placement && placementProps(placement))}
         >
           {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
-          {asSheet ? (
-            <>
-              {/* Big thumb-sized horizontal row of provider logos only, enabled first. */}
-              <div
-                className="model-provider-strip"
-                role="tablist"
-                aria-label="Providers"
-                data-no-swipe="x"
-              >
-                {orderedAgents.map((a) => {
-                  const reason = disabledReason(a.id)
-                  const agentSources = sources.filter((s) => s.agent === a.id)
-                  const selected = shown.agent === a.id
-                  const isActiveAgent = a.id === agent
-                  return (
-                    <button
-                      key={a.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={selected}
-                      aria-label={a.label}
-                      title={reason ?? a.label}
-                      disabled={Boolean(reason)}
-                      className={`model-provider-tile${selected ? ' selected' : ''}${isActiveAgent ? ' current' : ''}`}
-                      onClick={() => {
-                        const target =
-                          agentSources.find((s) => s.key === currentKey) ?? agentSources[0]
-                        if (target) showSource(target)
-                      }}
-                    >
-                      <AgentLogo agent={a.id} size={30} />
-                      {isActiveAgent && <span className="model-provider-dot" />}
-                    </button>
-                  )
-                })}
-              </div>
-              {shownAgentSources.length > 1 && (
-                <div
-                  className="model-subsource-strip"
-                  role="tablist"
-                  aria-label={`${label(shown.agent)} sources`}
-                  data-no-swipe="x"
-                >
-                  {shownAgentSources.map((src) => (
-                    <button
-                      key={src.key}
-                      type="button"
-                      role="tab"
-                      aria-selected={src.key === shown.key}
-                      className={`model-subsource-pill${src.key === shown.key ? ' selected' : ''}`}
-                      onClick={() => showSource(src)}
-                    >
-                      {src.setting?.name ?? label(src.agent)}
-                    </button>
-                  ))}
-                </div>
-              )}
+          <div className="model-browse">
+            {asSheet ? (
+              <SourceStrip {...sourcePicks} currentKey={currentKey} />
+            ) : (
+              <SourceRail {...sourcePicks} />
+            )}
+            <div className="model-pane">
               <label className="model-search">
-                <SearchIcon width={15} height={15} />
+                <SearchIcon width={18} height={18} />
                 <input
                   ref={searchRef}
                   autoFocus={!touchScreen}
-                  placeholder={`Search ${sourceName(shown)} models…`}
+                  placeholder="Find a model"
                   value={query}
                   onChange={(e) => {
                     setQuery(e.target.value)
@@ -381,71 +344,16 @@ export const ModelPicker = memo(function ModelPicker({
               </label>
               <ModelList
                 sections={sections}
-                active={active}
+                active={activeRow}
                 emptyText={emptyText()}
                 listRef={listRef}
                 isCurrent={isCurrent}
+                noteOf={shown ? undefined : noteOf}
                 onHover={setActive}
                 onChoose={choose}
               />
-            </>
-          ) : (
-            <>
-              <label className="model-search">
-                <SearchIcon width={15} height={15} />
-                <input
-                  ref={searchRef}
-                  autoFocus={!touchScreen}
-                  placeholder={
-                    choosingSource
-                      ? 'Search agents and providers…'
-                      : `Search ${sourceName(shown)} models…`
-                  }
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    setActive(0)
-                  }}
-                />
-              </label>
-              {choosingSource ? (
-                <SourceList
-                  sources={listedSources}
-                  active={active}
-                  currentKey={currentKey}
-                  disabledReason={disabledReason}
-                  listRef={listRef}
-                  onHover={setActive}
-                  onShow={showSource}
-                />
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="model-source-back"
-                    title="All agents and providers"
-                    onClick={showSources}
-                  >
-                    <BackIcon width={14} height={14} />
-                    <AgentLogo agent={shown.agent} size={16} />
-                    <span className="model-source-name">{sourceName(shown)}</span>
-                    {shown.option && (
-                      <span className="model-count">{shown.option.values.length}</span>
-                    )}
-                  </button>
-                  <ModelList
-                    sections={sections}
-                    active={active}
-                    emptyText={emptyText()}
-                    listRef={listRef}
-                    isCurrent={isCurrent}
-                    onHover={setActive}
-                    onChoose={choose}
-                  />
-                </>
-              )}
-            </>
-          )}
+            </div>
+          </div>
           {footer && <div className="model-menu-footer">{footer}</div>}
         </div>
       )}

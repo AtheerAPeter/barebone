@@ -126,7 +126,7 @@ function hasBlockingOverlay(): boolean {
 /**
  * Interactive left-drawer swipe + swipe-left action (e.g. open Browser) for mobile:
  * - Closed: swipe right from anywhere (or left edge when `edgeOnly`) drags the sidebar in 1:1.
- * - Closed: swipe left from anywhere drags a Liquid Glass peek pill from the right edge and triggers `onSwipeLeft`.
+ * - Closed: swipe left from anywhere drags a peek pill from the right edge and triggers `onSwipeLeft`.
  * - Open: swipe left anywhere on the sidebar or scrim drags it closed 1:1.
  * Also supports Mac trackpad two-finger horizontal swipe and mouse edge drag for desktop previews.
  */
@@ -148,7 +148,7 @@ export function useDrawerSwipe({
   edgeOnly?: boolean
   sidebarRef: RefObject<HTMLElement | null>
   scrimRef: RefObject<HTMLElement | null>
-  /** Optional right-edge Liquid Glass peek indicator shown while swiping left. */
+  /** Optional right-edge peek indicator shown while swiping left. */
   peekRef?: RefObject<HTMLElement | null>
   onOpen: () => void
   onClose: () => void

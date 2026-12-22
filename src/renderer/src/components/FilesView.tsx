@@ -319,7 +319,7 @@ export function FilesView({
 
       <section className="finder-main">
         <div className="finder-toolbar">
-          <div className="glass-group">
+          <div className="key-group">
             <button className="icon-btn" title="Back" disabled={!trail.back.length} onClick={back}>
               <BackIcon />
             </button>
@@ -337,7 +337,7 @@ export function FilesView({
           {query === undefined || !phone ? <h2 className="finder-title">{title}</h2> : null}
           <div className="finder-spacer" />
           {!phone && (
-            <div className="glass-group segmented" role="radiogroup" aria-label="View">
+            <div className="key-group segmented" role="radiogroup" aria-label="View">
               <button
                 className={`icon-btn${mode === 'icons' ? ' on' : ''}`}
                 title="View as Icons"
@@ -359,7 +359,7 @@ export function FilesView({
             </div>
           )}
           {!phone && (
-            <div className="glass-group">
+            <div className="key-group">
               <button
                 className="icon-btn"
                 title="New Folder"
@@ -388,7 +388,7 @@ export function FilesView({
             </div>
           )}
           <button
-            className="icon-btn glass-round"
+            className="icon-btn key-single"
             title="More"
             onClick={(e) => {
               const below = e.currentTarget
@@ -400,7 +400,7 @@ export function FilesView({
             <DotsIcon />
           </button>
           {query === undefined ? (
-            <button className="icon-btn glass-round" title="Search" onClick={() => setQuery('')}>
+            <button className="icon-btn key-single" title="Search" onClick={() => setQuery('')}>
               <SearchIcon />
             </button>
           ) : (

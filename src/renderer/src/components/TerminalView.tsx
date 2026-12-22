@@ -274,7 +274,7 @@ function withCtrl(data: string): string {
   return code >= 64 && code <= 95 ? String.fromCharCode(code - 64) : data
 }
 
-/** The terminal's colors from the page's: its text on a clear background, so the glass shows. */
+/** The terminal's colors from the page's: its text on a clear background, so the pane's shows. */
 function themeFromPage(): ITheme {
   const style = getComputedStyle(document.documentElement)
   const color = (name: string): string => style.getPropertyValue(name).trim()

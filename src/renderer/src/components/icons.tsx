@@ -69,7 +69,8 @@ import {
   IconVolume,
   IconWaveform,
   IconWorld,
-  IconX
+  IconX,
+  IconStarFilled
 } from '@tabler/icons-react'
 
 type IconProps = SVGProps<SVGSVGElement>
@@ -117,6 +118,7 @@ export const BackIcon = fromTabler(IconChevronLeft)
 /** Back out of a view to where you were, as Settings' Back to app. */
 export const ArrowLeftIcon = fromTabler(IconArrowLeft)
 export const ForwardIcon = fromTabler(IconChevronRight)
+export const StarIcon = fromTabler(IconStarFilled)
 export const ReloadIcon = fromTabler(IconRefresh)
 export const KeyboardIcon = fromTabler(IconKeyboard)
 export const SendIcon = fromTabler(IconArrowUp)

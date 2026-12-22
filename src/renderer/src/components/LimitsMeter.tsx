@@ -17,37 +17,21 @@ const SOON_MS = 24 * 60 * 60_000
 /** Skip immediate IPC re-fetch on chat switch when limits were read within this window. */
 const CACHE_TTL_MS = 60_000
 
-/**
- * What the account the chat runs on has used and has left (main/limits.ts):
- * a ring for each of its plan's windows and the fullest one's share, or its
- * balance. Clicked, a popover lists every window with when it starts over.
- * Nothing for an agent or provider that reports no limits.
- */
-export const LimitsMeter = memo(function LimitsMeter({
-  chatId,
-  agent,
-  source
-}: {
+interface LimitsProps {
   chatId: string
   agent: AgentId
   /** The harness source that bills the chat, when the agent has several. */
   source: string | undefined
-}): React.JSX.Element | null {
+}
+
+/** What the account the chat runs on has used and has left (main/limits.ts), kept up to date. */
+function useLimits({ chatId, agent, source }: LimitsProps): UsageLimits | null {
   // Kept with the account it was read for, so another agent's limits never show while the new ones load.
   const account = `${agent}:${source ?? ''}`
   const cached = getCachedLimits(account)
   const [read, setRead] = useState<{ account: string; limits: UsageLimits | null } | undefined>(
     () => (cached ? { account, limits: cached.limits } : undefined)
   )
-  const [open, setOpen] = useState(false)
-  /** The popover stays while it sinks away as a phone's sheet. */
-  const menu = useLeaving(open)
-  const [placement, setPlacement] = useState<MenuPlacement>()
-  const rootRef = useRef<HTMLDivElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  useOverlay(menuRef, open)
-  const asSheet = menusAsSheets()
-  useSheetSwipe(menuRef, { enabled: open && asSheet, onDismiss: () => setOpen(false) })
 
   useEffect(() => {
     let current = true
@@ -71,6 +55,34 @@ export const LimitsMeter = memo(function LimitsMeter({
     }
   }, [chatId, account])
 
+  return read?.account === account ? read.limits : (cached?.limits ?? null)
+}
+
+/** The window with the largest share used. */
+const fullestOf = (limits: UsageLimits): LimitWindow | undefined =>
+  limits.windows.reduce<LimitWindow | undefined>(
+    (most, w) => (!most || w.usedPercent > most.usedPercent ? w : most),
+    undefined
+  )
+
+/**
+ * The account's limits as a button, on a phone's settings sheet: a ring for
+ * each of its plan's windows and the fullest one's share, or its balance.
+ * Clicked, a popover lists every window with when it starts over. Nothing for
+ * an agent or provider that reports no limits.
+ */
+export const LimitsMeter = memo(function LimitsMeter(props: LimitsProps): React.JSX.Element | null {
+  const limits = useLimits(props)
+  const [open, setOpen] = useState(false)
+  /** The popover stays while it sinks away as a phone's sheet. */
+  const menu = useLeaving(open)
+  const [placement, setPlacement] = useState<MenuPlacement>()
+  const rootRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useOverlay(menuRef, open)
+  const asSheet = menusAsSheets()
+  useSheetSwipe(menuRef, { enabled: open && asSheet, onDismiss: () => setOpen(false) })
+
   useEffect(() => {
     if (!open) return
     const onPointer = (event: PointerEvent): void => {
@@ -80,12 +92,8 @@ export const LimitsMeter = memo(function LimitsMeter({
     return () => document.removeEventListener('pointerdown', onPointer)
   }, [open])
 
-  const limits = read?.account === account ? read.limits : (cached?.limits ?? null)
   if (!limits) return null
-  const fullest = limits.windows.reduce<LimitWindow | undefined>(
-    (most, w) => (!most || w.usedPercent > most.usedPercent ? w : most),
-    undefined
-  )
+  const fullest = fullestOf(limits)
 
   function toggle(): void {
     if (!open && rootRef.current) setPlacement(menuPlacement(rootRef.current))
@@ -134,18 +142,7 @@ export const LimitsMeter = memo(function LimitsMeter({
         >
           {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
           <div className="limits-account">{limits.account}</div>
-          {limits.windows.map((w) => (
-            <div key={w.name} className={`limits-window${nearlyUsed(w) ? ' full' : ''}`}>
-              <div className="limits-row">
-                <span>{w.name}</span>
-                <span className="limits-used">{Math.round(w.usedPercent)}% used</span>
-              </div>
-              <div className="limits-bar">
-                <span style={{ width: `${clamped(w.usedPercent)}%` }} />
-              </div>
-              {w.resetsAt && <small>Resets {resetTime(w.resetsAt)}</small>}
-            </div>
-          ))}
+          <LimitsWindows limits={limits} />
           {limits.balance && <div className="limits-balance">{limits.balance}</div>}
         </div>
       )}
@@ -153,7 +150,57 @@ export const LimitsMeter = memo(function LimitsMeter({
   )
 })
 
-/** One window's share, as a ring on the meter. */
+/** Every window of the plan: its share as a bar, and when it starts over. */
+function LimitsWindows({ limits }: { limits: UsageLimits }): React.JSX.Element {
+  return (
+    <>
+      {limits.windows.map((w) => (
+        <div key={w.name} className={`limits-window${nearlyUsed(w) ? ' full' : ''}`}>
+          <div className="limits-row">
+            <span>{w.name}</span>
+            <span className="limits-used">{Math.round(w.usedPercent)}% used</span>
+          </div>
+          <div className="limits-bar">
+            <span style={{ width: `${clamped(w.usedPercent)}%` }} />
+          </div>
+          {w.resetsAt && <small>Resets {resetTime(w.resetsAt)}</small>}
+        </div>
+      ))}
+    </>
+  )
+}
+
+/** The account's limits as a row of the chat's setup, in the model's menu. */
+export function LimitsSetup(props: LimitsProps): React.JSX.Element | null {
+  const limits = useLimits(props)
+  if (!limits) return null
+  return (
+    <div className="setup-row">
+      <span>Usage</span>
+      <div className="setup-limits" title={limits.account}>
+        <LimitsWindows limits={limits} />
+        {limits.balance && <div className="limits-balance">{limits.balance}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** A ring on the model's button once the plan is running out; until then the menu tells. */
+export function LimitsWarning(props: LimitsProps): React.JSX.Element | null {
+  const limits = useLimits(props)
+  const fullest = limits && fullestOf(limits)
+  if (!fullest || !nearlyUsed(fullest)) return null
+  return (
+    <span
+      className="limits-warning"
+      title={`${fullest.name}: ${Math.round(fullest.usedPercent)}% used`}
+    >
+      <Ring window={fullest} />
+    </span>
+  )
+}
+
+/** One window's share, as a ring. */
 function Ring({ window: w }: { window: LimitWindow }): React.JSX.Element {
   const radius = 6
   const round = 2 * Math.PI * radius

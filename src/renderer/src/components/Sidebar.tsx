@@ -174,7 +174,7 @@ export const Sidebar = memo(function Sidebar({
   /** Through the link there is no file dialog: the phone picks the bot file here and sends it. */
   const botFileRef = useRef<HTMLInputElement>(null)
   const theme = useThemeSwitch()
-  /** On a phone through the link the sidebar is an interactive Liquid Glass left drawer. */
+  /** On a phone through the link the sidebar is a drawer on the left edge that follows the finger. */
   const isDrawer = useMedia(PHONE) && window.api.remote
   const newChatPress = useLongPress(onNewChat, onPickProject)
   useSheetSwipe(settledSheetRef, {
@@ -354,7 +354,7 @@ export const Sidebar = memo(function Sidebar({
     const waits = !chat.running ? waitingOn(chat, startedWorking(chat)) : undefined
     const latest = chat.waiting ? 'Waiting for approval' : waits || chat.preview
     // By status, each chat is one line led by its project's icon, with its agent on the icon's
-    // corner. Chats that need the user or are working stand out as glass; the rest stay quiet.
+    // corner. Chats that need the user or are working stand out; the rest stay quiet.
     const busy = chat.waiting || working(chat)
     const focus = !byProject && busy
     const row = (

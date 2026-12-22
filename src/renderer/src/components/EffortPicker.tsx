@@ -25,20 +25,17 @@ const STEP_KEYS: Record<string, (i: number, last: number) => number> = {
 
 /**
  * The thinking effort in a menu of its own, opened from a button with its
- * signal: on a phone, the settings sheet's Thinking row. Beside the composer
- * the same controls are in the model picker's menu (see EffortControls).
+ * signal: on a phone, the settings sheet's Thinking row. In the composer the
+ * levels are in the model picker's menu (see EffortLevels).
  */
 export function EffortPicker({
   option,
   switches,
-  onChange,
-  showLevel = false
+  onChange
 }: {
   option?: AgentOption
   switches: AgentOption[]
   onChange: (optionId: string, value: string) => void
-  /** The button names the level ("High") rather than "Thinking effort": where a row already says what it is. */
-  showLevel?: boolean
 }): React.JSX.Element {
   const stops = effortStops(option)
   const currentIndex = stopOf(stops, option)
@@ -75,9 +72,7 @@ export function EffortPicker({
 
   const on = switches.filter((s) => s.currentValue === 'true').map((s) => s.name)
   const label = option
-    ? showLevel
-      ? (stops[currentIndex]?.name ?? option.currentValue)
-      : 'Thinking effort'
+    ? (stops[currentIndex]?.name ?? option.currentValue)
     : switches.map((s) => s.name).join(', ')
 
   return (
@@ -145,16 +140,13 @@ export function EffortControls({
   option,
   switches,
   onChange,
-  autoFocus = false,
-  titled = false
+  autoFocus = false
 }: {
   option?: AgentOption
   switches: AgentOption[]
   onChange: (optionId: string, value: string) => void
   /** Focus the slider: when it is all its menu holds. */
   autoFocus?: boolean
-  /** Say "Thinking" beside the level: where the menu is about something else too (the model). */
-  titled?: boolean
 }): React.JSX.Element {
   const stops = effortStops(option)
   const last = stops.length - 1
@@ -199,14 +191,7 @@ export function EffortControls({
     <div className="effort-controls">
       {option && (
         <>
-          {titled ? (
-            <div className="effort-head">
-              <span>Thinking</span>
-              <span className="effort-name">{stops[index]?.name}</span>
-            </div>
-          ) : (
-            <div className="effort-name">{stops[index]?.name}</div>
-          )}
+          <div className="effort-name">{stops[index]?.name}</div>
           <div
             className={`effort-slider${drag !== null ? ' dragging' : ''}`}
             style={{ '--effort': last > 0 ? position / last : 0 } as React.CSSProperties}
@@ -246,6 +231,20 @@ export function EffortControls({
           </div>
         </>
       )}
+      <EffortSwitches switches={switches} onChange={onChange} />
+    </div>
+  )
+}
+
+function EffortSwitches({
+  switches,
+  onChange
+}: {
+  switches: AgentOption[]
+  onChange: (optionId: string, value: string) => void
+}): React.JSX.Element {
+  return (
+    <>
       {switches.map((s) => (
         <div className="effort-switch" key={s.id}>
           <span className="effort-switch-text">
@@ -259,7 +258,53 @@ export function EffortControls({
           />
         </div>
       ))}
-    </div>
+    </>
+  )
+}
+
+/**
+ * The thinking effort under the models: a button per level the model has, side
+ * by side, and the same switches as the slider (EffortControls) has.
+ */
+export function EffortLevels({
+  option,
+  switches,
+  onChange
+}: {
+  option?: AgentOption
+  switches: AgentOption[]
+  onChange: (optionId: string, value: string) => void
+}): React.JSX.Element {
+  const stops = effortStops(option)
+  /** The level shown; the agent's answer to a change comes later. */
+  const [value, setValue] = useState(option?.currentValue)
+  const levels = stops.filter((v) => v.value !== DEFAULT)
+  return (
+    <>
+      {option && (
+        <div className="setup-row">
+          <span>Thinking</span>
+          <div className="segments" role="group" aria-label="Thinking effort">
+            {stops.map((stop) => (
+              <button
+                key={stop.value}
+                type="button"
+                title={stop.description}
+                aria-pressed={stop.value === value}
+                onClick={() => {
+                  setValue(stop.value)
+                  if (stop.value !== value) onChange(option.id, stop.value)
+                }}
+              >
+                <LevelBars lit={levels.indexOf(stop) + 1} of={levels.length} />
+                <span>{stop.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <EffortSwitches switches={switches} onChange={onChange} />
+    </>
   )
 }
 

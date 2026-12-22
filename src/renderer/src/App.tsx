@@ -90,20 +90,6 @@ const VIEW_TITLES: Record<Exclude<View, 'chat'>, string> = {
   settings: 'Settings'
 }
 
-/** Light the point of contact once per press, without tracking pointer movement. */
-function lightPress(event: React.PointerEvent): void {
-  if (event.button !== 0 || !(event.target instanceof Element)) return
-  const control = event.target.closest<HTMLElement>(
-    'button, .composer, .chat-row, .palette-row, .model-row'
-  )
-  if (!control) return
-  const rect = control.getBoundingClientRect()
-  control.style.setProperty(
-    '--press-at',
-    `${event.clientX - rect.left}px ${event.clientY - rect.top}px`
-  )
-}
-
 export default function App(): React.JSX.Element {
   const [fullState, setState] = useState<AppState>({
     profiles: [],
@@ -517,7 +503,6 @@ export default function App(): React.JSX.Element {
   return (
     <ProfileContext.Provider value={profile}>
       <div
-        onPointerDownCapture={lightPress}
         className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
       >
         {/* Stays mounted so hiding it can slide instead of cut. */}

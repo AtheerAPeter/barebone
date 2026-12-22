@@ -1,4 +1,10 @@
-import type { AgentId, AgentOption, ModelSource } from '../../../../shared/types'
+import {
+  AGENTS,
+  type AgentId,
+  type AgentOption,
+  type Chat,
+  type ModelSource
+} from '../../../../shared/types'
 
 /** Where a list of models comes from: an agent, or one of its providers when it has several (cline). */
 export interface Source extends Partial<ModelSource> {
@@ -82,12 +88,36 @@ export function groupsOf(source: Source): ProviderGroup[] {
     .sort((a, b) => a.provider.localeCompare(b.provider))
 }
 
-/** Whether a model of the shown source matches the search. */
-export function matches(row: ModelRow, query: string): boolean {
-  return [row.name, row.value, row.provider].some((text) => text.toLowerCase().includes(query))
+/** The agent's name, with its provider's when it has several. */
+export function sourceName(source: Source): string {
+  const agent = AGENTS.find((a) => a.id === source.agent)?.label ?? source.agent
+  // The user's own providers go by the names the user gave them.
+  if (source.agent === 'custom-api') return source.setting?.name ?? agent
+  return [agent, source.setting?.name].filter(Boolean).join(' ')
 }
 
-/** Whether a source in the list of agents and providers matches the search, by its agent or its own name. */
-export function sourceMatches(source: Source, agentLabel: string, query: string): boolean {
-  return [agentLabel, source.setting?.name].some((text) => text?.toLowerCase().includes(query))
+/** Whether every word of the search is in the model's name, its id or where it comes from. */
+export function matches(row: ModelRow, words: string[]): boolean {
+  const text = [row.name, row.value, row.provider, sourceName(row.source)].join(' ').toLowerCase()
+  return words.every((word) => text.includes(word))
+}
+
+/** Whether the chat's model comes from the source. */
+export function isFrom(chat: Chat, { agent, setting }: Source): boolean {
+  return chat.agent === agent && (!setting || chat.settings[setting.optionId] === setting.value)
+}
+
+/** The models the chats are on, the one with the most chats first. */
+export function usedRows(sources: Source[], chats: Chat[]): ModelRow[] {
+  const used = new Map<string, { row: ModelRow; chats: number }>()
+  for (const chat of chats) {
+    const source = sources.find((s) => s.option && isFrom(chat, s))
+    const row = currentRowOf(source, source?.option && chat.settings[source.option.id])
+    if (!row) continue
+    const key = `${row.source.key}:${row.value}`
+    const entry = used.get(key)
+    if (entry) entry.chats++
+    else used.set(key, { row, chats: 1 })
+  }
+  return [...used.values()].sort((a, b) => b.chats - a.chats).map((entry) => entry.row)
 }

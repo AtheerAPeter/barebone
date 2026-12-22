@@ -17,8 +17,7 @@ export interface RowMenuItem {
 /**
  * A row's ⋮ button and its menu. The menu is fixed to the window, so the
  * scrolling sidebar cannot clip it; near the bottom it opens upward. It sits
- * on the body, not in the row: a row is a stacking context of its own (its
- * glass under a press, styles.css), in which the menu would go under the rows
+ * on the body, not in the row: a row is a stacking context of its own, in which the menu would go under the rows
  * after it.
  */
 export function RowMenu({
