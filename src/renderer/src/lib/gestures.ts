@@ -868,67 +868,64 @@ export function useSwipeBack(
   }, [ref, enabled])
 }
 
-/**
- * Tap vs long-press (and desktop right-click) handler for controls like the
- * New Chat button: tap runs `onTap`, hold (420ms) or right-click runs `onLongPress`.
- */
-export function useLongPress(
-  onTap: () => void,
-  onLongPress: () => void,
-  delayMs = 420
-): {
+/** What a row's press handlers are put on the row as. */
+interface RowPress {
   onPointerDown: (e: React.PointerEvent) => void
   onPointerMove: (e: React.PointerEvent) => void
   onPointerUp: () => void
   onPointerCancel: () => void
-  onClick: (e: React.MouseEvent) => void
+  onClick: () => void
   onContextMenu: (e: React.MouseEvent) => void
-} {
+}
+
+/** How long a finger rests on a row before its menu opens. */
+const HOLD_MS = 450
+
+/**
+ * A list's rows that open on a tap, and show their menu on a right click or
+ * when a finger holds them. One finger holds one row, so the list shares this:
+ * call what it returns for each row.
+ */
+export function useRowPress(): (
+  onOpen: () => void,
+  onMenu: (at: { x: number; y: number }) => void
+) => RowPress {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const origin = useRef<{ x: number; y: number }>(undefined)
-  const triggered = useRef(false)
-
+  const origin = useRef({ x: 0, y: 0 })
+  /** The hold opened the menu: the finger's lift must not also open the row. */
+  const held = useRef(false)
   useEffect(() => () => clearTimeout(timer.current), [])
+  const stop = (): void => clearTimeout(timer.current)
 
-  const clear = (): void => {
-    clearTimeout(timer.current)
-    timer.current = undefined
-  }
-
-  return {
+  return (onOpen, onMenu) => ({
     onPointerDown: (e) => {
-      if (e.button !== 0) return
-      triggered.current = false
-      origin.current = { x: e.clientX, y: e.clientY }
-      clear()
+      held.current = false
+      if (e.pointerType !== 'touch' || (e.target as HTMLElement).closest('button, input')) return
+      const at = { x: e.clientX, y: e.clientY }
+      origin.current = at
+      stop()
       timer.current = setTimeout(() => {
-        triggered.current = true
+        held.current = true
         hapticTick(14)
-        onLongPress()
-      }, delayMs)
+        onMenu(at)
+      }, HOLD_MS)
     },
     onPointerMove: (e) => {
-      if (!timer.current || !origin.current) return
-      if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 8) {
-        clear()
-      }
+      if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 8) stop()
     },
-    onPointerUp: clear,
-    onPointerCancel: clear,
-    onClick: (e) => {
-      if (triggered.current) {
-        e.preventDefault()
-        e.stopPropagation()
-        triggered.current = false
-        return
-      }
-      onTap()
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onClick: () => {
+      if (!held.current) onOpen()
+      held.current = false
     },
     onContextMenu: (e) => {
+      // A field being typed in keeps the system's own menu.
+      if ((e.target as HTMLElement).closest('input')) return
       e.preventDefault()
-      clear()
-      triggered.current = false
-      onLongPress()
+      stop()
+      // Android sends this for a held finger too, whose menu is open already.
+      if (!held.current) onMenu({ x: e.clientX, y: e.clientY })
     }
-  }
+  })
 }

@@ -636,17 +636,3 @@ export function callWords(tool: ToolItem, live = false): string {
   const [done, doing] = callVerb(tool)
   return `${live ? doing : done} ${toolKindAndTarget(tool)[1]}`.replace(/\s+/g, ' ').trim()
 }
-
-/**
- * What a run of calls did, step by step in plain words: "Find commits touching
- * the browser, read browser.ts, took a screenshot". A step said twice is said once.
- */
-export function groupSteps(tools: ToolItem[]): string {
-  const steps = [...new Set(tools.map((tool) => callWords(tool)))]
-  return steps
-    .map((step, index) =>
-      // Later steps run on in the sentence, unless they start with a name ("MCP", "README.md").
-      index > 0 && /^[A-Z][a-z]/.test(step) ? step.charAt(0).toLowerCase() + step.slice(1) : step
-    )
-    .join(', ')
-}

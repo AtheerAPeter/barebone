@@ -43,6 +43,7 @@ import { Limits } from './limits'
 import { BotNotices } from './bot-notices'
 import { Routines } from './routines'
 import { BuiltinBrowser, clearProfileData, partitionFor } from './browser'
+import { addPageView } from './browser-views'
 import {
   BROWSER_SERVER,
   chatsMcpEndpoint,
@@ -273,7 +274,12 @@ function emitChatItem(chatId: string, item: ChatItem): void {
 
 const agents = new AgentManager(
   {
-    item: (chatId: string, item: ChatItem) => emitChatItem(chatId, item),
+    item: (chatId: string, item: ChatItem) => {
+      emitChatItem(chatId, item)
+      void addPageView(chatId, item, browser?.activePage(chatId), (shown) =>
+        emitChatItem(chatId, store.upsertItem(chatId, shown))
+      )
+    },
     options: (chatId: string, options: AgentOption[]) => {
       send('chat:options', chatId, options)
       telegram.options(chatId, options)

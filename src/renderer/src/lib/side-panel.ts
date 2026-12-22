@@ -1,5 +1,5 @@
-/** The narrowest the chat gets by dragging a side panel's divider. */
-export const CHAT_MIN_WIDTH = 340
+/** The narrowest the chat gets by dragging a side panel's divider (.main in styles.css). */
+export const CHAT_MIN_WIDTH = 420
 /** A side panel's own narrowest. */
 export const PANEL_MIN_WIDTH = 320
 

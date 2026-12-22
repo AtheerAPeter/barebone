@@ -508,7 +508,6 @@ html.remote .remote-browser.wide .rb-notice {
 
 /* Touch screens have no hover: what shows on hover shows always, and small buttons grow to a fingertip. */
 @media (hover: none) {
-  html.remote .chat-row .row-menu,
   html.remote .project-row .project-new,
   html.remote .code-actions {
     opacity: 1;
@@ -859,26 +858,6 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 16px;
   }
 
-  /*
-   * A touch screen has no hover, so a row's ⋮ always shows, after its age rather
-   * than over it, and stays put as the row is tapped (which leaves it hovered)
-   * or its menu opens.
-   */
-  html.remote .chat-row.flat .row-menu {
-    position: static;
-    translate: none;
-  }
-
-  html.remote .chat-row.flat .chat-age,
-  html.remote .chat-row.flat:has(.row-menu.open) .chat-age {
-    display: inline;
-  }
-
-  html.remote .chat-row.flat .chat-line,
-  html.remote .chat-row.flat:has(.row-menu.open) .chat-line {
-    padding-right: 0;
-  }
-
   html.remote .chat-age {
     font-size: 13.5px;
   }
@@ -895,7 +874,6 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 12.5px;
   }
 
-  html.remote .chat-row .row-menu,
   html.remote .project-row .project-new {
     opacity: 1;
   }
@@ -967,19 +945,8 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 15px;
   }
 
-  html.remote .call-line,
-  html.remote .call.alone > .call-line {
-    padding: 4px 4px;
-    font-size: 15px;
-  }
-
   html.remote .worked-for {
     font-size: 14px;
-  }
-
-  html.remote .act-body {
-    margin-left: 10px;
-    padding-left: 14px;
   }
 
   html.remote .background-what.mono {

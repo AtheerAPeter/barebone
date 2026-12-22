@@ -64,7 +64,7 @@ import { PHONE, useMedia, useNarrower } from './lib/touch'
 import { useLeaving } from './lib/leaving'
 import { useChatWorkspaces } from './lib/workspaces'
 import { useChatSwitch } from './lib/chat-switch'
-import { useDrawerSwipe, useLongPress } from './lib/gestures'
+import { useDrawerSwipe } from './lib/gestures'
 
 /** How often the orb is told the agent's voice level while it speaks. */
 const ORB_LEVEL_MS = 50
@@ -131,7 +131,7 @@ export default function App(): React.JSX.Element {
   const projectButton = useRef<HTMLButtonElement>(null)
   /** New chat's projects stay while they sink away as a phone's sheet. */
   const picker = useLeaving(picking === 'palette')
-  /** Last non-bot project used, so New chat starts there immediately even from a bot or view. */
+  /** The last project used that is not a bot, which New chat's projects mark as the current one from a bot or view. */
   const [lastProjectId, setLastProjectId] = useState<string | undefined>(() =>
     readPref('lastProject', undefined)
   )
@@ -270,7 +270,7 @@ export default function App(): React.JSX.Element {
   /** The open chat's bot, when it is a bot's one conversation; a chat a bot started is a chat like any other. */
   const bot = chat && project?.bot && !chat.startedBy ? project : undefined
   const nonBotProjects = useMemo(() => state.projects.filter((p) => !p.bot), [state.projects])
-  /** The project an immediate New chat starts in: the open chat's project, else the last used. */
+  /** The project New chat's projects mark as the current one: the open chat's, else the last used. */
   const activeProject = useMemo(
     () =>
       (chat && project && !project.bot ? project : undefined) ??
@@ -334,23 +334,11 @@ export default function App(): React.JSX.Element {
     [drawer]
   )
 
-  /** Start a new chat immediately in the current project; opens the project picker only if none exist. */
-  const quickNewChat = useCallback(() => {
-    if (activeProject) {
-      void newChat(activeProject.id)
-      return
-    }
-    setPicking('palette')
-    if (drawer) setSidebarOpen(false)
-  }, [activeProject, newChat, drawer])
-
+  /** New chat: the user picks the project it starts in. */
   const openProjectPicker = useCallback(() => {
     setPicking('palette')
     if (drawer) setSidebarOpen(false)
   }, [drawer])
-
-  /** Tap starts a new chat immediately in the current project; hold or right-click picks another project. */
-  const newChatPress = useLongPress(quickNewChat, openProjectPicker)
 
   // Interactive left-drawer swipe across the whole mobile app, plus swipe-left to open Browser.
   useDrawerSwipe({
@@ -435,14 +423,14 @@ export default function App(): React.JSX.Element {
         else if (command === 'toggle-browser') toggleBrowser(selectedChatRef.current)
         else if (command === 'open-project') window.api.addProject(stateRef.current.profileId)
         else if (command === 'open-settings') setView('settings')
-        else if (command === 'new-chat') quickNewChat()
+        else if (command === 'new-chat') openProjectPicker()
         else if (command === 'import-bot') {
           void window.api.bots
             .importFromFile(stateRef.current.profileId)
             .then((made) => made && openBot(made.id))
         }
       }),
-    [quickNewChat, toggleBrowser, openBot]
+    [openProjectPicker, toggleBrowser, openBot]
   )
 
   const changeAgent = useCallback(
@@ -515,7 +503,6 @@ export default function App(): React.JSX.Element {
           selectedChatId={chat?.id}
           view={view}
           onSelectChat={selectChat}
-          onNewChat={quickNewChat}
           onPickProject={openProjectPicker}
           onNewChatIn={newChat}
           onOpenBot={openBot}
@@ -566,12 +553,8 @@ export default function App(): React.JSX.Element {
                   </button>
                   <button
                     className="icon-btn"
-                    title={
-                      activeProject
-                        ? `New chat in ${activeProject.name} (${shortcut('N')}) — hold or right-click to pick project`
-                        : `New chat (${shortcut('N')})`
-                    }
-                    {...newChatPress}
+                    title={`New chat (${shortcut('N')})`}
+                    onClick={openProjectPicker}
                   >
                     <ComposeIcon />
                   </button>
@@ -801,15 +784,7 @@ export default function App(): React.JSX.Element {
                 prompts={state.prompts ?? NO_PROMPTS}
                 composerTrailing={
                   thumbBar && (
-                    <button
-                      className="icon-btn"
-                      title={
-                        activeProject
-                          ? `New chat in ${activeProject.name} (hold to pick another project)`
-                          : 'New chat'
-                      }
-                      {...newChatPress}
-                    >
+                    <button className="icon-btn" title="New chat" onClick={openProjectPicker}>
                       <ComposeIcon />
                     </button>
                   )
@@ -854,7 +829,7 @@ export default function App(): React.JSX.Element {
               ) : (
                 <>
                   <h2>Start a chat</h2>
-                  <button className="btn primary" onClick={quickNewChat}>
+                  <button className="btn primary" onClick={openProjectPicker}>
                     New chat
                   </button>
                 </>

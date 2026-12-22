@@ -11,12 +11,11 @@ import {
 import { PopupMenu } from './PopupMenu'
 import { useThemeSwitch } from '../lib/theme-switch'
 import { useLeaving } from '../lib/leaving'
-import type { MenuAt } from '../lib/menus'
+import { tidy, type MenuAt, type MenuEntries } from '../lib/menus'
 import { Collapse } from './Collapse'
 import { ProjectIcon } from './ProjectIcon'
 import { BotAvatar } from './BotAvatar'
 import { botStatus } from '../lib/bots'
-import { RowMenu } from './RowMenu'
 import { useTelegramStatus } from '../lib/telegram'
 import { AgentLogo } from './model-picker/AgentLogo'
 import {
@@ -31,8 +30,8 @@ import {
 import { readPref, writePref } from '../lib/prefs'
 import { shortcut } from '../lib/platform'
 import { useUpdateInstall } from '../lib/update'
-import { PHONE, touchScreen, useMedia } from '../lib/touch'
-import { hapticTick, useLongPress, useSheetSwipe } from '../lib/gestures'
+import { PHONE, useMedia } from '../lib/touch'
+import { useRowPress, useSheetSwipe } from '../lib/gestures'
 import {
   BookIcon,
   CheckIcon,
@@ -87,9 +86,7 @@ interface SidebarProps {
   selectedChatId?: string
   view: View
   onSelectChat: (chatId: string) => void
-  /** Start a chat immediately in the current project. */
-  onNewChat: () => void
-  /** Open the project picker to start a chat in another project. */
+  /** Open the project picker, to start a chat in the project picked there. */
   onPickProject: () => void
   /** Start a chat in this project, from its folder. */
   onNewChatIn: (projectId: string) => void
@@ -118,7 +115,6 @@ export const Sidebar = memo(function Sidebar({
   selectedChatId,
   view,
   onSelectChat,
-  onNewChat,
   onPickProject,
   onNewChatIn,
   onOpenBot,
@@ -176,16 +172,14 @@ export const Sidebar = memo(function Sidebar({
   const theme = useThemeSwitch()
   /** On a phone through the link the sidebar is a drawer on the left edge that follows the finger. */
   const isDrawer = useMedia(PHONE) && window.api.remote
-  const newChatPress = useLongPress(onNewChat, onPickProject)
   useSheetSwipe(settledSheetRef, {
     enabled: sheetOpen,
     onDismiss: () => setSheetOpen(false)
   })
-  /** Touch long-press on a chat row opens its native bottom-sheet options menu. */
-  const rowPressTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const rowPressOrigin = useRef<{ x: number; y: number }>(undefined)
-  const rowLongPressed = useRef(false)
-  useEffect(() => () => clearTimeout(rowPressTimer.current), [])
+  /** A chat's or bot's options, open on its row (its ID) from a right click or a held finger. */
+  const [rowOptions, setRowOptions] = useState<{ id: string; at: MenuAt; entries: MenuEntries }>()
+  const rowMenu = useLeaving(rowOptions)
+  const rowPress = useRowPress()
   /** A newer release's version, once the app has found one. */
   const [update, setUpdate] = useState<string | null>(null)
   useEffect(() => {
@@ -290,7 +284,6 @@ export const Sidebar = memo(function Sidebar({
   }
   const ofBot = (chat: Chat): boolean => Boolean(projects.get(chat.projectId)?.bot)
   void leadWorking
-  void ofBot
   // While searching, settled matches are listed with the others rather than in the sheet.
   const sheet = !byProject && !q && settled.length > 0
   // A sheet that went away (a search, the last settled chat brought back) comes back lowered.
@@ -341,6 +334,43 @@ export const Sidebar = memo(function Sidebar({
     }
   }
 
+  function chatOptions(chat: Chat): MenuEntries {
+    return tidy([
+      // Pinned chats have their own list by status; grouped by project there is none.
+      !byProject && {
+        name: chat.pinned ? 'Unpin' : 'Pin',
+        onSelect: () => window.api.pinChat(chat.id, !chat.pinned)
+      },
+      // By status, a chat in front of the user stays there until the user settles it.
+      !byProject &&
+        !chat.pinned &&
+        !ofBot(chat) &&
+        inFront(chat) && { name: 'Settle', onSelect: () => window.api.settleChat(chat.id) },
+      { name: 'Rename', onSelect: () => setRenaming(chat.id) },
+      telegram?.state === 'ready' &&
+        !chat.startedBy &&
+        (telegram.linkedChatId === chat.id
+          ? {
+              name: 'Stop Telegram control',
+              onSelect: () => void window.api.telegram.link(null)
+            }
+          : {
+              name: 'Control from Telegram',
+              onSelect: () => void window.api.telegram.link(chat.id)
+            }),
+      null,
+      { name: 'Delete', danger: true, onSelect: () => window.api.deleteChat(chat.id) }
+    ])
+  }
+
+  function botOptions(project: Project): MenuEntries {
+    return [
+      { name: 'Export…', onSelect: () => void window.api.bots.exportToFile(project.id) },
+      null,
+      { name: 'Delete…', danger: true, onSelect: () => void window.api.bots.remove(project.id) }
+    ]
+  }
+
   /**
    * One chat, on one line: by status, led by its project's icon and ending in its age; in a
    * project's folder, its title alone.
@@ -361,47 +391,15 @@ export const Sidebar = memo(function Sidebar({
       <div
         key={chat.id}
         data-chat={chat.id}
-        className={`chat-row${byProject ? '' : ' flat'}${focus ? ' focus' : ''}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}`}
+        className={`chat-row${byProject ? '' : ' flat'}${focus ? ' focus' : ''}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}${rowOptions?.id === chat.id ? ' menu-open' : ''}`}
         title={[project?.name, latest].filter(Boolean).join(' · ')}
-        onPointerDown={(e) => {
-          if (!touchScreen || e.pointerType !== 'touch') return
-          if ((e.target as HTMLElement).closest('button, input')) return
-          const rowEl = e.currentTarget
-          rowLongPressed.current = false
-          rowPressOrigin.current = { x: e.clientX, y: e.clientY }
-          clearTimeout(rowPressTimer.current)
-          rowPressTimer.current = setTimeout(() => {
-            rowLongPressed.current = true
-            hapticTick(14)
-            rowEl.querySelector<HTMLButtonElement>('.row-menu > button')?.click()
-          }, 450)
-        }}
-        onPointerMove={(e) => {
-          if (!rowPressTimer.current || !rowPressOrigin.current) return
-          if (
-            Math.hypot(e.clientX - rowPressOrigin.current.x, e.clientY - rowPressOrigin.current.y) >
-            8
-          ) {
-            clearTimeout(rowPressTimer.current)
-            rowPressTimer.current = undefined
-          }
-        }}
-        onPointerUp={() => {
-          clearTimeout(rowPressTimer.current)
-          rowPressTimer.current = undefined
-        }}
-        onPointerCancel={() => {
-          clearTimeout(rowPressTimer.current)
-          rowPressTimer.current = undefined
-        }}
-        onClick={() => {
-          if (rowLongPressed.current) {
-            rowLongPressed.current = false
-            return
-          }
-          onSelectChat(chat.id)
-          if (inSheet) setSheetOpen(false)
-        }}
+        {...rowPress(
+          () => {
+            onSelectChat(chat.id)
+            if (inSheet) setSheetOpen(false)
+          },
+          (at) => setRowOptions({ id: chat.id, at, entries: chatOptions(chat) })
+        )}
       >
         {!byProject && project ? (
           <ChatAvatar
@@ -452,43 +450,6 @@ export const Sidebar = memo(function Sidebar({
           )}
           <ChatStatus chat={chat} working={working(chat)} />
           {!byProject && !busy && <span className="chat-age">{age(chat.updatedAt, now)}</span>}
-          <RowMenu
-            label="Chat options"
-            items={[
-              // Pinned chats have their own list by status; grouped by project there is none.
-              ...(!byProject
-                ? [
-                    {
-                      name: chat.pinned ? 'Unpin' : 'Pin',
-                      onSelect: () => window.api.pinChat(chat.id, !chat.pinned)
-                    }
-                  ]
-                : []),
-              // By status, a chat in front of the user stays there until the user settles it.
-              ...(!byProject && !chat.pinned && !ofBot(chat) && inFront(chat)
-                ? [{ name: 'Settle', onSelect: () => window.api.settleChat(chat.id) }]
-                : []),
-              { name: 'Rename', onSelect: () => setRenaming(chat.id) },
-              ...(telegram?.state === 'ready' && !chat.startedBy
-                ? [
-                    telegram.linkedChatId === chat.id
-                      ? {
-                          name: 'Stop Telegram control',
-                          onSelect: () => void window.api.telegram.link(null)
-                        }
-                      : {
-                          name: 'Control from Telegram',
-                          onSelect: () => void window.api.telegram.link(chat.id)
-                        }
-                  ]
-                : []),
-              {
-                name: 'Delete',
-                danger: true,
-                onSelect: () => window.api.deleteChat(chat.id)
-              }
-            ]}
-          />
         </div>
       </div>
     )
@@ -727,9 +688,17 @@ export const Sidebar = memo(function Sidebar({
       <div
         key={project.id}
         data-bot={project.id}
-        className={`chat-row bot-row${led ? ' lead' : ''}${selected ? ' selected' : ''}`}
+        className={`chat-row bot-row${led ? ' lead' : ''}${selected ? ' selected' : ''}${rowOptions?.id === project.id ? ' menu-open' : ''}`}
         title={`${project.name}: ${project.bot?.job}`}
-        onClick={() => onOpenBot(project.id)}
+        {...rowPress(
+          () => onOpenBot(project.id),
+          (at) => {
+            // The file is saved on the Mac, so not through the remote link.
+            if (!window.api.remote) {
+              setRowOptions({ id: project.id, at, entries: botOptions(project) })
+            }
+          }
+        )}
       >
         <BotAvatar project={project} size={30} chat={live} />
         <div className="bot-row-text">
@@ -752,23 +721,6 @@ export const Sidebar = memo(function Sidebar({
               </button>
             )}
             <FolderStatus chats={own} working={working} />
-            {/* The file is saved on the Mac, so not through the remote link. */}
-            {!window.api.remote && (
-              <RowMenu
-                label="Bot options"
-                items={[
-                  {
-                    name: 'Export…',
-                    onSelect: () => void window.api.bots.exportToFile(project.id)
-                  },
-                  {
-                    name: 'Delete…',
-                    danger: true,
-                    onSelect: () => void window.api.bots.remove(project.id)
-                  }
-                ]}
-              />
-            )}
           </div>
           <span className="bot-row-latest">
             {botStatus(live) ?? conversation?.preview ?? project.bot?.job}
@@ -851,8 +803,8 @@ export const Sidebar = memo(function Sidebar({
             <div className="side-nav">
               <button
                 className="side-nav-row"
-                title="New chat — hold or right-click to pick project"
-                {...newChatPress}
+                title={`New chat (${shortcut('N')})`}
+                onClick={onPickProject}
               >
                 <ComposeIcon />
                 <span>New chat</span>
@@ -913,6 +865,14 @@ export const Sidebar = memo(function Sidebar({
           if (file) void importBotFile(file)
         }}
       />
+      {rowMenu.shown && (
+        <PopupMenu
+          at={rowMenu.shown.at}
+          entries={rowMenu.shown.entries}
+          leaving={rowMenu.leaving}
+          onClose={() => setRowOptions(undefined)}
+        />
+      )}
       {moreMenu.shown && (
         <PopupMenu
           at={moreMenu.shown}
@@ -995,11 +955,11 @@ export const Sidebar = memo(function Sidebar({
                 {place.icon}
               </button>
             ))}
-            {/* A phone's New chat, at the foot's far end, where the thumb is. Tap for current project, hold to pick another. */}
+            {/* A phone's New chat, at the foot's far end, where the thumb is. */}
             <button
               className="icon-btn side-tool side-compose foot"
-              title={`New chat (${shortcut('N')}) — hold to pick project`}
-              {...newChatPress}
+              title="New chat"
+              onClick={onPickProject}
             >
               <ComposeIcon width={17} height={17} />
             </button>

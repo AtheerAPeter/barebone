@@ -3428,7 +3428,7 @@ export class AgentManager implements ChatsApi {
     const timer = this.timers.get(chat.id)
     return {
       commands: background.listBackground(chat.id),
-      ...(timer ? { timer: { note: timer.note, at: timer.at } } : {})
+      ...(timer ? { timer: { note: timer.note, started: timer.started, at: timer.at } } : {})
     }
   }
 
@@ -3466,7 +3466,12 @@ export class AgentManager implements ChatsApi {
     store.updateChat(chatId, {
       background:
         commands.length > 0 || timer
-          ? { commands, ...(timer ? { timer: { note: timer.note, at: timer.at } } : {}) }
+          ? {
+              commands,
+              ...(timer
+                ? { timer: { note: timer.note, started: timer.started, at: timer.at } }
+                : {})
+            }
           : undefined
     })
     this.events.stateChanged()
@@ -3492,7 +3497,8 @@ export class AgentManager implements ChatsApi {
         'The timer went off'
       )
     }, ms)
-    this.timers.set(chat.id, { note, at: Date.now() + ms, handle })
+    const started = Date.now()
+    this.timers.set(chat.id, { note, started, at: started + ms, handle })
     this.showBackground(chat.id)
   }
 
