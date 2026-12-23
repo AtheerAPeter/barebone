@@ -82,7 +82,6 @@
   --danger: #b3261b;
   --ok: #0c6639;
   --warn: #8f3a07;
-  /* The app's own tools in chat, a color per server: devices, browser, chats. */
 
   /* Flat fills: hover, tracks, chips. */
   --fill: rgba(0, 0, 0, 0.045);
@@ -1806,12 +1805,14 @@ img.project-icon {
 }
 
 /*
- * Activity: reasoning, todos and subagents as lines of text, like Codex. What
- * is happening right now shimmers.
+ * Activity: tool calls, reasoning and todos as lines of text, like Codex. A
+ * run of calls is one summary line ("Edited 2 files, explored 3 files"); its
+ * calls open underneath. What is happening right now shimmers.
  */
 
 /* Activity reads smaller than what the agent says, as Codex's "Ran" and "Explored" lines. */
-.block > .activity {
+.block > .activity,
+.block > .call {
   font-size: 13px;
   line-height: 1.6;
 }
@@ -1842,11 +1843,6 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
-/* A tool call's words are all there is to read: they wrap rather than lose their end. */
-:is(.work-mark, .work-marks) + .act-lead {
-  white-space: normal;
-}
-
 .act-line:hover .act-lead {
   color: var(--text);
 }
@@ -1859,6 +1855,57 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
+/* The calls of an open group, hanging off a hairline. */
+.act-body {
+  margin: 2px 0 6px 9px;
+  padding: 2px 0 2px 13px;
+  border-left: 1px solid var(--border-strong);
+}
+
+.call-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  color: var(--text-muted);
+  text-align: left;
+  border-radius: var(--radius);
+}
+
+.call.alone > .call-line {
+  padding: 3px 4px;
+}
+
+.call-verb {
+  flex-shrink: 0;
+  color: var(--text-soft);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.call-line:not(:disabled):hover .call-verb {
+  color: var(--text);
+}
+
+.call-target {
+  min-width: 0;
+  color: var(--text-soft);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A file a call read or edited, as Codex links it: dimmed and underlined. */
+.call-target.file {
+  color: var(--text-muted);
+  text-decoration: underline dotted;
+  text-decoration-color: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  text-underline-offset: 3px;
+}
+
 /* Each call and each group line starts with the icon of what it did. */
 .call-icon {
   flex-shrink: 0;
@@ -1866,625 +1913,31 @@ img.project-icon {
   color: var(--text-muted);
 }
 
-/*
- * Tool calls as pictures anyone follows (ToolScene.tsx, ToolActivity.tsx).
- * While the agent works, the stage at the chat's end draws its current call as
- * it happens: the page with its pointer, a sheet being written, gears turning.
- * Once done, a call is a line in the chat that opens to its picture.
- */
-.call-lines {
-  padding-left: 23px;
-}
-
-.call-open {
-  padding: 4px 0 10px;
-}
-
-/* Under its own line, which already says what it was and how it went. */
-.call-open .scene-head {
-  display: none;
-}
-
-.call-open .scene-body {
-  margin-top: 6px;
-}
-
-.stage {
-  padding: 4px 0;
-}
-
-.stage.lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 8px;
-}
-
-.scene {
-  --scene-height: 440px;
-  min-width: 0;
-  background: var(--surface);
-  overflow: hidden;
-  border-radius: var(--radius-lg);
-}
-
-/* On the stage every call has the same frame, so nothing below it moves. */
-.scene.live {
-  --scene-height: 250px;
-}
-
-.lanes .scene.live {
-  --scene-height: 150px;
-}
-
-.scene-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 14px;
-  font-size: 13px;
-}
-
-.scene-what {
-  flex: 1;
-  min-width: 0;
-  font-weight: 500;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.scene-end {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.scene-end.failed {
-  color: var(--danger);
-}
-
-.scene-dot {
-  width: 7px;
-  height: 7px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--accent-text);
-  animation: voice-pulse 1.2s ease-in-out infinite;
-}
-
-.scene-body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  margin: 0 6px 6px;
-  max-height: var(--scene-height);
-  background: var(--well);
-  overflow: hidden;
-  border-radius: var(--radius);
-}
-
-.scene.live .scene-body,
-.scene-browser .scene-body {
-  height: var(--scene-height);
-}
-
-/* The page */
-.scene-address {
-  position: relative;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.scene-address span {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* The page is being acted on: a bar runs along the address, as while a page loads. */
-.scene-address i {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 2px;
-  background: var(--accent-text);
-  transform-origin: left;
-  animation: scene-load 1.6s var(--ease) infinite;
-}
-
-@keyframes scene-load {
-  from {
-    transform: scaleX(0);
-  }
-  70% {
-    opacity: 1;
-  }
-  to {
-    transform: scaleX(1);
-    opacity: 0;
-  }
-}
-
-.scene-page {
-  container-type: size;
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  overflow: hidden;
-}
-
-/* As wide as the frame, and moved up until the place acted on is in the middle, as far as the page goes. */
-.scene-camera {
-  position: relative;
-  width: 100cqw;
-  height: calc(var(--shape) * 100cqw);
-  translate: 0
-    calc(
-      -1 *
-        clamp(
-          0px,
-          var(--at-y) * var(--shape) * 100cqw - 50cqh,
-          max(0px, var(--shape) * 100cqw - 100cqh)
-        )
-    );
-  transition: translate 600ms var(--ease);
-}
-
-.scene-camera img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* The pointer gets there first, then the page changes under it. */
-.scene-camera img.new:not(:first-child) {
-  animation: fade-in 300ms 450ms ease backwards;
-}
-
-.scene-pointer {
-  position: absolute;
-  z-index: 1;
-  width: 0;
-  height: 0;
-  transition:
-    left 500ms var(--ease),
-    top 500ms var(--ease);
-}
-
-.scene-pointer svg {
-  position: absolute;
-  top: -2px;
-  left: -3px;
-  fill: #111111;
-  stroke: #ffffff;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-
-.scene-pointer i {
-  position: absolute;
-  top: -18px;
-  left: -18px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0;
-  animation: scene-press 700ms 420ms ease-out;
-}
-
-@keyframes scene-press {
-  from {
-    transform: scale(0.2);
-    opacity: 0.7;
-  }
-  to {
-    transform: scale(1.4);
-    opacity: 0;
-  }
-}
-
-/* Reading the page: a line passes down it. */
-.scene-scan {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--accent);
-  animation: scene-scan 1.8s ease-in-out infinite alternate;
-}
-
-@keyframes scene-scan {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(100cqh);
-  }
-}
-
-/* What the agent types, as it goes in. */
-.scene-keys {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  translate: -50% 0;
-  max-width: calc(100% - 24px);
-  padding: 5px 12px;
-  color: #ffffff;
-  background: rgba(17, 17, 17, 0.88);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  border-radius: var(--radius-sm);
-  animation: scene-typed 500ms steps(18) backwards;
-}
-
-@keyframes scene-typed {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0);
-  }
-}
-
-/*
- * The drawings: one thing in the middle that moves while it happens (.on).
- */
-.art {
-  flex: 1;
-  min-height: 150px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  padding: 18px 24px;
+/* A line on its own in a turn's work (a group, or a single call) is muted, as in Codex. */
+.call.alone .call-verb,
+.call.alone .call-target {
   color: var(--text-muted);
 }
 
-.art-words {
-  flex-direction: column;
-  gap: 12px;
-}
-
-.art-words p {
-  max-width: 460px;
-  max-height: 4.5em;
-  margin: 0;
-  overflow: auto;
+.call.alone > .call-line:not(:disabled):hover :is(.call-verb, .call-target) {
   color: var(--text-soft);
-  font-size: 13.5px;
-  line-height: 1.5;
-  text-align: center;
 }
 
-.art .face {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.art .face.helper {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.art-file .sheet {
+/* An open group's rows, as in Codex: set in under its line, along a hairline. */
+.tool-rows {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  width: 132px;
-  height: 160px;
-  padding: 16px 14px;
-  background: var(--panel-main);
-  box-shadow: 0 0 0 1px var(--border);
-  overflow: hidden;
-  border-radius: 8px;
+  margin: 2px 0 4px;
+  padding-left: 24px;
 }
 
-.art-file .sheet i {
-  flex-shrink: 0;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--fill-strong);
-  transform-origin: left;
-}
-
-.art-file .sheet i.add {
-  background: var(--ok);
-}
-
-.art-file .sheet i.del {
-  background: var(--danger);
-  opacity: 0.5;
-}
-
-/* Strokes are written once; while the call runs, the whole sheet breathes. */
-.art-file.writes .sheet i {
-  animation: stroke 420ms var(--ease) backwards;
-}
-
-.art-file.writes.on .sheet {
-  animation: voice-pulse 1.4s ease-in-out infinite;
-}
-
-@keyframes stroke {
-  from {
-    transform: scaleX(0);
-  }
-}
-
-.art-file .lens {
-  position: absolute;
-  top: 16px;
-  right: 14px;
-  width: 36px;
-  height: 36px;
-  border: 3px solid var(--accent-text);
-  border-radius: 50%;
-}
-
-.art-file.on .lens {
-  animation: read 1.8s ease-in-out infinite alternate;
-}
-
-@keyframes read {
-  from {
-    translate: -68px 0;
-  }
-  to {
-    translate: 0 92px;
-  }
-}
-
-.art-task .gear {
-  color: var(--text);
-}
-
-.art-task .gear.back {
-  margin: 44px 0 0 -30px;
-  color: var(--accent-text);
-}
-
-.art-task.on .gear {
-  animation: spin 3s linear infinite;
-}
-
-.art-task.on .gear.back {
-  animation-direction: reverse;
-  animation-duration: 2s;
-}
-
-.art-search {
-  position: relative;
-}
-
-.art-search .sheet-small {
-  position: relative;
-  width: 64px;
-  height: 82px;
-  border-radius: 8px;
-  background: var(--panel-main);
-  box-shadow: 0 0 0 1px var(--border);
-}
-
-.art-search .sheet-small::before {
+.tool-rows::before {
   content: '';
   position: absolute;
-  inset: 14px 10px;
-  background: repeating-linear-gradient(var(--fill-strong) 0 5px, transparent 5px 14px);
-}
-
-.art-search .glass {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  width: 62px;
-  height: 62px;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--accent-text);
-  box-shadow: 0 0 0 3px var(--accent-text);
-}
-
-.art-search.on .glass {
-  animation: seek 2.4s ease-in-out infinite alternate;
-}
-
-@keyframes seek {
-  from {
-    translate: -82px -12px;
-  }
-  50% {
-    translate: 0 14px;
-  }
-  to {
-    translate: 82px -8px;
-  }
-}
-
-.art-message .flying {
-  display: flex;
-  gap: 8px;
-}
-
-.art-message .flying i {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent-text);
-}
-
-.art-message.on .flying i {
-  animation: voice-pulse 900ms ease-in-out infinite;
-}
-
-.art-message.on .flying i:nth-child(2) {
-  animation-delay: 150ms;
-}
-
-.art-message.on .flying i:nth-child(3) {
-  animation-delay: 300ms;
-}
-
-.art-other.on .face {
-  animation: voice-pulse 1.4s ease-in-out infinite;
-}
-
-.work-marks {
-  display: flex;
-  align-self: center;
-}
-
-.work-marks .work-mark + .work-mark {
-  margin-left: -5px;
-  box-shadow: 0 0 0 2px var(--chat-canvas);
-}
-
-/* A kind of work, as a round mark in its own color. */
-.work-mark {
-  --mark: var(--text-soft);
-  display: inline-grid;
-  flex-shrink: 0;
-  align-self: center;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  color: var(--mark);
-  background: color-mix(in srgb, var(--mark) 18%, var(--chat-canvas));
-}
-
-.work-web {
-  --mark: var(--attention-text);
-}
-
-.work-write {
-  --mark: var(--ok);
-}
-
-.work-read,
-.work-search {
-  --mark: var(--accent-text);
-}
-
-.work-message,
-.work-voice {
-  --mark: var(--graph-upstream);
-}
-
-.details-toggle {
-  margin: 6px 4px 0;
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.details-toggle:hover {
-  color: var(--text);
-}
-
-.timer-dial {
-  position: relative;
-  flex-shrink: 0;
-  display: grid;
-  place-items: center;
-  width: 96px;
-  height: 96px;
-  font-size: 22px;
-}
-
-.timer-dial.small {
-  width: 16px;
-  height: 16px;
-}
-
-.timer-dial svg {
-  position: absolute;
-  inset: 0;
-  rotate: -90deg;
-  fill: none;
-  stroke: var(--fill-strong);
-  stroke-width: 2.5;
-}
-
-.timer-dial.small svg {
-  stroke-width: 5;
-}
-
-.timer-dial circle + circle {
-  stroke: var(--accent-text);
-  transition: stroke-dasharray 1s linear;
-}
-
-.timer-dial b {
-  color: var(--text);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.voice-bars {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-}
-
-.voice-bars i {
-  width: 4px;
-  border-radius: 2px;
-  background: var(--accent-text);
-}
-
-.art-words.on .voice-bars i {
-  animation: voice-bar 900ms ease-in-out infinite alternate;
-}
-
-@keyframes voice-bar {
-  from {
-    transform: scaleY(0.3);
-  }
-}
-
-.scene-phone {
-  align-self: center;
-  flex: 1;
-  min-height: 0;
-  aspect-ratio: 9 / 19;
-  margin: 10px;
-  background: var(--panel-main);
-  box-shadow: 0 0 0 3px var(--border-strong);
-  overflow: hidden;
-  border-radius: 14px;
-}
-
-.scene-phone img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scene * {
-    animation: none !important;
-    transition: none !important;
-  }
+  top: 4px;
+  bottom: 4px;
+  left: 11px;
+  width: 1px;
+  background: var(--border);
 }
 
 /*
@@ -2611,7 +2064,8 @@ img.project-icon {
  * The chevron turns while the line is open. As in Codex it shows on hover or
  * while open; on a touch screen, which has no hover, it always shows.
  */
-.act-line .chevron {
+.act-line .chevron,
+.call-line .chevron {
   align-self: center;
   opacity: 0;
   transition:
@@ -2621,19 +2075,38 @@ img.project-icon {
 
 .act-line:hover .chevron,
 .act-line:focus-visible .chevron,
+.call-line:hover .chevron,
+.call-line:focus-visible .chevron,
 .activity.open > .act-line .chevron,
-.activity.open > .act-row > .act-line .chevron {
+.activity.open > .act-row > .act-line .chevron,
+.call.open > .call-line .chevron {
   opacity: 1;
 }
 
 @media (hover: none) {
-  .act-line .chevron {
+  .act-line .chevron,
+  .call-line .chevron {
     opacity: 1;
   }
 }
 
+/* A row's line counts stay muted, as in Codex, and take their colors on hover. */
+.call-line .diff-count :is(.result-add, .result-del) {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.call-line:hover .diff-count .result-add {
+  color: var(--ok);
+}
+
+.call-line:hover .diff-count .result-del {
+  color: var(--danger);
+}
+
 .activity.open > .act-line .chevron,
-.activity.open > .act-row > .act-line .chevron {
+.activity.open > .act-row > .act-line .chevron,
+.call.open > .call-line .chevron {
   transform: rotate(90deg);
 }
 
@@ -2692,6 +2165,112 @@ img.project-icon {
   font-weight: 600;
 }
 
+/*
+ * A command opened, as Codex's shell card: "$ command", its output in a box
+ * that scrolls with its end in sight, and how it ended on the right.
+ */
+.shell-card {
+  padding: 4px 0 8px;
+}
+
+.shell {
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.shell-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 6px 4px 12px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.shell-prompt {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+/* Two lines of a long command; a click shows it whole. */
+.shell-command-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.shell-command-text.whole {
+  -webkit-line-clamp: unset;
+}
+
+.shell-output {
+  position: relative;
+}
+
+.shell-lines {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: 144px;
+  overflow: auto;
+  padding: 4px 12px;
+  color: var(--text-soft);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.shell-empty {
+  padding: 4px 12px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.shell-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-height: 8px;
+  padding: 2px 12px 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.shell-copy.icon-btn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  color: var(--text-muted);
+  opacity: 0;
+}
+
+.shell-output > .shell-copy {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  z-index: 1;
+  background: var(--well);
+}
+
+.shell-command:hover > .shell-copy,
+.shell-output:hover > .shell-copy,
+.shell-copy:focus-visible {
+  opacity: 1;
+}
+
 /* A call's output or diff, open under its row. */
 .step-output {
   margin: 4px 0 8px;
@@ -2725,6 +2304,15 @@ img.project-icon {
 .step-output .diff-del {
   background: var(--del-bg);
   color: var(--del-text);
+}
+
+/* A failed call says so at the end of its output, only when opened. */
+.step-output > .step-failed {
+  padding-top: 4px;
+  color: var(--text-muted);
+  font-family: var(--sans);
+  font-size: 13px;
+  text-align: right;
 }
 
 .step-more {
@@ -4020,6 +3608,11 @@ img.project-icon {
 /* The agent's images, lined up with its text. */
 .block > .thumbs {
   padding: 2px 4px;
+}
+
+/* A call's images, lined up with its words after the icon. */
+.call-images {
+  padding: 2px 4px 4px 27px;
 }
 
 /*
@@ -9283,6 +8876,7 @@ html .project-dropdown .palette {
 
 .code-view,
 .step-output,
+.shell-output,
 .markdown pre {
   text-rendering: optimizeSpeed;
 }

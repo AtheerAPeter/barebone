@@ -945,6 +945,12 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 15px;
   }
 
+  html.remote .call-line,
+  html.remote .call.alone > .call-line {
+    padding: 4px 4px;
+    font-size: 15px;
+  }
+
   html.remote .worked-for {
     font-size: 14px;
   }

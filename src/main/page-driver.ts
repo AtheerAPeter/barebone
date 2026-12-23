@@ -55,10 +55,6 @@ const MAX_REQUESTS = 300
 const MAX_BODY = 20_000
 /** Headers that sign the user in, which the network tool leaves out. */
 const SECRET_HEADERS = new Set(['authorization', 'cookie', 'set-cookie', 'proxy-authorization'])
-/** Pictures of an agent's steps (see glimpse): wide enough for the chat's column on a sharp display. */
-const GLIMPSE_WIDTH = 1280
-const GLIMPSE_QUALITY = 70
-
 /** Screens of a page a full-page screenshot takes at most, top to bottom. */
 const MAX_SCREENS = 6
 /** Ways to scroll an element into view, tried in turn to get it out from under sticky bars. */
@@ -1681,11 +1677,7 @@ export class PageDriver {
     return { x: x * scale, y: y * scale }
   }
 
-  /** Where the mouse last went, in the page's CSS pixels, until a glimpse shows it. */
-  private pointed?: Point
-
   private mouse(type: string, point: Point, extra: object = {}): Promise<unknown> {
-    this.pointed = point
     return this.send('Input.dispatchMouseEvent', { type, ...this.inView(point), ...extra })
   }
 
@@ -1705,7 +1697,6 @@ export class PageDriver {
   async click(ref: string): Promise<void> {
     const { frame, local, page } = await this.target(ref, 'click')
     const contextId = await this.context(frame)
-    this.pointed = page
     if (this.onScreen()) {
       await this.call(frame, { contextId }, WATCH_INPUT, ['pointerdown'])
       await this.mouse('mouseMoved', page)
@@ -2073,32 +2064,6 @@ export class PageDriver {
         ? image.resize({ width, height, quality: 'best' })
         : image
     return scaled.toPNG().toString('base64')
-  }
-
-  /**
-   * The page as it looks now, small enough to keep one for each step of an
-   * agent, and where on it the step acted, from 0 to 1 of its width and
-   * height: where the mouse went, or the element it named.
-   */
-  async glimpse(ref?: string): Promise<{ jpeg: Buffer; at?: Point }> {
-    const pointed = this.pointed
-    this.pointed = undefined
-    const { image, width, height } = await this.picture()
-    if (image.isEmpty() || width <= 0 || height <= 0) {
-      throw new Error('The page has not drawn anything yet.')
-    }
-    const size = image.getSize()
-    const small =
-      size.width > GLIMPSE_WIDTH ? image.resize({ width: GLIMPSE_WIDTH, quality: 'good' }) : image
-    let point = pointed
-    if (!point && ref) {
-      // The element may be gone with what the step did: then no place is shown.
-      const box = await this.box(ref).catch(() => undefined)
-      if (box) point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-    }
-    const at = point && { x: point.x / width, y: point.y / height }
-    const inside = at && at.x >= 0 && at.x <= 1 && at.y >= 0 && at.y <= 1
-    return { jpeg: small.toJPEG(GLIMPSE_QUALITY), ...(inside ? { at } : {}) }
   }
 
   /**

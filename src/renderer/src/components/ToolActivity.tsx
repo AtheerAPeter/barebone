@@ -1,45 +1,86 @@
 import { memo, useEffect, useMemo, useState } from 'react'
-import type { ChatItem } from '../../../shared/types'
-import { renderMarkdown } from '../lib/markdown'
 import {
-  isRunning,
-  lineClass,
-  notable,
-  outputLines,
-  plainSummary,
-  plainWords,
-  sceneOf,
-  workOf,
-  type ToolItem
-} from '../lib/tool-scenes'
-import { CallIcon, WorkMark } from './CallIcon'
+  callKind,
+  callVerb,
+  callWords,
+  category,
+  commandText,
+  groupCategories,
+  groupSummary,
+  harnessTool,
+  isWebSearch,
+  looksAround,
+  toolKindAndTarget,
+  type Category
+} from '../../../shared/tool-calls'
+import { renderMarkdown } from '../lib/markdown'
+import { isRunning, lineClass, outputLines, printedLines, type ToolItem } from '../lib/tool-output'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
-import { ToolScene } from './ToolScene'
-import { ChevronIcon, StopIcon } from './icons'
-
-/** Marks of the kinds of work shown in front of a run's line, at most. */
-const MAX_MARKS = 4
+import {
+  BookIcon,
+  ChatIcon,
+  CheckIcon,
+  ChevronIcon,
+  CopyIcon,
+  FolderIcon,
+  GlobeIcon,
+  PencilIcon,
+  PhoneIcon,
+  SearchIcon,
+  StopIcon,
+  TerminalIcon,
+  WrenchIcon
+} from './icons'
 
 /** Output lines shown under an open call before the rest folds away. */
 const OUTPUT_PREVIEW = 12
 
-/** The last call before `index` with a picture of its own of the page or phone the call is on. */
-function pictureBefore(tools: ToolItem[], index: number): ToolItem | undefined {
-  const { kind } = sceneOf(tools[index])
-  return tools.slice(0, index).findLast((tool) => {
-    const scene = sceneOf(tool)
-    if (scene.kind !== kind) return false
-    return scene.kind === 'browser' ? scene.view : scene.kind === 'device' && scene.image
-  })
+export function DiffCount({
+  added,
+  removed
+}: {
+  added: number
+  removed: number
+}): React.JSX.Element {
+  return (
+    <span className="diff-count">
+      {added > 0 && <span className="result-add">+{added}</span>}
+      {removed > 0 && <span className="result-del">−{removed}</span>}
+    </span>
+  )
+}
+
+const CATEGORY_ICONS: Record<Category, (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element> = {
+  tool: WrenchIcon,
+  read: BookIcon,
+  edit: PencilIcon,
+  run: TerminalIcon,
+  fetch: GlobeIcon,
+  browser: GlobeIcon,
+  device: PhoneIcon,
+  chats: ChatIcon
+}
+
+/** The icon of one call, by what it did. */
+function CallIcon({ tool }: { tool: ToolItem }): React.JSX.Element {
+  const looks = looksAround(tool)
+  const Icon =
+    callKind(tool) === 'search' || isWebSearch(tool) || looks === 'search'
+      ? SearchIcon
+      : looks === 'list'
+        ? FolderIcon
+        : CATEGORY_ICONS[category(tool)]
+  return <Icon width={15} height={15} className="call-icon" />
 }
 
 /**
- * A finished run of tool calls as one quiet line, the marks of what it did: the
- * stage showed it as it happened. It opens to a line per call, and a call's
- * line to its picture. A single call is its own line straight away.
+ * A run of tool calls as one line, as Codex shows it: the kinds of calls it
+ * made, behind the icon of the first. While a call runs, the line says what is
+ * happening and shimmers. One row per call opens underneath on click; a single
+ * call is shown as its own row straight away.
  */
-export const ToolRun = memo(function ToolRun({
+export const ToolGroup = memo(function ToolGroup({
   tools,
   chatId
 }: {
@@ -47,135 +88,48 @@ export const ToolRun = memo(function ToolRun({
   chatId: string
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  // Pictures a call made or was given stay in sight; the page's and the phone's open with their call.
-  const images = tools.flatMap((tool) =>
-    ['browser', 'device'].includes(sceneOf(tool).kind) ? [] : (tool.images ?? [])
-  )
+  if (tools.length === 1) return <CallRow tool={tools[0]} chatId={chatId} />
+  // Images stay in sight while the group is folded; open, each is under its call.
+  const images = tools.flatMap((t) => t.images ?? [])
   const active = tools.findLast(isRunning)
+  const Icon = CATEGORY_ICONS[groupCategories(tools)[0]]
   return (
     <div className={`activity${open ? ' open' : ''}`}>
-      {tools.length === 1 ? (
-        <CallLine tools={tools} index={0} chatId={chatId} />
-      ) : (
-        <>
-          <button className="act-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-            <span className="work-marks">
-              {[...new Set(notable(tools).map(workOf))].slice(0, MAX_MARKS).map((work) => (
-                <WorkMark key={work} work={work} />
-              ))}
-            </span>
-            <span className={`act-lead${active ? ' shimmer' : ''}`}>
-              {active ? plainWords(active, true) : plainSummary(notable(tools))}
-            </span>
-            <ChevronIcon width={10} height={10} className="chevron" />
-          </button>
-          <Collapse open={open} className="call-lines">
-            <CallLines tools={tools} chatId={chatId} />
-          </Collapse>
-        </>
+      <button
+        className="act-line tool-line"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {active ? (
+          <>
+            <CallIcon tool={active} />
+            <span className="act-lead shimmer">{callWords(active, true)}</span>
+          </>
+        ) : (
+          <>
+            <Icon width={15} height={15} className="call-icon" />
+            <span className="act-lead">{groupSummary(tools)}</span>
+          </>
+        )}
+        <ChevronIcon width={10} height={10} className="chevron" />
+      </button>
+      {!open && images.length > 0 && (
+        <div className="call-images">
+          <Thumbnails chatId={chatId} files={images} />
+        </div>
       )}
-      {images.length > 0 && <Thumbnails chatId={chatId} files={images} />}
+      <Collapse open={open} className="tool-rows">
+        {tools.map((tool) => (
+          <CallRow key={tool.id} tool={tool} chatId={chatId} nested />
+        ))}
+      </Collapse>
     </div>
   )
 })
 
-function CallLines({ tools, chatId }: { tools: ToolItem[]; chatId: string }): React.JSX.Element {
-  return (
-    <>
-      {tools.map((tool, index) => (
-        <CallLine key={tool.id} tools={tools} index={index} chatId={chatId} />
-      ))}
-    </>
-  )
-}
-
-/** One call of a run, in words; a click opens its picture under it, with what it gave back. */
-function CallLine({
-  tools,
-  index,
-  chatId
-}: {
-  tools: ToolItem[]
-  index: number
-  chatId: string
-}): React.JSX.Element {
-  const [open, setOpen] = useState(false)
-  const tool = tools[index]
-  const running = isRunning(tool)
-  return (
-    <div className={`activity${open ? ' open' : ''}`}>
-      <button className="act-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <CallIcon tool={tool} />
-        <span className={`act-lead${running ? ' shimmer' : ''}`}>{plainWords(tool, running)}</span>
-        {tool.status === 'failed' && <span className="scene-end failed">Didn’t work</span>}
-        {tool.status === 'interrupted' && <span className="scene-end">Stopped</span>}
-        <ChevronIcon width={10} height={10} className="chevron" />
-      </button>
-      <Collapse open={open} className="call-open">
-        <ToolScene tool={tool} before={pictureBefore(tools, index)} chatId={chatId} />
-        <CallDetails tool={tool} chatId={chatId} />
-      </Collapse>
-    </div>
-  )
-}
-
-/** What an opened call was really given and gave back, for whoever wants to read it. */
-function CallDetails({
-  tool,
-  chatId
-}: {
-  tool: ToolItem
-  chatId: string
-}): React.JSX.Element | null {
-  const [open, setOpen] = useState(false)
-  const [all, setAll] = useState(false)
-  const scene = sceneOf(tool)
-  const files =
-    scene.kind === 'browser' && scene.view
-      ? [...new Set([...(tool.images ?? []), scene.view.image])]
-      : (tool.images ?? [])
-  const lines = [...(scene.kind === 'task' ? [`$ ${scene.command}`] : []), ...outputLines(tool)]
-  const hidden = lines.length - OUTPUT_PREVIEW
-  // Only an edit's output is a diff; a "- " in other output is a list item.
-  const diffClass = (line: string): string | undefined =>
-    tool.toolKind === 'edit' ? lineClass(line) : undefined
-  return (
-    <>
-      {files.length > 0 && <Thumbnails chatId={chatId} files={files} />}
-      {lines.length > 0 && (
-        <>
-          <button className="details-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide details' : 'Show details'}
-          </button>
-          <Collapse open={open} className="step-output">
-            {(all ? lines : lines.slice(0, OUTPUT_PREVIEW)).map((line, index) => (
-              <div key={index} className={diffClass(line)}>
-                {line || ' '}
-              </div>
-            ))}
-            {hidden > 0 && (
-              <button className="step-more" onClick={() => setAll((a) => !a)}>
-                {all ? 'Show less' : `Show ${hidden} more line${hidden === 1 ? '' : 's'}`}
-              </button>
-            )}
-          </Collapse>
-        </>
-      )}
-    </>
-  )
-}
-
-/** A subagent's type and task, from its line's title: "Explore: what it does". */
-function agentTitle(item: ToolItem): { type: string; what: string } {
-  const split = item.title.indexOf(': ')
-  return split > 0
-    ? { type: item.title.slice(0, split), what: item.title.slice(split + 2) }
-    : { type: '', what: item.title }
-}
-
 /**
- * A subagent as one line: what it works on and how many steps it took. Its
- * calls and its report open underneath on click.
+ * A subagent as one line: what it works on, shimmering while it runs, and how
+ * many steps it took. Its calls and its report open underneath on click.
  */
 export const AgentRow = memo(function AgentRow({
   item,
@@ -187,42 +141,64 @@ export const AgentRow = memo(function AgentRow({
   chatId: string
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  const [everOpened, setEverOpened] = useState(false)
   const running = isRunning(item)
-  const { what } = agentTitle(item)
-  // Its markdown is read only once the report is opened.
+  // The title is "Explore: what it does" or "Implement: what it does", or for
+  // Claude Code's subagents their type ("general-purpose", "Plan", the user's own).
+  const split = item.title.indexOf(': ')
+  const type = split > 0 ? item.title.slice(0, split) : ''
+  const what = split > 0 ? item.title.slice(split + 2) : item.title
+  const implement = type === 'Implement'
+  const explore = type === 'Explore' || type === ''
+  const verb = implement
+    ? running
+      ? 'Implementing'
+      : 'Implemented'
+    : explore
+      ? running
+        ? 'Exploring'
+        : 'Explored'
+      : running
+        ? 'Delegating'
+        : 'Delegated'
+  const Icon = implement ? PencilIcon : explore ? BookIcon : WrenchIcon
+  // Defer markdown parsing until the subagent row is actually expanded.
   const report = useMemo(
-    () => (open && item.status === 'completed' && item.output ? renderMarkdown(item.output) : ''),
-    [open, item.status, item.output]
+    () =>
+      (open || everOpened) && item.status === 'completed' && item.output
+        ? renderMarkdown(item.output)
+        : undefined,
+    [open, everOpened, item.status, item.output]
   )
-  const opens = steps.length > 0 || (Boolean(item.output) && !running)
   return (
     <div className={`activity${open ? ' open' : ''}`}>
       <div className="act-row">
         <button
-          className="act-line"
-          disabled={!opens}
-          aria-expanded={opens ? open : undefined}
-          onClick={() => setOpen((o) => !o)}
+          className="act-line tool-line"
+          aria-expanded={open}
+          onClick={() => {
+            setEverOpened(true)
+            setOpen((o) => !o)
+          }}
         >
-          <WorkMark work="message" />
-          <span className={`act-lead${running ? ' shimmer' : ''}`}>
-            {running ? 'A helper is working on' : 'A helper did'}
-          </span>
+          <Icon width={15} height={15} className="call-icon" />
+          <span className={`act-lead${running ? ' shimmer' : ''}`}>{verb}</span>
           <span className="act-detail agent-task">{what}</span>
+          {!implement && !explore && <span className="call-result">{type}</span>}
           {steps.length > 0 && (
             <span className="call-result">
               {steps.length} {steps.length === 1 ? 'step' : 'steps'}
             </span>
           )}
           {item.status === 'interrupted' && <span className="call-result">interrupted</span>}
-          {opens && <ChevronIcon width={10} height={10} className="chevron" />}
+          <ChevronIcon width={10} height={10} className="chevron" />
         </button>
         {/* Claude Code's subagents stop on their own; the chat's turn goes on. */}
         {running && item.cancellable && (
           <button
             type="button"
             className="label-btn danger"
-            title="Stop this helper; the chat goes on"
+            title="Stop this subagent; the chat goes on"
             onClick={() => void window.api.stopSubagent(chatId, item.id)}
           >
             <StopIcon width={11} height={11} />
@@ -230,82 +206,192 @@ export const AgentRow = memo(function AgentRow({
           </button>
         )}
       </div>
-      <Collapse open={open} className="call-lines">
-        <CallLines tools={steps} chatId={chatId} />
+      <Collapse open={open} className="tool-rows">
+        {steps.map((tool) => (
+          <CallRow key={tool.id} tool={tool} chatId={chatId} nested />
+        ))}
         {report ? (
           <div className="markdown agent-report" dangerouslySetInnerHTML={{ __html: report }} />
         ) : (
-          !running && item.output && <div className="agent-report">{item.output}</div>
+          item.status === 'failed' &&
+          item.output && <div className="agent-report">{item.output}</div>
         )}
       </Collapse>
     </div>
   )
 })
 
-/** Subagents shown side by side on the stage at most; the others are in the chat above. */
-const MAX_LANES = 4
-/** How long the last call stays on the stage once the agent writes: it often goes on to another. */
-const STAGE_REST_MS = 2500
+/**
+ * One call, as a Codex row: its icon, verb and what it acted on (a file in a
+ * muted, underlined style), and what came of it. Edits open on their diff;
+ * other output opens on click.
+ */
+const CallRow = memo(function CallRow({
+  tool,
+  chatId,
+  nested
+}: {
+  tool: ToolItem
+  chatId: string
+  /** Inside an open group, under its summary line. */
+  nested?: boolean
+}): React.JSX.Element {
+  const lines = outputLines(tool)
+  // Only an edit's output is a diff; a "- " in other output is a list item, not a removed line.
+  const diffClass = (line: string): string | undefined =>
+    tool.toolKind === 'edit' ? lineClass(line) : undefined
+  // Closed until clicked, as in Codex; the turn's edit card has the diffs too.
+  const [open, setOpen] = useState(false)
+  const [all, setAll] = useState(false)
+  const running = isRunning(tool)
+  const [done, doing] = callVerb(tool)
+  const target = toolKindAndTarget(tool)[1]
+  const file = callKind(tool) === 'read' || callKind(tool) === 'edit'
+  // A command opens on its shell card, as in Codex, even before it has output.
+  const shell = callKind(tool) === 'run' && !harnessTool(tool)
+  // A read's output is the file itself: nothing to open.
+  // A failure is told only inside the call, so a failed one opens even without output.
+  const failed = tool.status === 'failed'
+  const expandable = shell || failed || (lines.length > 0 && tool.toolKind !== 'read')
+  const hidden = lines.length - OUTPUT_PREVIEW
+  const shown = all || hidden <= 0 ? lines : lines.slice(0, OUTPUT_PREVIEW)
+  return (
+    <div className={`call${nested ? '' : ' alone'}${open ? ' open' : ''}`}>
+      <button
+        className="call-line"
+        disabled={!expandable}
+        aria-expanded={expandable ? open : undefined}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <CallIcon tool={tool} />
+        {/* A command reads as words here; its card shows the command itself. */}
+        <span className={`call-verb${running ? ' shimmer' : ''}`}>{running ? doing : done}</span>
+        {target && <span className={`call-target${file ? ' file' : ''}`}>{target}</span>}
+        <CallResult tool={tool} lines={lines} />
+        {expandable && <ChevronIcon width={10} height={10} className="chevron" />}
+      </button>
+      {tool.images && (
+        <div className="call-images">
+          <Thumbnails chatId={chatId} files={tool.images} />
+        </div>
+      )}
+      {shell ? (
+        <Collapse open={open} className="shell-card">
+          <ShellCard tool={tool} lines={lines} />
+        </Collapse>
+      ) : (
+        expandable && (
+          <Collapse open={open} className="step-output">
+            {shown.map((line, index) => (
+              <div key={index} className={diffClass(line)}>
+                {line || ' '}
+              </div>
+            ))}
+            {hidden > 0 && (
+              <button className="step-more" onClick={() => setAll((a) => !a)}>
+                {all ? 'Show less' : `Show ${hidden} more line${hidden === 1 ? '' : 's'}`}
+              </button>
+            )}
+            {failed && <div className="step-failed">Failed</div>}
+          </Collapse>
+        )
+      )}
+    </div>
+  )
+})
 
 /**
- * What the agent is doing right now, at the end of the chat while it works: its
- * latest call, drawn as it happens. While subagents work, each has a smaller
- * stage of its own. One place for the whole turn, so the chat does not jump
- * from call to call.
+ * What came of a call, after its target: an edit's line counts. Failures are
+ * not marked, as in Codex: the agent deals with them and says so if it matters.
  */
-export function LiveStage({
-  items,
-  chatId
+function CallResult({
+  tool,
+  lines
 }: {
-  /** The current turn's. */
-  items: ChatItem[]
-  chatId: string
-}): React.JSX.Element {
-  const lanes = useMemo(() => {
-    const tools = items.filter((item) => item.kind === 'tool')
-    const agents = tools.filter((tool) => tool.toolKind === 'agent' && isRunning(tool))
-    if (agents.length > 0) {
-      return agents.slice(-MAX_LANES).flatMap((agent) => {
-        const steps = tools.filter((tool) => tool.parentId === agent.id)
-        return steps.length > 0
-          ? [{ id: agent.id, title: agentTitle(agent).what as string | undefined, tools: steps }]
-          : []
-      })
-    }
-    const own = tools.filter((tool) => !tool.parentId && tool.toolKind !== 'agent')
-    return own.length > 0 ? [{ id: 'own', title: undefined, tools: own }] : []
-  }, [items])
+  tool: ToolItem
+  lines: string[]
+}): React.JSX.Element | null {
+  if (isRunning(tool)) return null
+  if (tool.status === 'interrupted') return <span className="call-result">interrupted</span>
+  if (tool.toolKind === 'edit') {
+    const added = lines.filter((l) => lineClass(l) === 'diff-add').length
+    const removed = lines.filter((l) => lineClass(l) === 'diff-del').length
+    if (added || removed) return <DiffCount added={added} removed={removed} />
+  }
+  return null
+}
 
-  // The agent writes and no call runs: it may be answering, so the stage makes room.
-  const writing =
-    items.at(-1)?.kind === 'text' && !items.some((item) => item.kind === 'tool' && isRunning(item))
-  const [rested, setRested] = useState(false)
-  if (!writing && rested) setRested(false)
-  useEffect(() => {
-    if (!writing) return
-    const timer = setTimeout(() => setRested(true), STAGE_REST_MS)
-    return () => clearTimeout(timer)
-  }, [writing])
-
+/** How a finished command ended, as Codex's shell card says it; nothing while it runs. */
+function commandEnd(tool: ToolItem, lines: string[]): React.ReactNode {
+  if (isRunning(tool)) return null
+  if (tool.status === 'interrupted') return 'Stopped'
+  if (tool.status === 'failed') {
+    const code = lines.join('\n').match(/exit (?:code|status)[:\s]+(\d+)/i)?.[1]
+    return code ? `Exit code ${code}` : 'Failed'
+  }
   return (
-    <Collapse open={lanes.length > 0 && !rested}>
-      <div className={`stage${lanes.length > 1 ? ' lanes' : ''}`}>
-        {lanes.map(({ id, title, tools }) => {
-          // Of calls made side by side, one still going.
-          const running = tools.findLastIndex(isRunning)
-          const index = running >= 0 ? running : tools.length - 1
-          return (
-            <ToolScene
-              key={id}
-              tool={tools[index]}
-              before={pictureBefore(tools, index)}
-              chatId={chatId}
-              title={title}
-              live
-            />
-          )
-        })}
+    <>
+      <CheckIcon width={12} height={12} /> Success
+    </>
+  )
+}
+
+/**
+ * A command opened, as Codex's shell card: the command after a "$", its
+ * output in a box that scrolls and keeps its end in sight, and how it ended.
+ */
+function ShellCard({ tool, lines: all }: { tool: ToolItem; lines: string[] }): React.JSX.Element {
+  const command = commandText(tool)
+  const [whole, setWhole] = useState(false)
+  const lines = printedLines(all)
+  return (
+    <div className="shell">
+      <div className="shell-command">
+        <span className="shell-prompt">$</span>
+        <button
+          type="button"
+          className={`shell-command-text${whole ? ' whole' : ''}`}
+          onClick={() => setWhole((w) => !w)}
+        >
+          {command}
+        </button>
+        <CopyButton text={command} label="Copy command" />
       </div>
-    </Collapse>
+      {lines.length > 0 ? (
+        <div className="shell-output">
+          <CopyButton text={lines.join('\n')} label="Copy output" />
+          {/* Reversed, so the box starts scrolled to the output's end. */}
+          <div className="shell-lines">
+            <div>{lines.join('\n')}</div>
+          </div>
+        </div>
+      ) : (
+        !isRunning(tool) && <div className="shell-empty">No output</div>
+      )}
+      <div className="shell-end">{commandEnd(tool, lines)}</div>
+    </div>
+  )
+}
+
+function CopyButton({ text, label }: { text: string; label: string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+  return (
+    <button
+      type="button"
+      className="icon-btn shell-copy"
+      title={copied ? 'Copied' : label}
+      aria-label={label}
+      onClick={async () => {
+        await navigator.clipboard.writeText(text)
+        setCopied(true)
+      }}
+    >
+      {copied ? <CheckIcon width={13} height={13} /> : <CopyIcon width={13} height={13} />}
+    </button>
   )
 }

@@ -425,8 +425,8 @@ export function autoModeOn(chat: Pick<Chat, 'agent' | 'autoMode'>): boolean {
 export interface ChatBackground {
   /** Oldest first; `started` in ms since the epoch. */
   commands: { pid: number; command: string; started: number }[]
-  /** `started` and `at`: when it was set and when it goes off, in ms since the epoch. */
-  timer?: { note: string; started: number; at: number }
+  /** `at`: when it goes off, in ms since the epoch. */
+  timer?: { note: string; at: number }
 }
 
 /**
@@ -879,8 +879,6 @@ export type ChatItem =
       output?: string
       /** Images in the output, such as a screenshot, as saved by the chat (see main/images.ts). */
       images?: string[]
-      /** The page as a browser call left it, for the chat to show (see main/browser-views.ts). */
-      view?: PageView
       /** The subagent call this call was made in, for calls shown under their subagent. */
       parentId?: string
       /** A subagent that can be stopped on its own while it works (Claude Code's). */
@@ -929,16 +927,6 @@ export type ChatItem =
   | { kind: 'error'; id: string; text: string }
   /** Something the app tells the user about the chat, such as a finished compaction. */
   | { kind: 'notice'; id: string; text: string }
-
-/**
- * A picture of the page after a browser call: a saved image of the chat (see
- * main/images.ts), and where on it the call acted, from 0 to 1 of its width
- * and height, when it acted at a place.
- */
-export interface PageView {
-  image: string
-  at?: { x: number; y: number }
-}
 
 /**
  * A field of a form an agent asks the user to fill in, read from the ACP

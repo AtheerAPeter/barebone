@@ -188,7 +188,6 @@ export interface ModelsListing {
 
 export interface Timer {
   note: string
-  started: number
   at: number
 }
 

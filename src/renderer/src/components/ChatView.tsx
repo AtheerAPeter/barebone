@@ -52,14 +52,14 @@ import { Composer, type ComposerHandle } from './Composer'
 import { PinnedPrompts } from './PinnedPrompts'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
-import { AgentRow, LiveStage, ToolRun } from './ToolActivity'
-import { TimerDial } from './ToolScene'
-import { isRunning, lineClass, outputLines, type ToolItem } from '../lib/tool-scenes'
+import { AgentRow, DiffCount, ToolGroup } from './ToolActivity'
+import { isRunning, lineClass, outputLines, type ToolItem } from '../lib/tool-output'
 import { touchScreen } from '../lib/touch'
 import {
   ChatIcon,
   CheckIcon,
   ChevronIcon,
+  ClockIcon,
   CloseIcon,
   CopyIcon,
   DiffIcon,
@@ -121,7 +121,6 @@ export function ChatView({
   const [commands, setCommands] = useState<AgentCommand[]>(() => initialSession?.commands ?? [])
   const [skills, setSkills] = useState<Skill[]>(() => initialSkills?.skills ?? [])
   const scrollRef = useRef<HTMLDivElement>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
   const stickToBottom = useRef(true)
   /** The scroll view's height when last seen: a scroll that comes with a new one is the layout's, not the user's. */
   const viewHeight = useRef(0)
@@ -139,11 +138,6 @@ export function ChatView({
           harnessTool(i)?.server === 'browser' &&
           harnessTool(i)?.name === 'wait_for_click'
       ),
-    [items]
-  )
-  /** What the turn under way has so far, for the stage. */
-  const currentTurn = useMemo(
-    () => items.slice(items.findLastIndex((i) => i.kind === 'user') + 1),
     [items]
   )
   const sendPinnedPrompt = useCallback((text: string) => composerRef.current?.send(text), [])
@@ -321,18 +315,6 @@ export function ChatView({
     follow.observe(el)
     return () => follow.disconnect()
   }, [])
-  // While the agent works, also as what is in the chat grows on its own: the stage
-  // opening, a picture loading.
-  useEffect(() => {
-    const el = scrollRef.current
-    const content = contentRef.current
-    if (!el || !content || !chat.running) return
-    const follow = new ResizeObserver(() => {
-      if (stickToBottom.current) el.scrollTop = el.scrollHeight
-    })
-    follow.observe(content)
-    return () => follow.disconnect()
-  }, [chat.running])
 
   return (
     // An empty chat centers its greeting and the composer, as ChatGPT does.
@@ -372,7 +354,7 @@ export function ChatView({
         }}
       >
         <ChatImages.Provider value={images}>
-          <div className="chat-items" ref={contentRef}>
+          <div className="chat-items">
             {!loaded && (
               // The chat's place is held while its messages come, so the screen is never bare.
               <div className="chat-loading" aria-hidden>
@@ -408,7 +390,6 @@ export function ChatView({
                 loaded={loaded}
               />
             ))}
-            {chat.running && <LiveStage items={currentTurn} chatId={chat.id} />}
             {chat.running && !chat.waiting && <Working label={workingLabel(items)} />}
           </div>
         </ChatImages.Provider>
@@ -729,7 +710,7 @@ const BlockView = memo(function BlockView({
   return (
     <BlockFrame id={blockId(block)} loaded={loaded}>
       {block.kind === 'tools' ? (
-        <ToolRun tools={block.tools} chatId={chatId} />
+        <ToolGroup tools={block.tools} chatId={chatId} />
       ) : block.kind === 'agent' ? (
         <AgentRow item={block.item} steps={block.steps} chatId={chatId} />
       ) : (
@@ -1426,15 +1407,6 @@ function editedFiles(items: ChatItem[], projectPath: string): FileEdit[] {
   return [...files.values()].filter((f) => f.added > 0 || f.removed > 0)
 }
 
-function DiffCount({ added, removed }: { added: number; removed: number }): React.JSX.Element {
-  return (
-    <span className="diff-count">
-      {added > 0 && <span className="result-add">+{added}</span>}
-      {removed > 0 && <span className="result-del">−{removed}</span>}
-    </span>
-  )
-}
-
 /**
  * The files a finished turn edited, as Codex's card: the totals, then a row per
  * file with its folder dimmed. A row opens on its diff; "View changes" opens all.
@@ -1669,7 +1641,7 @@ function BackgroundStrip({
       ))}
       {timer && (
         <div className="background-row">
-          <TimerDial left={(timer.at - now) / Math.max(1, timer.at - timer.started)} />
+          <ClockIcon width={12} height={12} />
           <span className="background-what" title={timer.note}>
             {timer.note}
           </span>

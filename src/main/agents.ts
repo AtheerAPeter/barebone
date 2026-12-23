@@ -1745,7 +1745,12 @@ class AgentProcess implements AgentBackend {
     const report = claude?.toolResponse?.handbackReport?.text
     if (subagent && report) this.reports.set(update.toolCallId, report)
     const printed = this.commandOutput(update.toolCallId, update._meta)
-    const content = formatToolContent(update.content, printed) ?? formatRaw(update.rawOutput)
+    // An edit's diff outlives the "updated successfully" Claude Code ends it with.
+    const hasDiff =
+      base.toolKind === 'edit' && base.output?.startsWith('--- ') && update.status !== 'failed'
+    const content =
+      formatToolContent(update.content, printed) ??
+      (hasDiff ? undefined : formatRaw(update.rawOutput))
     const text =
       this.reports.get(update.toolCallId) ?? (subagent ? content?.replace(TOOLS_USED, '') : content)
     const output = text === undefined ? undefined : limitOutput(text)
@@ -3428,7 +3433,7 @@ export class AgentManager implements ChatsApi {
     const timer = this.timers.get(chat.id)
     return {
       commands: background.listBackground(chat.id),
-      ...(timer ? { timer: { note: timer.note, started: timer.started, at: timer.at } } : {})
+      ...(timer ? { timer: { note: timer.note, at: timer.at } } : {})
     }
   }
 
@@ -3466,12 +3471,7 @@ export class AgentManager implements ChatsApi {
     store.updateChat(chatId, {
       background:
         commands.length > 0 || timer
-          ? {
-              commands,
-              ...(timer
-                ? { timer: { note: timer.note, started: timer.started, at: timer.at } }
-                : {})
-            }
+          ? { commands, ...(timer ? { timer: { note: timer.note, at: timer.at } } : {}) }
           : undefined
     })
     this.events.stateChanged()
@@ -3497,8 +3497,7 @@ export class AgentManager implements ChatsApi {
         'The timer went off'
       )
     }, ms)
-    const started = Date.now()
-    this.timers.set(chat.id, { note, started, at: started + ms, handle })
+    this.timers.set(chat.id, { note, at: Date.now() + ms, handle })
     this.showBackground(chat.id)
   }
 
