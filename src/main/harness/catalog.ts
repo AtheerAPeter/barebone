@@ -1,6 +1,8 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { readFile, rename, writeFile } from 'node:fs/promises'
+import type { Effort } from './types'
+import { namedEfforts } from './wire'
 
 /**
  * A model list fetched from a provider and saved on disk: shown at once (even
@@ -10,7 +12,7 @@ import { readFile, rename, writeFile } from 'node:fs/promises'
 
 const MAX_AGE_MS = 10 * 60_000
 /** Raised when what is saved changes shape; a file in another shape is fetched again. */
-const FORMAT = 4
+const FORMAT = 5
 const ATTEMPTS = 3
 
 interface Saved<T> {
@@ -28,11 +30,12 @@ export const catalogFile = (name: string): string =>
 /**
  * `key` names what the list is fetched for, such as a provider's address and
  * key: a list saved for another is fetched again. Called with `fresh`, the
- * list is fetched now, whatever is saved.
+ * list is fetched now, whatever is saved. `fetch` is given the list saved
+ * before, if any, for what it cannot find out this time.
  */
 export function savedCatalog<T>(
   name: string,
-  fetch: () => Promise<T>,
+  fetch: (previous?: T) => Promise<T>,
   key?: string
 ): (fresh?: boolean) => Promise<T> {
   const file = catalogFile(name)
@@ -40,7 +43,7 @@ export function savedCatalog<T>(
   let fetching: Promise<Saved<T>> | undefined
 
   const refresh = (): Promise<Saved<T>> => {
-    fetching ??= fetchWithRetries(fetch)
+    fetching ??= fetchWithRetries(() => fetch(saved?.value))
       .then(async (value) => {
         saved = { format: FORMAT, key, value, fetchedAt: Date.now() }
         const tmp = `${file}.tmp`
@@ -53,12 +56,11 @@ export function savedCatalog<T>(
   }
 
   return async (fresh = false) => {
-    if (fresh) return (await refresh()).value
     if (!saved) {
       const read = await readJson<Saved<T>>(file)
       if (read?.format === FORMAT && read.key === key) saved = read
     }
-    if (!saved) return (await refresh()).value
+    if (fresh || !saved) return (await refresh()).value
     if (Date.now() - saved.fetchedAt > MAX_AGE_MS) {
       refresh().catch((error) => console.error(`[harness] ${name} model list:`, error))
     }
@@ -101,6 +103,7 @@ interface DevModel {
   id: string
   modalities?: { input?: string[] }
   limit?: { context?: number; output?: number }
+  reasoning_options?: { type: string; values?: unknown }[]
 }
 
 /** What models.dev says about a model; a field is unset when it does not say. */
@@ -108,6 +111,7 @@ export interface ModelInfo {
   vision?: boolean
   maxOutput?: number
   context?: number
+  efforts?: Effort[]
 }
 
 /**
@@ -121,13 +125,13 @@ export async function imageInputLookup(): Promise<(id: string) => boolean | unde
 }
 
 /**
- * A model's image input, output limit and context window by models.dev. With `host`, a
+ * A model's image input, limits and effort levels by models.dev. With `host`, a
  * models.dev provider id, as that host lists the model. Otherwise, and for
  * models the host does not list, image input as any host lists it: ids are a
  * maker's, as OpenRouter's are ("deepseek/deepseek-v4.1-flash"), or a plan's
  * ("cline-pass/deepseek-v4.1-flash"), looked up by the whole id first, then by
- * the model's own name. Limits differ between hosts, so they come only from
- * the host's own list.
+ * the model's own name. Limits and effort levels differ between hosts, so they
+ * come only from the host's own list.
  */
 export async function modelInfoLookup(host?: string): Promise<(id: string) => ModelInfo> {
   let dev: Record<string, { models?: Record<string, DevModel> }>
@@ -157,7 +161,8 @@ export async function modelInfoLookup(host?: string): Promise<(id: string) => Mo
       return {
         vision: own.modalities?.input?.includes('image') ?? false,
         maxOutput: own.limit?.output || undefined,
-        context: own.limit?.context || undefined
+        context: own.limit?.context || undefined,
+        efforts: namedEfforts(own.reasoning_options?.find((o) => o.type === 'effort')?.values)
       }
     }
     // "~maker/model" is a moving alias, "maker/model:batch" a variant of the model.

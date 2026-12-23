@@ -14,7 +14,7 @@ import {
 import { money } from '../limits'
 import { catalogFile, modelInfoLookup, savedCatalog } from './catalog'
 import type { Provider, Source } from './provider'
-import { listModels, type Endpoint, type Model } from './wire'
+import { listModels, type Endpoint, type ListedModel, type Model } from './wire'
 
 /**
  * The providers the user adds in Settings: any API that speaks OpenAI Chat
@@ -169,6 +169,22 @@ function catalogOf(provider: Stored): string | undefined {
   return PROVIDER_PRESETS.find((preset) => new URL(preset.baseURL).host === host)?.catalog
 }
 
+/**
+ * The models the user named, with what the provider's /models says about them.
+ * It may have no such list, or be down: a model keeps what was known of it.
+ */
+async function namedModels(provider: Stored, previous: Model[] = []): Promise<ListedModel[]> {
+  const known = await listModels(endpointOf(provider), provider.api).catch((error: Error) => {
+    console.error(`[harness] ${provider.name} model list:`, error.message)
+    return previous
+  })
+  return provider.models.map((id) => ({
+    id,
+    name: id,
+    efforts: known.find((m) => m.id === id)?.efforts
+  }))
+}
+
 const catalogName = (id: string): string => `custom-${id}`
 
 /**
@@ -189,16 +205,24 @@ function modelsOf(provider: Stored, fresh = false): Promise<Model[]> {
       key,
       list: savedCatalog(
         catalogName(provider.id),
-        async (): Promise<Model[]> => {
+        async (previous?: Model[]): Promise<Model[]> => {
           const listed =
             models.length > 0
-              ? models.map((id) => ({ id, name: id }))
+              ? await namedModels(provider, previous)
               : await listModels(endpointOf(provider), api)
           const info = await modelInfoLookup(catalogOf(provider))
           return listed
-            .map(({ id, name }) => {
-              const { vision, maxOutput, context } = info(id)
-              return { id, name, api, vision: vision ?? false, maxOutput, context }
+            .map(({ id, name, efforts }) => {
+              const { vision, maxOutput, context, efforts: catalogEfforts } = info(id)
+              return {
+                id,
+                name,
+                api,
+                vision: vision ?? false,
+                maxOutput,
+                context,
+                efforts: efforts ?? catalogEfforts
+              }
             })
             .sort((a, b) => a.name.localeCompare(b.name))
         },

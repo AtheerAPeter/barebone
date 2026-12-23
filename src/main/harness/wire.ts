@@ -31,6 +31,8 @@ export interface Model {
   maxOutput?: number
   /** Its context window, input and output together, when the provider says. */
   context?: number
+  /** The effort levels it takes, when the provider says. */
+  efforts?: Effort[]
 }
 
 /** Where and how to send a request. */
@@ -90,9 +92,25 @@ function outputLimit(model: Model, request: Request, fallback: number): number {
  */
 const ADAPTIVE_THINKING = /(opus[-.](4[-.][678]|5)|sonnet[-.](4[-.]6|5)|fable[-.]5|mythos[-.]5)/
 
-/** The effort levels a model takes; the first entry of OpenAI-format models means "the provider's default". */
+/** Every level there is to choose, least first. */
+const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
+
+/** The levels among those a model list names, least first; undefined when it names none. */
+export function namedEfforts(names: unknown): Effort[] | undefined {
+  if (!Array.isArray(names)) return undefined
+  const efforts = EFFORTS.filter((effort) => names.includes(effort))
+  return efforts.length > 0 ? efforts : undefined
+}
+
+/**
+ * The effort levels a model takes; the first entry of OpenAI-format models means
+ * "the provider's default". Those whose provider does not say get the three
+ * levels that OpenAI-style APIs share.
+ */
 export function effortLevels(model: Model): Effort[] {
-  if (model.api !== 'messages') return ['default', 'low', 'medium', 'high']
+  if (model.api !== 'messages') {
+    return ['default', ...(model.efforts ?? (['low', 'medium', 'high'] as const))]
+  }
   if (!ADAPTIVE_THINKING.test(model.id)) return []
   // xhigh arrived with Opus 4.7.
   return /4[-.]6/.test(model.id)
@@ -262,16 +280,18 @@ async function openaiClient(endpoint: Endpoint): Promise<OpenAI> {
 /** How long listing an endpoint's models may take. */
 const LIST_TIMEOUT_MS = 15_000
 
+/** What an endpoint's /models says about a model. */
+export type ListedModel = Pick<Model, 'id' | 'name' | 'efforts'>
+
 /**
  * The models an endpoint lists on its /models, in the format it speaks: every
  * page of Anthropic's, or the OpenAI-style list. Named as the list names them
- * (OpenAI's has ids only; gateways such as OpenRouter add a name).
+ * (OpenAI's has ids only; gateways such as OpenRouter add a name). Some lists
+ * also say which effort levels a model takes: OpenRouter's as
+ * `reasoning.supported_efforts`, Splash's (a local server) as `reasoning.efforts`.
  */
-export async function listModels(
-  endpoint: Endpoint,
-  api: Api
-): Promise<{ id: string; name: string }[]> {
-  const models: { id: string; name: string }[] = []
+export async function listModels(endpoint: Endpoint, api: Api): Promise<ListedModel[]> {
+  const models: ListedModel[] = []
   try {
     if (api === 'messages') {
       const client = await anthropicClient(endpoint)
@@ -283,8 +303,15 @@ export async function listModels(
     } else {
       const client = await openaiClient(endpoint)
       for await (const model of client.models.list({ timeout: LIST_TIMEOUT_MS })) {
-        const name = (model as { name?: unknown }).name
-        models.push({ id: model.id, name: typeof name === 'string' && name ? name : model.id })
+        const { name, reasoning } = model as {
+          name?: unknown
+          reasoning?: { efforts?: unknown; supported_efforts?: unknown } | null
+        }
+        models.push({
+          id: model.id,
+          name: typeof name === 'string' && name ? name : model.id,
+          efforts: namedEfforts(reasoning?.efforts ?? reasoning?.supported_efforts)
+        })
       }
     }
   } catch (error) {
