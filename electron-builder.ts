@@ -19,7 +19,7 @@ const files = [
   // ones too, which would be published with a release), the server image's
   // setup, build scripts, stray files at the top, and type-check caches.
   '!{design-preview,deploy,scripts}/**',
-  '!{index.html,*.tsbuildinfo}',
+  '!{index.html,index.js,*.tsbuildinfo}',
   // The Codex and Claude Code adapters run the user's own CLI (main/agents.ts),
   // so the copies their packages bring, 600 MB of them, stay out.
   '!node_modules/@openai/codex{,-*}/**',
