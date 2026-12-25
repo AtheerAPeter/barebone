@@ -167,6 +167,15 @@ export const Composer = memo(function Composer({
 }: ComposerProps): React.JSX.Element {
   // ChatView is keyed by chat, so each chat's composer starts from its saved draft.
   const [text, setText] = useState(chat.draft ?? '')
+  // Until something is typed here, the draft follows the chat's: the one a phone kept from
+  // last time (remote/kept.ts) can be an old one.
+  const draft = chat.draft ?? ''
+  const [followed, setFollowed] = useState<string | undefined>(draft)
+  if (followed !== undefined && text !== followed) setFollowed(undefined)
+  else if (followed !== undefined && draft !== followed) {
+    setFollowed(draft)
+    setText(draft)
+  }
   const [caret, setCaret] = useState(text.length)
   const [menuActive, setMenuActive] = useState(0)
   /** Set when the user closes the menu with Escape, for the text and caret at that moment. */

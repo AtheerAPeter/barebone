@@ -14,6 +14,7 @@ import type {
   ChatWorkspace,
   ChatPermissions,
   ChatItem,
+  ChatPart,
   CodeDoc,
   CustomProvider,
   FilePreview,
@@ -53,8 +54,15 @@ import type {
   WalkControl,
   Walkthrough
 } from './types'
+import type { ToolItem } from './tool-output'
 import type { FrameHeader } from './wire'
 import type { MenuCommand } from '../main/menu'
+
+/** The window has a chat's messages whole, so there is never more to fetch. */
+const nothingEarlier: (chatId: string, before: string) => Promise<ChatPart> = async () => ({
+  items: [],
+  earlier: false
+})
 
 /**
  * How the window reaches the main process. In the app it is Electron's IPC
@@ -369,7 +377,16 @@ export function makeApi(t: Transport) {
     pinChat: (chatId: string, pinned: boolean): Promise<void> => invoke('chat:pin', chatId, pinned),
     /** Move the chat to the sidebar's Settled sheet until the user next chats in it. */
     settleChat: (chatId: string): Promise<void> => invoke('chat:settle', chatId),
-    getMessages: (chatId: string): Promise<ChatItem[]> => invoke('chat:messages', chatId),
+    /** A chat's messages; through the remote link the newest part of them (remote/history.ts). */
+    getMessages: async (chatId: string): Promise<ChatPart> => ({
+      items: await invoke<ChatItem[]>('chat:messages', chatId),
+      earlier: false
+    }),
+    /** The part of a chat before the item given, which is the first one shown. */
+    getEarlier: nothingEarlier,
+    /** A tool call whole, for one that came shortened (ChatItem's `cut`). */
+    getTool: (chatId: string, itemId: string): Promise<ToolItem | undefined> =>
+      invoke('chat:tool', chatId, itemId),
     setAgent: (chatId: string, agent: AgentId, settings: Record<string, string>): Promise<void> =>
       invoke('chat:setAgent', chatId, agent, settings),
     /**

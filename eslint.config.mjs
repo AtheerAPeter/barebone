@@ -38,8 +38,8 @@ export default defineConfig(
     }
   },
   {
-    // Plain JS shipped as-is (run by Electron in Node mode), no type annotations.
-    files: ['resources/**/*.mjs'],
+    // Plain JS shipped as-is (run by Electron in Node mode, or by the browser), no type annotations.
+    files: ['resources/**/*.mjs', 'src/renderer/public/*.js'],
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   },
   eslintConfigPrettier

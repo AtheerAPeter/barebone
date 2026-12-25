@@ -2,6 +2,7 @@ import { powerSaveBlocker } from 'electron'
 import {
   ownBrowserProfile,
   type AppState,
+  type ChatItem,
   type RemotePairing,
   type RemoteStatus
 } from '../../shared/types'
@@ -54,6 +55,7 @@ export class RemoteLink {
   constructor(
     private host: {
       state(): AppState
+      messages(chatId: string): Promise<ChatItem[]>
       statusChanged(status: RemoteStatus): void
       cancel(chatId: string): void
     }
@@ -263,7 +265,11 @@ export class RemoteLink {
     try {
       const { RemoteServer } = await import('./server')
       this.server = new RemoteServer(
-        { state: this.host.state, sessionsChanged: () => this.changed() },
+        {
+          state: this.host.state,
+          messages: this.host.messages,
+          sessionsChanged: () => this.changed()
+        },
         !!this.cloudflare && process.env.BAREBONE_PARK_DOMAIN === '1'
       )
       const port = await this.server.start(provider.port)

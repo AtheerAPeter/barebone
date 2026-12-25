@@ -14,7 +14,15 @@ import {
   type Category
 } from '../../../shared/tool-calls'
 import { renderMarkdown } from '../lib/markdown'
-import { isRunning, lineClass, outputLines, printedLines, type ToolItem } from '../lib/tool-output'
+import {
+  fileDiffs,
+  isRunning,
+  lineClass,
+  outputLines,
+  printedLines,
+  type ToolItem
+} from '../../../shared/tool-output'
+import { useWholeTool } from '../lib/whole-tool'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
 import {
@@ -143,6 +151,7 @@ export const AgentRow = memo(function AgentRow({
   const [open, setOpen] = useState(false)
   const [everOpened, setEverOpened] = useState(false)
   const running = isRunning(item)
+  const { output } = useWholeTool(chatId, item, open)
   // The title is "Explore: what it does" or "Implement: what it does", or for
   // Claude Code's subagents their type ("general-purpose", "Plan", the user's own).
   const split = item.title.indexOf(': ')
@@ -165,10 +174,10 @@ export const AgentRow = memo(function AgentRow({
   // Defer markdown parsing until the subagent row is actually expanded.
   const report = useMemo(
     () =>
-      (open || everOpened) && item.status === 'completed' && item.output
-        ? renderMarkdown(item.output)
+      (open || everOpened) && item.status === 'completed' && output
+        ? renderMarkdown(output)
         : undefined,
-    [open, everOpened, item.status, item.output]
+    [open, everOpened, item.status, output]
   )
   return (
     <div className={`activity${open ? ' open' : ''}`}>
@@ -213,8 +222,7 @@ export const AgentRow = memo(function AgentRow({
         {report ? (
           <div className="markdown agent-report" dangerouslySetInnerHTML={{ __html: report }} />
         ) : (
-          item.status === 'failed' &&
-          item.output && <div className="agent-report">{item.output}</div>
+          item.status === 'failed' && output && <div className="agent-report">{output}</div>
         )}
       </Collapse>
     </div>
@@ -236,12 +244,13 @@ const CallRow = memo(function CallRow({
   /** Inside an open group, under its summary line. */
   nested?: boolean
 }): React.JSX.Element {
-  const lines = outputLines(tool)
+  // Closed until clicked, as in Codex; the turn's edit card has the diffs too.
+  const [open, setOpen] = useState(false)
+  const whole = useWholeTool(chatId, tool, open)
+  const lines = outputLines(whole)
   // Only an edit's output is a diff; a "- " in other output is a list item, not a removed line.
   const diffClass = (line: string): string | undefined =>
     tool.toolKind === 'edit' ? lineClass(line) : undefined
-  // Closed until clicked, as in Codex; the turn's edit card has the diffs too.
-  const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   const running = isRunning(tool)
   const [done, doing] = callVerb(tool)
@@ -267,7 +276,7 @@ const CallRow = memo(function CallRow({
         {/* A command reads as words here; its card shows the command itself. */}
         <span className={`call-verb${running ? ' shimmer' : ''}`}>{running ? doing : done}</span>
         {target && <span className={`call-target${file ? ' file' : ''}`}>{target}</span>}
-        <CallResult tool={tool} lines={lines} />
+        <CallResult tool={tool} />
         {expandable && <ChevronIcon width={10} height={10} className="chevron" />}
       </button>
       {tool.images && (
@@ -277,7 +286,7 @@ const CallRow = memo(function CallRow({
       )}
       {shell ? (
         <Collapse open={open} className="shell-card">
-          <ShellCard tool={tool} lines={lines} />
+          <ShellCard tool={whole} lines={lines} />
         </Collapse>
       ) : (
         expandable && (
@@ -304,18 +313,13 @@ const CallRow = memo(function CallRow({
  * What came of a call, after its target: an edit's line counts. Failures are
  * not marked, as in Codex: the agent deals with them and says so if it matters.
  */
-function CallResult({
-  tool,
-  lines
-}: {
-  tool: ToolItem
-  lines: string[]
-}): React.JSX.Element | null {
+function CallResult({ tool }: { tool: ToolItem }): React.JSX.Element | null {
   if (isRunning(tool)) return null
   if (tool.status === 'interrupted') return <span className="call-result">interrupted</span>
   if (tool.toolKind === 'edit') {
-    const added = lines.filter((l) => lineClass(l) === 'diff-add').length
-    const removed = lines.filter((l) => lineClass(l) === 'diff-del').length
+    const changes = tool.changes ?? fileDiffs(tool)
+    const added = changes.reduce((n, change) => n + change.added, 0)
+    const removed = changes.reduce((n, change) => n + change.removed, 0)
     if (added || removed) return <DiffCount added={added} removed={removed} />
   }
   return null

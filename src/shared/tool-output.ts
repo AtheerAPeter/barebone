@@ -1,4 +1,4 @@
-import type { ChatItem } from '../../../shared/types'
+import type { ChatItem, ToolChange } from './types'
 
 export type ToolItem = Extract<ChatItem, { kind: 'tool' }>
 
@@ -58,4 +58,27 @@ export function printedLines(lines: string[]): string[] {
   if (to > from && lines[to - 1].trim() === '```') to--
   if (/^exit code \d+$/i.test(lines[from]?.trim() ?? '')) from++
   return lines.slice(from, to)
+}
+
+/** A file one edit changed, with its diff's lines and how many were added and removed. */
+export interface FileDiff extends ToolChange {
+  lines: string[]
+}
+
+/** The files a call changed, from its diffs: "--- path", then "+ " and "- " lines. */
+export function fileDiffs(tool: ToolItem): FileDiff[] {
+  const files: FileDiff[] = []
+  for (const line of outputLines(tool)) {
+    const kind = lineClass(line)
+    if (kind === 'diff-file') {
+      files.push({ path: line.slice(4).trim(), added: 0, removed: 0, lines: [] })
+      continue
+    }
+    const file = files.at(-1)
+    if (!file) continue
+    file.lines.push(line)
+    if (kind === 'diff-add') file.added++
+    else if (kind === 'diff-del') file.removed++
+  }
+  return files
 }

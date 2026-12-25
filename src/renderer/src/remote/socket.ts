@@ -1,4 +1,9 @@
 import type { AppState, Attachment } from '../../../shared/types'
+import type { PageAnswer } from '../../../shared/chat-page'
+import { checkBuild } from './build'
+import { leave } from './forget'
+import { newestPart, partBefore } from './history'
+import { keepState } from './kept'
 import { uploadFile } from './upload'
 import { makeApi, type Api } from '../../../shared/api'
 import {
@@ -14,8 +19,9 @@ import {
  * The window's API in a browser, through the remote link: the same requests
  * and events as in the app, over one WebSocket to the Mac
  * (main/remote/server.ts). The state comes as changes and is put back
- * together here. The socket reconnects on its own; when it comes back, the
- * open chat catches up on what it missed.
+ * together here, over the one kept from last time (kept.ts), which shows until
+ * then. The socket reconnects on its own; when it comes back, the open chat
+ * catches up on what it missed (ChatView, on `remote:reconnected`).
  */
 
 export type Connection = 'connecting' | 'online' | 'offline'
@@ -35,13 +41,13 @@ const SESSION_MS = 5000
  * Calls that can go twice without harm, so one cut off by a drop is sent again: a message
  * with an ID is taken once (AgentManager.sendOnce), and reading a chat changes nothing.
  */
-const REPEATABLE = new Set(['chat:send', 'chat:messages'])
+const REPEATABLE = new Set(['chat:send', 'chat:page', 'chat:tool'])
 /** Close code for a session that was signed out (main/remote/server.ts). */
 const SIGNED_OUT = 4401
 
 type Listener = (...args: unknown[]) => void
 
-export function remoteApi(): {
+export function remoteApi(kept: AppState | undefined): {
   api: Api
   onConnection(listener: (c: Connection) => void): () => void
 } {
@@ -49,7 +55,9 @@ export function remoteApi(): {
   /** Gives up the socket of now without waiting for it to close. */
   let giveUp: (() => void) | undefined
   /** The last state put together. Kept while reconnecting, so the page stays as it was. */
-  let state: AppState | undefined
+  let state = kept
+  /** Whether a socket has brought the state yet: until then the page is starting, not reconnecting. */
+  let everOnline = false
   /** Whether the socket of now has sent its first state: every socket starts the state over. */
   let synced = false
   let startedAt = 0
@@ -59,8 +67,6 @@ export function remoteApi(): {
   let retry = RETRY_MS
   let retryTimer: ReturnType<typeof setTimeout> | undefined
   let connection: Connection = 'connecting'
-  /** The chat the page shows last asked for: caught up on after a reconnect. */
-  let watching: string | undefined
   const calls = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>()
   /** Sent while the socket was down: they go once it is back. */
   let waiting: ClientMessage[] = []
@@ -95,12 +101,14 @@ export function remoteApi(): {
   }
 
   const receive = (message: ServerMessage): void => {
-    if (message.t === 'state') {
+    if (message.t === 'hello') checkBuild(message.build)
+    else if (message.t === 'state') {
       const first = !state
       const base = synced && state ? state : { profiles: [], projects: [], chats: [] }
       state = applyPatch(base, message.patch)
       if (first) stateWaiters.splice(0).forEach((resolve) => resolve(state!))
       else emit('state:changed', state)
+      keepState(state)
     } else if (message.t === 'ret') {
       const call = calls.get(message.id)
       calls.delete(message.id)
@@ -115,8 +123,7 @@ export function remoteApi(): {
   const connect = (): void => {
     clearTimeout(retryTimer)
     if (socket) return
-    // A page that has shown the Mac's state is reconnecting, not starting.
-    setConnection(state ? 'offline' : 'connecting')
+    setConnection(everOnline ? 'offline' : 'connecting')
     const url = new URL('/ws', location.href)
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const ws = new WebSocket(url)
@@ -143,18 +150,18 @@ export function remoteApi(): {
         calls.delete(id)
       }
       inFlight.clear()
-      if (code === SIGNED_OUT) return location.replace('/pair')
+      if (code === SIGNED_OUT) return leave()
       // Refused before it opened: the browser hides why, so ask whether the session is over.
       if (!opened) {
         const session = await fetch('/api/session', {
           credentials: 'same-origin',
           signal: AbortSignal.timeout(SESSION_MS)
         }).catch(() => undefined)
-        if (session?.status === 401) return location.replace('/pair')
+        if (session?.status === 401) return leave()
         // Another try began while this one asked: the connection is its to report.
         if (socket) return
       }
-      setConnection('offline')
+      setConnection(everOnline ? 'offline' : 'connecting')
       clearTimeout(retryTimer)
       retryTimer = setTimeout(connect, retry)
       retry = Math.min(retry * 2, RETRY_CAP_MS)
@@ -169,27 +176,12 @@ export function remoteApi(): {
     ws.onopen = () => {
       opened = true
       lastHeard = Date.now()
-      const reconnected = state !== undefined
       const queued = waiting
       waiting = []
       for (const message of queued) post(message)
-      // A browser tab shown here was closed with the old socket.
-      if (reconnected) emit('remote:reconnected')
-      // The open chat missed what came while the socket was down. A request for it that
-      // waited for the socket has just gone, and brings the same.
-      const asked = queued.some(
-        (m) => m.t === 'call' && m.ch === 'chat:messages' && m.args[0] === watching
-      )
-      if (reconnected && watching && !asked) {
-        const chatId = watching
-        call<{ id: string }[]>('chat:messages', chatId).then(
-          (items) => {
-            for (const item of items) emit('chat:item', chatId, item)
-          },
-          // The socket dropped again: the next one asks anew.
-          () => undefined
-        )
-      }
+      // A browser tab shown here was closed with the old socket, and the open chat missed
+      // what came while it was down.
+      if (everOnline) emit('remote:reconnected')
     }
     ws.onmessage = (event) => {
       if (socket !== ws) return
@@ -206,6 +198,7 @@ export function remoteApi(): {
       if (message.t === 'state' && !synced) {
         // Only now does the page show what the Mac has.
         synced = true
+        everOnline = true
         clearTimeout(deadline)
         retry = RETRY_MS
         setConnection('online')
@@ -243,7 +236,6 @@ export function remoteApi(): {
   }
 
   function call<T>(channel: string, ...args: unknown[]): Promise<T> {
-    if (channel === 'chat:messages') watching = args[0] as string
     if (channel === 'state:get') {
       return new Promise((resolve) =>
         state ? resolve(state as T) : stateWaiters.push(resolve as (s: AppState) => void)
@@ -284,8 +276,16 @@ export function remoteApi(): {
     remote: true
   })
 
+  const askPage = (chatId: string, request: unknown): Promise<PageAnswer> =>
+    call('chat:page', chatId, request)
+
   return {
-    api: { ...api, pickFiles: () => pickAndUpload() },
+    api: {
+      ...api,
+      pickFiles: () => pickAndUpload(),
+      getMessages: (chatId) => newestPart(askPage, chatId),
+      getEarlier: (chatId, before) => partBefore(askPage, chatId, before)
+    },
     onConnection: (listener) => {
       connectionListeners.add(listener)
       listener(connection)

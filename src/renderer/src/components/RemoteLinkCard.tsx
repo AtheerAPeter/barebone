@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { renderSVG } from 'uqr'
 import { errorMessage } from '../lib/errors'
+import { leave } from '../remote/forget'
 import { CopyIcon } from './icons'
 import { SubSetting, Switch } from './SettingsRow'
 import type { RemotePairing, RemoteStatus } from '../../../shared/types'
@@ -27,7 +28,7 @@ export function SignedInBody({
         className="btn"
         onClick={async () => {
           await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
-          location.replace('/pair')
+          await leave()
         }}
       >
         Sign out

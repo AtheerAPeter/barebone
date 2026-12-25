@@ -53,7 +53,13 @@ import { PinnedPrompts } from './PinnedPrompts'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
 import { AgentRow, DiffCount, ToolGroup } from './ToolActivity'
-import { isRunning, lineClass, outputLines, type ToolItem } from '../lib/tool-output'
+import {
+  fileDiffs,
+  isRunning,
+  lineClass,
+  type FileDiff,
+  type ToolItem
+} from '../../../shared/tool-output'
 import { touchScreen } from '../lib/touch'
 import {
   ChatIcon,
@@ -155,34 +161,35 @@ export function ChatView({
   /** Items there when the chat opened; only ones that arrive after animate in. */
   const [loaded, setLoaded] = useState<Set<string> | undefined>(() => initialItems?.loaded)
 
+  /** Whether the chat has more before the items here, which comes as the user scrolls up to it. */
+  const [earlier, setEarlier] = useState(() => initialItems?.earlier ?? false)
+  /** How far above the chat's end the view was when earlier items were put before it. */
+  const fromEnd = useRef<number | undefined>(undefined)
+
   useEffect(() => {
     let cancelled = false
     stickToBottom.current = true
-    const arrivedBeforeLoad = new Map<string, ChatItem>()
-    let initialLoaded = false
-    window.api.getMessages(chat.id).then((fetched) => {
-      if (cancelled) return
-      initialLoaded = true
-      let merged = fetched
-      if (arrivedBeforeLoad.size > 0) {
-        merged = fetched.slice()
-        const index = new Map(merged.map((item, i) => [item.id, i]))
-        for (const item of arrivedBeforeLoad.values()) {
-          const at = index.get(item.id)
-          if (at === undefined) {
-            index.set(item.id, merged.length)
-            merged.push(item)
-          } else merged[at] = item
-        }
-        arrivedBeforeLoad.clear()
+    // What arrives while messages are being fetched goes over them: it may be newer.
+    let fetching = 0
+    const arrived = new Map<string, ChatItem>()
+    const load = async (): Promise<void> => {
+      fetching++
+      try {
+        const part = await window.api.getMessages(chat.id)
+        if (cancelled) return
+        const merged = arrived.size > 0 ? withItems(part.items, arrived.values()) : part.items
+        const ids = new Set(merged.map((item) => item.id))
+        setCachedItems(chat.id, merged, ids, part.earlier)
+        setViewData((current) =>
+          sameItems(current.items, merged) ? current : buildChatViewData(merged, current)
+        )
+        setEarlier(part.earlier)
+        setLoaded((prev) => prev ?? ids)
+      } finally {
+        if (--fetching === 0) arrived.clear()
       }
-      const ids = new Set(merged.map((item) => item.id))
-      setCachedItems(chat.id, merged, ids)
-      setViewData((current) =>
-        sameItems(current.items, merged) ? current : buildChatViewData(merged, current)
-      )
-      setLoaded((prev) => prev ?? ids)
-    })
+    }
+    void load()
     // Streaming sends an update per chunk, often faster than the screen redraws,
     // so updates are collected and applied once per frame.
     let queued = new Map<string, ChatItem>()
@@ -192,31 +199,47 @@ export function ChatView({
       const updates = queued
       queued = new Map()
       setViewData((current) => {
-        const next = current.items.slice()
-        const index = new Map(next.map((item, i) => [item.id, i]))
-        for (const item of updates.values()) {
-          const at = index.get(item.id)
-          if (at === undefined) {
-            index.set(item.id, next.length)
-            next.push(item)
-          } else next[at] = item
-        }
+        const next = withItems(current.items, updates.values())
         setCachedItems(chat.id, next)
         return buildChatViewData(next, current)
       })
     }
     const off = window.api.onItem((chatId, item) => {
       if (chatId !== chat.id) return
-      if (!initialLoaded) arrivedBeforeLoad.set(item.id, item)
+      if (fetching > 0) arrived.set(item.id, item)
       queued.set(item.id, item)
       frame ||= requestAnimationFrame(apply)
+    })
+    // The remote link was down: what the chat missed is fetched.
+    const offReconnected = window.api.remoteBrowser.onReconnected(() => {
+      arrived.clear()
+      // Dropped again before it answered: the next connection asks anew.
+      load().catch(() => undefined)
     })
     return () => {
       cancelled = true
       cancelAnimationFrame(frame)
       off()
+      offReconnected()
     }
   }, [chat.id])
+
+  const firstId = items[0]?.id
+  const loadEarlier = useCallback(async (): Promise<void> => {
+    if (!firstId) return
+    const part = await window.api.getEarlier(chat.id, firstId)
+    const el = scrollRef.current
+    if (!el) return
+    fromEnd.current = el.scrollHeight - el.scrollTop
+    setLoaded((prev) => new Set([...(prev ?? []), ...part.items.map((item) => item.id)]))
+    setViewData((current) => {
+      if (current.items[0]?.id !== firstId) return current
+      const next = [...part.items, ...current.items]
+      setCachedItems(chat.id, next, undefined, part.earlier)
+      return buildChatViewData(next, current)
+    })
+    setEarlier(part.earlier)
+  }, [chat.id, firstId])
 
   // Opening the chat starts its agent session, whose options (model, mode, ...) fill the pickers.
   useEffect(() => {
@@ -301,7 +324,11 @@ export function ChatView({
   // Follow new output unless the user has scrolled up to read.
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (stickToBottom.current) el.scrollTop = el.scrollHeight
+    // Earlier items came in above: what the user was reading stays where it was.
+    else if (fromEnd.current !== undefined) el.scrollTop = el.scrollHeight - fromEnd.current
+    fromEnd.current = undefined
   }, [items, chat.running])
   // Likewise when the view gets shorter, as a strip docks on the composer or a
   // phone's keyboard opens: the end stays in sight.
@@ -379,6 +406,9 @@ export function ChatView({
                 {bot && <p>{bot.bot?.job}</p>}
               </div>
             )}
+            {loaded && earlier && (
+              <Earlier key={firstId} scrollRef={scrollRef} onReach={loadEarlier} />
+            )}
             {turns.map((turn, index) => (
               <TurnView
                 key={turn.id}
@@ -446,6 +476,60 @@ export function ChatView({
           settingsSheet={composerSettingsSheet}
         />
       </div>
+    </div>
+  )
+}
+
+/** The items with new ones added at the end and changed ones in their place. */
+function withItems(items: ChatItem[], updates: Iterable<ChatItem>): ChatItem[] {
+  const next = items.slice()
+  const index = new Map(next.map((item, i) => [item.id, i]))
+  for (const item of updates) {
+    const at = index.get(item.id)
+    if (at === undefined) {
+      index.set(item.id, next.length)
+      next.push(item)
+    } else next[at] = item
+  }
+  return next
+}
+
+/** How far above the view earlier messages start to load, so they are mostly there in time. */
+const EARLIER_AHEAD = 1200
+/** After a failure, as when the link drops, earlier messages are asked for again. */
+const EARLIER_RETRY_MS = 3000
+
+/** The top of a chat that has more before it: near the view, it brings the earlier messages. */
+function Earlier({
+  scrollRef,
+  onReach
+}: {
+  scrollRef: React.RefObject<HTMLDivElement | null>
+  onReach: () => Promise<void>
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const reach = (): void => {
+      onReach().catch(() => (retry = setTimeout(reach, EARLIER_RETRY_MS)))
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return
+        observer.disconnect()
+        reach()
+      },
+      { root: scrollRef.current, rootMargin: `${EARLIER_AHEAD}px 0px 0px 0px` }
+    )
+    observer.observe(ref.current!)
+    return () => {
+      observer.disconnect()
+      clearTimeout(retry)
+    }
+  }, [scrollRef, onReach])
+  return (
+    <div className="chat-earlier" ref={ref} role="status" aria-label="Loading earlier messages">
+      <span className="spinner" />
     </div>
   )
 }
@@ -588,7 +672,7 @@ const TurnView = memo(function TurnView({
 }): React.JSX.Element {
   const work = useMemo(() => toBlocks(turn.work), [turn.work])
   const answer = useMemo(() => toBlocks(turn.answer), [turn.answer])
-  const edits = useMemo(() => editedFiles(turn.work, projectPath), [turn.work, projectPath])
+  const edits = useMemo(() => turn.work.filter(isEdit), [turn.work])
   const bots = useMemo(() => madeBots(turn.work), [turn.work])
   const answerText = useMemo(
     () =>
@@ -627,9 +711,9 @@ const TurnView = memo(function TurnView({
           loaded={loaded}
         />
       ))}
-      {!live && edits.length > 0 && (
+      {!live && edits.some((edit) => editedLines(edit) > 0) && (
         <BlockFrame id={`${turn.id}:edits`} loaded={loaded}>
-          <EditsCard files={edits} />
+          <EditsCard edits={edits} chatId={chatId} projectPath={projectPath} />
         </BlockFrame>
       )}
       {bots.map((projectId) => (
@@ -1369,39 +1453,36 @@ function thoughtHeading(text: string): string | undefined {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
-/** A file a turn edited, with its diff lines and how many were added and removed. */
-interface FileEdit {
-  path: string
-  added: number
-  removed: number
-  lines: string[]
+/** A file a turn edited; `cut` names the edits whose diffs are not here yet (ChatItem's `cut`). */
+interface FileEdit extends FileDiff {
+  cut: string[]
 }
 
+const isEdit = (item: ChatItem): item is ToolItem =>
+  item.kind === 'tool' && item.toolKind === 'edit' && item.status === 'completed'
+
+/** How many lines an edit added and removed. */
+const editedLines = (edit: ToolItem): number =>
+  (edit.changes ?? fileDiffs(edit)).reduce((n, change) => n + change.added + change.removed, 0)
+
 /**
- * The files a turn's edits touched, in the order first edited, from the edits'
- * diffs ("--- path", then "+ " and "- " lines); subagents' edits included.
- * Paths inside the project are shown relative to it.
+ * The files a turn's edits touched, in the order first edited; subagents'
+ * edits included. Paths inside the project are shown relative to it.
  */
-function editedFiles(items: ChatItem[], projectPath: string): FileEdit[] {
+function editedFiles(edits: ToolItem[], projectPath: string): FileEdit[] {
   const files = new Map<string, FileEdit>()
-  for (const item of items) {
-    if (item.kind !== 'tool' || item.toolKind !== 'edit' || item.status !== 'completed') continue
-    let file: FileEdit | undefined
-    for (const line of outputLines(item)) {
-      const kind = lineClass(line)
-      if (kind === 'diff-file') {
-        const absolute = line.slice(4).trim()
-        const path = absolute.startsWith(`${projectPath}/`)
-          ? absolute.slice(projectPath.length + 1)
-          : absolute
-        file = files.get(path)
-        if (!file) files.set(path, (file = { path, added: 0, removed: 0, lines: [] }))
-        continue
-      }
-      if (!file) continue
-      file.lines.push(line)
-      if (kind === 'diff-add') file.added++
-      else if (kind === 'diff-del') file.removed++
+  for (const edit of edits) {
+    const diffs = edit.changes?.map((change) => ({ ...change, lines: [] })) ?? fileDiffs(edit)
+    for (const diff of diffs) {
+      const path = diff.path.startsWith(`${projectPath}/`)
+        ? diff.path.slice(projectPath.length + 1)
+        : diff.path
+      let file = files.get(path)
+      if (!file) files.set(path, (file = { path, added: 0, removed: 0, lines: [], cut: [] }))
+      file.lines.push(...diff.lines)
+      file.added += diff.added
+      file.removed += diff.removed
+      if (edit.changes) file.cut.push(edit.id)
     }
   }
   return [...files.values()].filter((f) => f.added > 0 || f.removed > 0)
@@ -1411,8 +1492,50 @@ function editedFiles(items: ChatItem[], projectPath: string): FileEdit[] {
  * The files a finished turn edited, as Codex's card: the totals, then a row per
  * file with its folder dimmed. A row opens on its diff; "View changes" opens all.
  */
-const EditsCard = memo(function EditsCard({ files }: { files: FileEdit[] }): React.JSX.Element {
+const EditsCard = memo(function EditsCard({
+  edits,
+  chatId,
+  projectPath
+}: {
+  edits: ToolItem[]
+  chatId: string
+  projectPath: string
+}): React.JSX.Element {
   const [open, setOpen] = useState<Set<string>>(new Set())
+  /** Edits that came without their diffs, whole, once a file of theirs was opened. */
+  const [whole, setWhole] = useState<Map<string, ToolItem>>(new Map())
+  const files = useMemo(
+    () =>
+      editedFiles(
+        edits.map((edit) => whole.get(edit.id) ?? edit),
+        projectPath
+      ),
+    [edits, whole, projectPath]
+  )
+  useEffect(() => {
+    const cut = new Set(files.flatMap((f) => (open.has(f.path) ? f.cut : [])))
+    const missing = edits.filter((edit) => cut.has(edit.id))
+    if (missing.length === 0) return
+    let cancelled = false
+    void Promise.all(missing.map((edit) => window.api.getTool(chatId, edit.id))).then(
+      (tools) => {
+        if (cancelled) return
+        setWhole((current) => {
+          const next = new Map(current)
+          // One that is gone is shown with what came of it.
+          missing.forEach((edit, i) =>
+            next.set(edit.id, tools[i] ?? { ...edit, changes: undefined })
+          )
+          return next
+        })
+      },
+      // The link dropped: opening the file again asks anew.
+      () => undefined
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [edits, files, open, chatId])
   const added = files.reduce((n, f) => n + f.added, 0)
   const removed = files.reduce((n, f) => n + f.removed, 0)
   const allOpen = files.every((f) => open.has(f.path))
@@ -1456,6 +1579,7 @@ const EditsCard = memo(function EditsCard({ files }: { files: FileEdit[] }): Rea
               <DiffCount added={file.added} removed={file.removed} />
             </button>
             <Collapse open={open.has(file.path)} className="step-output edits-diff">
+              {file.cut.length > 0 && <div>Loading…</div>}
               {file.lines.map((line, index) => (
                 <div key={index} className={lineClass(line)}>
                   {line || ' '}

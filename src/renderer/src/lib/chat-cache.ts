@@ -40,6 +40,8 @@ function lruSet<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
 
 export interface CachedItems {
   items: ChatItem[]
+  /** Whether the chat has more before these (remote/history.ts). */
+  earlier: boolean
   loaded: Set<string>
 }
 
@@ -60,14 +62,31 @@ export function getCachedItems(chatId: string): CachedItems | undefined {
   return lruGet(itemsCache, chatId)
 }
 
-export function setCachedItems(chatId: string, items: ChatItem[], loaded?: Set<string>): void {
+const itemsListeners = new Set<(chatId: string) => void>()
+
+/** Be told when a chat's items change here. */
+export function onItemsCached(listener: (chatId: string) => void): void {
+  itemsListeners.add(listener)
+}
+
+export function setCachedItems(
+  chatId: string,
+  items: ChatItem[],
+  loaded?: Set<string>,
+  earlier?: boolean
+): void {
   const existing = itemsCache.get(chatId)
   lruSet(
     itemsCache,
     chatId,
-    { items, loaded: loaded ?? existing?.loaded ?? new Set(items.map((i) => i.id)) },
+    {
+      items,
+      loaded: loaded ?? existing?.loaded ?? new Set(items.map((i) => i.id)),
+      earlier: earlier ?? existing?.earlier ?? false
+    },
     MAX_ITEMS_CHATS
   )
+  for (const listener of itemsListeners) listener(chatId)
 }
 
 function sessionKey(chatId: string, agent: AgentId): string {

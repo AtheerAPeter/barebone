@@ -32,7 +32,8 @@ export interface StatePatch {
 
 /** What the server sends. */
 export type ServerMessage =
-  | { t: 'hello'; state: AppState }
+  /** First on every socket: the build of the page the server serves now (main/remote/server.ts). */
+  | { t: 'hello'; build: string }
   | { t: 'state'; patch: StatePatch }
   | { t: 'ret'; id: number; value?: unknown; error?: string }
   | { t: 'ev'; ch: string; args: unknown[] }

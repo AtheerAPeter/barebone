@@ -2422,6 +2422,14 @@ img.project-icon {
   border-radius: var(--radius-xl);
 }
 
+/* Above the first message of a chat that has earlier ones, while they come (remote/history.ts). */
+.chat-earlier {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+}
+
 @keyframes chat-loading {
   50% {
     opacity: 0.45;

@@ -4,6 +4,8 @@ import type { Connection } from './socket'
 
 /** How long "Connected" stays once the link is back. */
 const BACK_MS = 1200
+/** The app opens with what it kept (kept.ts): only a link slower than this is worth saying. */
+const SLOW_MS = 1500
 /** How long the pill takes to leave (remote.css). */
 const LEAVE_MS = 250
 
@@ -28,8 +30,12 @@ export function ConnectionBar({
       for (const timer of timers) clearTimeout(timer)
       timers = []
       if (connection !== 'online') {
-        if (connection === 'offline') lost.current = true
-        return setShown(connection)
+        if (connection === 'offline') {
+          lost.current = true
+          return setShown(connection)
+        }
+        timers = [setTimeout(() => setShown(connection), SLOW_MS)]
+        return
       }
       if (!lost.current) return setShown(undefined)
       lost.current = false

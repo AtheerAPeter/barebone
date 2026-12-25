@@ -838,6 +838,20 @@ export function senderChat(from: ChatSender | undefined): string | undefined {
   return from && (from.kind === undefined || from.kind === 'chat') ? from.chatId : undefined
 }
 
+/** Items of a chat that follow each other, up to its end or to the ones shown already. */
+export interface ChatPart {
+  items: ChatItem[]
+  /** Whether the chat has more before them. */
+  earlier: boolean
+}
+
+/** A file an edit changed, and how many lines it added and removed. */
+export interface ToolChange {
+  path: string
+  added: number
+  removed: number
+}
+
 /** 'interrupted': the turn ended before the agent finished the call. */
 export type ToolStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'interrupted'
 
@@ -883,6 +897,13 @@ export type ChatItem =
       parentId?: string
       /** A subagent that can be stopped on its own while it works (Claude Code's). */
       cancellable?: boolean
+      /**
+       * Set by the remote link (shared/chat-page.ts) on a call whose title, arguments
+       * or output were shortened: the whole call is asked for once it is opened.
+       */
+      cut?: boolean
+      /** With `cut`, the files an edit changed, whose diffs are left out. */
+      changes?: ToolChange[]
     }
   | { kind: 'plan'; id: string; entries: { content: string; status: string }[] }
   | {

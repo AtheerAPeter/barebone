@@ -155,6 +155,7 @@ function send(channel: string, ...args: unknown[]): boolean {
 /** This app in a browser anywhere, through zrok (remote/index.ts). */
 const remote = new RemoteLink({
   state: () => store.getState(),
+  messages: (chatId) => store.getMessagesAsync(chatId),
   statusChanged: (status) => send('remote:status', status),
   cancel: (chatId) => void cancelChat(chatId).catch(console.error)
 })
@@ -1232,6 +1233,9 @@ function registerIpc(browser: BuiltinBrowser): void {
     stateChanged()
   })
   handle('chat:messages', (chatId: string) => store.getMessagesAsync(chatId))
+  handle('chat:tool', async (chatId: string, itemId: string) =>
+    (await store.getMessagesAsync(chatId)).findLast((i) => i.id === itemId && i.kind === 'tool')
+  )
 
   handle('chat:setAgent', (chatId: string, agent: AgentId, settings: Record<string, string>) =>
     agents.changeAgent(chatId, agent, settings)

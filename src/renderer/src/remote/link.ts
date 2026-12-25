@@ -1,5 +1,6 @@
 import './pair.css'
 import formMarkup from './link-form.html?raw'
+import { forget } from './forget'
 
 /**
  * The remote link's pairing page. A pairing link (the QR code in Settings →
@@ -31,6 +32,8 @@ export function startPairing(): void {
       credentials: 'same-origin',
       cache: 'no-store'
     }).catch(() => undefined)
+    // Signed out while the app was closed: what it kept here goes.
+    if (response?.status === 401) await forget()
     return (
       response?.status === 200 &&
       (response.headers.get('content-type') ?? '').startsWith('application/json')

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { Attachment } from '../../../shared/types'
+import { UNSENT_KEY } from '../remote/forget'
 
 /**
  * The user's messages on their way to the Mac through the remote link. A phone
@@ -20,7 +21,6 @@ export interface Unsent {
   slow?: boolean
 }
 
-const KEY = 'barebone.unsent'
 /** A message the Mac has not taken by then shows as sending. */
 const SLOW_MS = 400
 
@@ -29,7 +29,7 @@ const listeners = new Set<() => void>()
 
 function stored(): Unsent[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '[]') as Unsent[]
+    const saved = JSON.parse(localStorage.getItem(UNSENT_KEY) ?? '[]') as Unsent[]
     // Left from before the page was reloaded: they have waited long enough.
     return saved.map((message) => ({ ...message, slow: true }))
   } catch {
@@ -40,7 +40,7 @@ function stored(): Unsent[] {
 function set(next: Unsent[]): void {
   unsent = next
   try {
-    localStorage.setItem(KEY, JSON.stringify(next.map((m) => ({ ...m, slow: undefined }))))
+    localStorage.setItem(UNSENT_KEY, JSON.stringify(next.map((m) => ({ ...m, slow: undefined }))))
   } catch {
     // Storage is full or off: the messages still go, but would not outlive the page.
   }

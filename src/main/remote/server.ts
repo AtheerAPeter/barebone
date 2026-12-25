@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -8,7 +9,8 @@ import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { gzipSync } from 'node:zlib'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { AppState, SpokenAudio } from '../../shared/types'
+import { chatPage, slimItem, type PageAnswer, type PageRequest } from '../../shared/chat-page'
+import type { AppState, ChatItem, SpokenAudio } from '../../shared/types'
 import { appName, REMOTE_BOTS, REMOTE_IMAGES } from '../../shared/types'
 import {
   decode,
@@ -120,6 +122,7 @@ const SECURITY_HEADERS = {
 
 export interface RemoteServerHost {
   state(): AppState
+  messages(chatId: string): Promise<ChatItem[]>
   /** A session's sockets close when it signs out (Settings). */
   sessionsChanged(): void
 }
@@ -129,8 +132,11 @@ interface Page {
   caller: Caller
   sessionId: string
   sent: SentState
-  /** Chats it has open, newest last: it gets their items and voice. */
-  watched: string[]
+  /**
+   * Chats it has open, newest last: it gets their items and voice. Each with the
+   * items from before the part it was sent, whose changes it is not told.
+   */
+  watched: Map<string, Set<string>>
   stateTimer?: NodeJS.Timeout
   alive: boolean
 }
@@ -148,6 +154,8 @@ export class RemoteServer {
   private gzipped = new Map<string, Buffer>()
   /** The files the pairing page loads, which anyone may fetch. */
   private pairAssets = new Set<string>()
+  /** The app's page, which names its build, so one kept on a device can tell it is an old one. */
+  private app = { html: '', build: '' }
 
   constructor(
     private host: RemoteServerHost,
@@ -161,6 +169,7 @@ export class RemoteServer {
   /** Listen on the port, or on any free one; the port it listens on. */
   async start(port = 0): Promise<number> {
     await this.findPairAssets()
+    await this.readApp()
     this.http = createServer((req, res) => {
       this.route(req, res).catch((error) => {
         console.error('Remote link request failed:', error)
@@ -234,7 +243,7 @@ export class RemoteServer {
   /** Something the window is told; pages that show it are told too. */
   event(channel: string, args: unknown[]): void {
     if (channel === 'state:changed') return this.stateChanged()
-    if (channel === 'chat:item') return this.toWatchers(args[0] as string, channel, args)
+    if (channel === 'chat:item') return this.itemChanged(args[0] as string, args[1] as ChatItem)
     if (channel === 'speech:audio') {
       const audio = args[0] as SpokenAudio
       // The sample played from Settings stays on the Mac.
@@ -279,8 +288,40 @@ export class RemoteServer {
 
   private toWatchers(chatId: string, channel: string, args: unknown[]): void {
     for (const page of this.pages) {
-      if (page.watched.includes(chatId)) this.post(page, { t: 'ev', ch: channel, args })
+      if (page.watched.has(chatId)) this.post(page, { t: 'ev', ch: channel, args })
     }
+  }
+
+  /** An item is new or changed: pages with that part of its chat get it. */
+  private itemChanged(chatId: string, item: ChatItem): void {
+    let args: unknown[] | undefined
+    for (const page of this.pages) {
+      const before = page.watched.get(chatId)
+      if (!before || before.has(item.id)) continue
+      args ??= [chatId, slimItem(item)]
+      this.post(page, { t: 'ev', ch: 'chat:item', args })
+    }
+  }
+
+  /**
+   * The part of a chat a page asks for (shared/chat-page.ts). From then on its
+   * items come live: nothing happens between reading them here and noting that.
+   */
+  private async openPart(page: Page, chatId: string, request: PageRequest): Promise<PageAnswer> {
+    const items = await this.host.messages(chatId)
+    const answer = chatPage(items, request)
+    const first = answer.chunks[0]?.id
+    // Nothing before what the page has: it keeps what it was told.
+    if (request.before !== undefined && first === undefined) return answer
+    const before = new Set<string>()
+    for (const item of items) {
+      if (item.id === first || first === undefined) break
+      before.add(item.id)
+    }
+    page.watched.delete(chatId)
+    page.watched.set(chatId, before)
+    if (page.watched.size > WATCHED_CHATS) page.watched.delete(page.watched.keys().next().value!)
+    return answer
   }
 
   private stateChanged(): void {
@@ -309,7 +350,7 @@ export class RemoteServer {
       caller: `remote:${this.nextPage++}`,
       sessionId,
       sent: sentState(),
-      watched: [],
+      watched: new Map(),
       alive: true
     }
     this.pages.add(page)
@@ -329,6 +370,7 @@ export class RemoteServer {
       this.pages.delete(page)
       callerGone(page.caller)
     })
+    this.post(page, { t: 'hello', build: this.app.build })
     // Everything first, then only what changes.
     this.sendState(page)
   }
@@ -346,13 +388,11 @@ export class RemoteServer {
     if (message.t !== 'call' || typeof message.ch !== 'string' || !Array.isArray(message.args)) {
       return
     }
-    // Opening a chat loads its messages: from then on, its items come live.
-    if (message.ch === 'chat:messages' && typeof message.args[0] === 'string') {
-      const chatId = message.args[0]
-      page.watched = [...page.watched.filter((id) => id !== chatId), chatId].slice(-WATCHED_CHATS)
-    }
     try {
-      const value = await callFromRemote(page.caller, message.ch, message.args)
+      const value =
+        message.ch === 'chat:page'
+          ? await this.openPart(page, message.args[0] as string, message.args[1] as PageRequest)
+          : await callFromRemote(page.caller, message.ch, message.args)
       this.post(page, { t: 'ret', id: message.id, value })
     } catch (error) {
       this.post(page, {
@@ -444,7 +484,8 @@ export class RemoteServer {
     }
 
     if (path === '/api/session') return this.json(res, 200, {})
-    if (path === '/' && method === 'GET') return this.file(req, res, 'web.html', 'no-store')
+    if (path === '/' && method === 'GET') return this.appPage(res)
+    if (path === '/sw.js' && method === 'GET') return this.file(req, res, 'sw.js', 'no-store')
     // Paired devices only, as it holds the user's name for this Barebone; web.html
     // asks for it with the cookie (crossorigin="use-credentials").
     if (path === '/manifest.webmanifest' && method === 'GET') return this.manifest(res)
@@ -764,6 +805,26 @@ export class RemoteServer {
 
   private get publicPage(): string {
     return this.parked ? 'parked.html' : 'pair.html'
+  }
+
+  private async readApp(): Promise<void> {
+    const html = await readFile(join(this.root, 'web.html'), 'utf8')
+    const build = createHash('sha256').update(html).digest('hex').slice(0, 16)
+    this.app = {
+      html: html.replace('</head>', `  <meta name="build" content="${build}" />\n  </head>`),
+      build
+    }
+  }
+
+  /** The app's page. Its header tells the device's service worker (public/sw.js) it is that page. */
+  private appPage(res: ServerResponse): void {
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': TYPES['.html'],
+      'Cache-Control': 'no-store',
+      'X-Barebone': 'app'
+    })
+    res.end(this.app.html)
   }
 
   /** Allow only the assets referenced by the selected public page. */
