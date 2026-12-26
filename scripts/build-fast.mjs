@@ -16,9 +16,81 @@ import {
   writeFileSync
 } from 'node:fs'
 import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import esbuild from 'esbuild'
+
+const nodeRequire = createRequire(import.meta.url)
+
+const JS_IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/
+const JS_RESERVED = new Set([
+  'default',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'function',
+  'if',
+  'import',
+  'in',
+  'instanceof',
+  'new',
+  'null',
+  'return',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'typeof',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+  'await'
+])
+
+/** Check if a resolved file path is CommonJS (not ESM). */
+function isCommonJsFile(filePath) {
+  if (filePath.endsWith('.cjs')) return true
+  if (filePath.endsWith('.mjs') || filePath.endsWith('.ts') || filePath.endsWith('.tsx')) {
+    return false
+  }
+  if (!filePath.endsWith('.js')) return false
+  let dir = dirname(filePath)
+  while (true) {
+    const pkgPath = join(dir, 'package.json')
+    if (existsSync(pkgPath)) {
+      try {
+        const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
+        if (pkg.type === 'module') return false
+        if (pkg.type === 'commonjs') return true
+      } catch {
+        // continue
+      }
+      break
+    }
+    const parent = dirname(dir)
+    if (parent === dir) break
+    dir = parent
+  }
+  return true
+}
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = join(ROOT, 'out')
@@ -180,6 +252,53 @@ async function buildMain(mainOutDir) {
     }
   }
 
+  // esbuild emits only `export default` for dynamically imported CJS modules when splitting ESM.
+  // Wrap any dynamically imported CJS module so named exports (e.g. `{ source }` from
+  // playwright-injected-script, `{ USKeyboardLayout }`, `@grpc/grpc-js`, `@grpc/proto-loader`)
+  // are preserved identically to Rollup/Vite.
+  const cjsDynamicNamedExportsPlugin = {
+    name: 'barebone-cjs-dynamic-named-exports',
+    setup(build) {
+      build.onResolve({ filter: /.*/ }, async (args) => {
+        if (args.kind !== 'dynamic-import') return null
+        if (args.namespace === 'cjs-dynamic-wrap') return null
+        if (args.path.startsWith('node:') || args.path.startsWith('.')) return null
+        if (['electron', 'onnxruntime-node', 'node-pty'].includes(args.path)) return null
+
+        const resolved = await build.resolve(args.path, {
+          kind: 'import-statement',
+          resolveDir: args.resolveDir,
+          importer: args.importer
+        })
+        if (!resolved.path || resolved.external || !isCommonJsFile(resolved.path)) return null
+
+        return {
+          path: resolved.path,
+          namespace: 'cjs-dynamic-wrap'
+        }
+      })
+
+      build.onLoad({ filter: /.*/, namespace: 'cjs-dynamic-wrap' }, (args) => {
+        const mod = nodeRequire(args.path)
+        const names =
+          mod && (typeof mod === 'object' || typeof mod === 'function')
+            ? Object.keys(mod).filter((k) => JS_IDENT_RE.test(k) && !JS_RESERVED.has(k))
+            : []
+        const lines = [
+          `import * as __ns from ${JSON.stringify(args.path)};`,
+          'const __cjs = __ns.default && typeof __ns.default === "object" ? { ...__ns.default, ...__ns } : __ns;',
+          'export default __cjs;',
+          ...names.map((n) => `export const ${n} = __cjs[${JSON.stringify(n)}];`)
+        ]
+        return {
+          contents: lines.join('\n'),
+          resolveDir: dirname(args.path),
+          loader: 'js'
+        }
+      })
+    }
+  }
+
   await esbuild.build({
     absWorkingDir: ROOT,
     entryPoints: {
@@ -212,7 +331,7 @@ async function buildMain(mainOutDir) {
         'node_modules/playwright-core/lib/server/usKeyboardLayout.js'
       )
     },
-    plugins: [assetPlugin],
+    plugins: [assetPlugin, cjsDynamicNamedExportsPlugin],
     logLevel: 'warning'
   })
 }

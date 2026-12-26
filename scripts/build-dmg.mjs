@@ -676,6 +676,15 @@ ${mish.toString('base64')}
       JSON.stringify({ chunkBytes: CHUNK_BYTES, zlibLevel: ZLIB_LEVEL, blocks: nextIndexBlocks })
     )
 
+    // Prune older barebone-*.dmg artifacts in dist/ so repeated releases don't fill the SSD.
+    const distDir = dirname(outDmg)
+    const keepName = `barebone-${readVersion()}.dmg`
+    for (const file of readdirSync(distDir)) {
+      if (file.startsWith('barebone-') && file.endsWith('.dmg') && file !== keepName) {
+        rmSync(join(distDir, file), { force: true })
+      }
+    }
+
     return {
       totalChunks: numChunks,
       zeroCount,
