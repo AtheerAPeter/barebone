@@ -122,12 +122,12 @@ const PROVIDERS: Provider[] = [commandCode, openCode, cline, custom]
  */
 const ADAPTERS = {
   codex: {
-    script: '@agentclientprotocol/codex-acp/dist/index.js',
+    package: '@agentclientprotocol/codex-acp',
     cli: 'codex',
     variable: 'CODEX_PATH'
   },
   claude: {
-    script: '@agentclientprotocol/claude-agent-acp/dist/index.js',
+    package: '@agentclientprotocol/claude-agent-acp',
     cli: 'claude',
     variable: 'CLAUDE_CODE_EXECUTABLE'
   }
@@ -167,7 +167,9 @@ const cliOf = (agent: AcpAgent): string =>
  */
 function commandFor(agent: AcpAgent): { command: string; args: string[] } {
   if (!isAdapterAgent(agent)) return COMMANDS[agent]
-  const script = createRequire(import.meta.url).resolve(ADAPTERS[agent].script)
+  // Claude Code's adapter exports no file but its package.json, so its script is found beside that.
+  const manifest = createRequire(import.meta.url).resolve(`${ADAPTERS[agent].package}/package.json`)
+  const script = join(dirname(manifest), 'dist/index.js')
   return { command: process.execPath, args: ['--require', adapterEnv, script] }
 }
 
@@ -1085,7 +1087,9 @@ class AgentProcess implements AgentBackend {
    * the chat's notes, told there once instead of with every message (see
    * prompt), so they stay when it compacts the conversation. Claude Code is
    * told not to predict the user's next message: it spends a request on that
-   * after every turn, and sends the prediction to JetBrains AIR only.
+   * after every turn, and sends the prediction to JetBrains AIR only. It is
+   * also told not to compact a chat for being idle, which its adapter does to
+   * long ones after an hour: only a full context or the user compacts a chat.
    */
   private sessionSetup(
     chatId: string,
@@ -1097,7 +1101,13 @@ class AgentProcess implements AgentBackend {
         ? { systemPrompt: { mode: 'append', content: [{ type: 'text', text: text.join('\n\n') }] } }
         : {}),
       ...(this.agent === 'claude'
-        ? { _meta: { claudeCode: { options: { promptSuggestions: false } } } }
+        ? {
+            _meta: {
+              claudeCode: {
+                options: { promptSuggestions: false, settings: { idleCompaction: false } }
+              }
+            }
+          }
         : {})
     }
   }
