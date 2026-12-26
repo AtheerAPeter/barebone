@@ -272,7 +272,6 @@ async function buildRenderer(rendererOutDir) {
     entryNames: '[name]-[hash]',
     chunkNames: '[name]-[hash]',
     assetNames: '[name]-[hash]',
-    publicPath: './assets',
     bundle: true,
     splitting: true,
     format: 'esm',
@@ -288,34 +287,21 @@ async function buildRenderer(rendererOutDir) {
       '@renderer': join(ROOT, 'src/renderer/src')
     },
     loader: {
+      // Fonts stay files inside assets/ (referenced via relative url(./...) from assets/*.css; CSP forbids data: fonts).
       '.woff': 'file',
       '.woff2': 'file',
-      '.png': 'file',
-      '.svg': 'file',
-      '.jpg': 'file',
-      '.jpeg': 'file',
-      '.webp': 'file'
+      // Small UI images/logos imported in JS inline cleanly as data URLs (CSP allows img-src data:).
+      '.png': 'dataurl',
+      '.svg': 'dataurl',
+      '.jpg': 'dataurl',
+      '.jpeg': 'dataurl',
+      '.webp': 'dataurl'
     },
     plugins: [rawPlugin, tablerPlugin],
     logLevel: 'warning'
   })
 
   const outputs = result.metafile.outputs
-
-  // CSS files live inside out/renderer/assets/, so rewrite url(./assets/...) -> url(./...)
-  // while JS files keep "./assets/..." (resolved relative to out/renderer/*.html).
-  const cssFixups = []
-  for (const outRel of Object.keys(outputs)) {
-    if (!outRel.endsWith('.css')) continue
-    const abs = join(ROOT, outRel)
-    cssFixups.push(
-      readFile(abs, 'utf8').then((css) => {
-        const fixed = css.replace(/url\((['"]?)\.\/assets\//g, 'url($1./')
-        if (fixed !== css) return writeFile(abs, fixed)
-        return undefined
-      })
-    )
-  }
 
   // Copy static public assets (icons, sw.js) into out/renderer/.
   const publicDir = join(ROOT, 'src/renderer/public')
@@ -395,7 +381,7 @@ async function buildRenderer(rendererOutDir) {
     await writeFile(join(rendererOutDir, page.html), html)
   })
 
-  await Promise.all([...cssFixups, copyPublic, ...htmlWrites])
+  await Promise.all([copyPublic, ...htmlWrites])
 }
 
 async function main() {
