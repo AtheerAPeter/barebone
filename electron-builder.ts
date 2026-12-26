@@ -8,8 +8,9 @@ import type { Configuration } from 'electron-builder'
 // the repository, its history and every earlier build into a 3.7 GB dmg.
 const files = [
   '!**/.vscode/*',
-  // Agent worktrees and settings, which would otherwise be packed whole.
+  // Agent worktrees, settings, and local build caches.
   '!.claude/**',
+  '!.cache/**',
   '!src/*',
   '!electron.vite.config.{js,ts,mjs,cjs}',
   '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md,CLAUDE.md}',
@@ -25,9 +26,24 @@ const files = [
   '!node_modules/@openai/codex{,-*}/**',
   '!node_modules/@anthropic-ai/claude-agent-sdk-*/**',
   '!node_modules/{sonner,inspect-webkit}/**',
-  // The terminal's pty (main/terminals.ts) runs from its prebuilt binaries; its
-  // sources are for building them.
-  '!node_modules/node-pty/{src,third_party,scripts,binding.gyp}'
+  // Source maps, readmes, TypeScript sources, and schema specs are never loaded at runtime.
+  '!node_modules/**/*.map',
+  '!node_modules/**/README*',
+  '!node_modules/zod/src/**',
+  '!node_modules/@agentclientprotocol/sdk/schema/**',
+  // codex-acp ships a single self-contained bundle (dist/index.js) that only
+  // imports Node builtins; its nested node_modules and declared deps stay out.
+  '!node_modules/@agentclientprotocol/codex-acp/node_modules/**',
+  '!node_modules/{open,cross-spawn,vscode-jsonrpc,wsl-utils,default-browser,default-browser-id,which,isexe,powershell-utils,run-applescript,is-wsl,bundle-name,is-inside-container,is-docker,define-lazy-prop,escape-string-regexp,path-key,shebang-command,shebang-regex,is-in-ssh}/**',
+  // onnxruntime-node's install scripts and transitive install-time deps never run in the app.
+  '!node_modules/onnxruntime-node/{script,lib,node_modules}/**',
+  '!node_modules/{adm-zip,global-agent,semver,type-fest,matcher,serialize-error,define-data-property,object-keys,es-errors,globalthis,define-properties,has-property-descriptors,es-define-property,gopd}/**',
+  // serve-sim's server dep (ws) is unused at runtime; main bundles its own ws.
+  '!node_modules/ws/**',
+  // Build-time C++ headers and node-pty sources/intermediate build artifacts.
+  '!node_modules/node-addon-api/**',
+  '!node_modules/node-pty/{src,third_party,scripts,binding.gyp}',
+  '!node_modules/node-pty/build/Release/{obj.target,.deps}/**'
 ]
 
 const config: Configuration = {
@@ -71,7 +87,8 @@ const config: Configuration = {
       '!node_modules/serve-sim/{Sources,Tests,scripts,src}/**',
       '!node_modules/serve-sim/dist/{simax,simcam,simduo}/**',
       '!node_modules/serve-sim/dist/*.{js,cjs}',
-      '!node_modules/node-pty/prebuilds/{linux,win32}-*/**'
+      '!node_modules/node-pty/prebuilds/{linux,win32}-*/**',
+      '!node_modules/node-pty/prebuilds/darwin-x64/**'
     ],
     asarUnpack: ['node_modules/serve-sim/dist/native/**', 'out/main/mac-input.node'],
     // Signed with a self-signed certificate in the login keychain of the Mac that

@@ -11,9 +11,12 @@ export default defineConfig(
       '**/node_modules',
       '**/dist',
       '**/out',
+      '**/.cache',
       '**/design-preview',
       '**/deploy',
-      '**/.claude'
+      '**/.claude',
+      'index.js',
+      'index.html'
     ]
   },
   tseslint.configs.recommended,
@@ -38,8 +41,8 @@ export default defineConfig(
     }
   },
   {
-    // Plain JS shipped as-is (run by Electron in Node mode, or by the browser), no type annotations.
-    files: ['resources/**/*.mjs', 'src/renderer/public/*.js'],
+    // Plain JS shipped as-is (run by Electron in Node mode, build scripts, or the browser), no type annotations.
+    files: ['resources/**/*.mjs', 'scripts/**/*.mjs', 'src/renderer/public/*.js'],
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   },
   eslintConfigPrettier
