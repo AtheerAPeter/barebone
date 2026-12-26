@@ -17,10 +17,8 @@ import { ProjectIcon } from './ProjectIcon'
 import { BotAvatar } from './BotAvatar'
 import { botStatus } from '../lib/bots'
 import { useTelegramStatus } from '../lib/telegram'
-import { AgentLogo } from './model-picker/AgentLogo'
 import {
   appName,
-  inFront,
   startedChats,
   waitingOn,
   type AppState,
@@ -31,7 +29,7 @@ import { readPref, writePref } from '../lib/prefs'
 import { shortcut } from '../lib/platform'
 import { useUpdateInstall } from '../lib/update'
 import { PHONE, useMedia } from '../lib/touch'
-import { useRowPress, useSheetSwipe } from '../lib/gestures'
+import { useRowPress } from '../lib/gestures'
 import {
   BookIcon,
   CheckIcon,
@@ -58,9 +56,9 @@ import { uploadFile } from '../remote/upload'
 import { errorMessage } from '../lib/errors'
 import { useProfile } from '../lib/profile'
 
-/** Settled chats listed before "Show more", and how many each click adds. */
-const SETTLED_PAGE = 20
-/** The same for a project's settled chats, when chats are grouped by project. */
+/** Idle chats listed before "Show more", and how many each click adds. */
+const IDLE_PAGE = 20
+/** The same for a project's idle chats, when chats are grouped by project. */
 const FOLDER_PAGE = 5
 /** The sidebar's width until the user drags its edge, and how narrow or wide it may get. */
 const SIDEBAR_WIDTH = 260
@@ -99,12 +97,12 @@ interface SidebarProps {
 
 /**
  * Laid out like ChatGPT's: actions on top, then one scrolling list of chats,
- * grouped one of two ways the user switches between. By status, chats that
- * need the user or are working come first, then the idle ones the user has not
- * settled (inFront); every other chat is settled, in a sheet that rises from
- * the bottom. Each chat shows its project's icon, which is how chats of
- * different projects are told apart. By project, each project is a folder that
- * opens to its chats.
+ * under the bots, grouped one of two ways the user switches between. By
+ * status, the pinned chats come first, then the others: those that need the
+ * user, those working, those waiting between turns and the idle ones. Each
+ * chat shows its project's icon, which is how chats of different projects are
+ * told apart, in a ring that shows its status. By project, each project is a
+ * folder that opens to its chats.
  */
 export const Sidebar = memo(function Sidebar({
   navRef: externalNavRef,
@@ -129,7 +127,7 @@ export const Sidebar = memo(function Sidebar({
   const [openProjects, setOpenProjects] = useState(
     () => new Set(readPref<string[]>('openProjects', []))
   )
-  /** How many settled chats each open folder lists, for those past the first page. */
+  /** How many idle chats each open folder lists, for those past the first page. */
   const [folderShown, setFolderShown] = useState<Map<string, number>>(new Map())
   useEffect(() => writePref('sidebarGrouping', grouping), [grouping])
   useEffect(() => writePref('openProjects', [...openProjects]), [openProjects])
@@ -137,18 +135,10 @@ export const Sidebar = memo(function Sidebar({
   const [openLeads, setOpenLeads] = useState<Set<string>>(new Set())
   /** The selected chat that was last brought into view. */
   const [revealedChatId, setRevealedChatId] = useState<string>()
-  /** Whether the Settled sheet is raised over the list, by status. */
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const settledBarRef = useRef<HTMLButtonElement>(null)
-  const sheetHeadRef = useRef<HTMLButtonElement>(null)
-  // Raised, the sheet takes the keyboard's focus from the bar it covers, so Escape lowers it.
-  useEffect(() => {
-    if (sheetOpen) sheetHeadRef.current?.focus()
-  }, [sheetOpen])
-  const [settledShown, setSettledShown] = useState(SETTLED_PAGE)
+  /** How many idle chats are listed, by status. */
+  const [idleShown, setIdleShown] = useState(IDLE_PAGE)
   const internalNavRef = useRef<HTMLElement>(null)
   const navRef = externalNavRef ?? internalNavRef
-  const settledSheetRef = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(() => readPref('sidebarWidth', SIDEBAR_WIDTH))
   const [resizing, setResizing] = useState(false)
   useLayoutEffect(() => {
@@ -172,10 +162,6 @@ export const Sidebar = memo(function Sidebar({
   const theme = useThemeSwitch()
   /** On a phone through the link the sidebar is a drawer on the left edge that follows the finger. */
   const isDrawer = useMedia(PHONE) && window.api.remote
-  useSheetSwipe(settledSheetRef, {
-    enabled: sheetOpen,
-    onDismiss: () => setSheetOpen(false)
-  })
   /** A chat's or bot's options, open on its row (its ID) from a right click or a held finger. */
   const [rowOptions, setRowOptions] = useState<{ id: string; at: MenuAt; entries: MenuEntries }>()
   const rowMenu = useLeaving(rowOptions)
@@ -188,13 +174,6 @@ export const Sidebar = memo(function Sidebar({
     window.api.update.available().then(setUpdate)
     return window.api.update.onAvailable(setUpdate)
   }, [])
-  // The time the rows' ages are counted from, moved on each minute so "5m" does not go stale.
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(timer)
-  }, [])
-
   const projects = useMemo(() => new Map(state.projects.map((p) => [p.id, p])), [state.projects])
   const selectedChat = useMemo(
     () => state.chats.find((c) => c.id === selectedChatId),
@@ -220,12 +199,9 @@ export const Sidebar = memo(function Sidebar({
     const opening = nav.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition)
     Promise.all(opening.map((a) => a.finished.catch(() => undefined))).then(() => {
       if (!live) return
-      // A waiting chat can also be listed in a closed section, and a settled one in the lowered
-      // sheet; scroll to the row that shows.
+      // A waiting chat can also be listed in a closed section; scroll to the row that shows.
       const rows = nav.querySelectorAll<HTMLElement>(`[data-chat="${CSS.escape(revealedChatId)}"]`)
-      const shown = [...rows].find(
-        (row) => !row.closest('.settled-sheet:not(.open)') && row.offsetHeight > 0
-      )
+      const shown = [...rows].find((row) => row.offsetHeight > 0)
       shown?.scrollIntoView({ block: 'nearest' })
     })
     return () => {
@@ -233,7 +209,7 @@ export const Sidebar = memo(function Sidebar({
     }
   }, [revealedChatId, navRef])
   const q = query.trim().toLowerCase()
-  const { started, byId, bots, chats, waiting, pinned, running, idle, settled } = useMemo(() => {
+  const { started, byId, bots, chats, waiting, pinned, running, idle } = useMemo(() => {
     const startedMap = startedChats(state.chats)
     const byIdMap = new Map(state.chats.map((c) => [c.id, c]))
     const matches = (chat: Chat): boolean =>
@@ -252,12 +228,13 @@ export const Sidebar = memo(function Sidebar({
       return Boolean(lead && isWorking(lead) && !lead.waiting)
     }
     const isOfBot = (chat: Chat): boolean => Boolean(projects.get(chat.projectId)?.bot)
-    const waitingList = filtered.filter((c) => c.waiting)
-    const pinnedList = filtered.filter((c) => c.pinned && !c.waiting && !isOfBot(c))
-    const runningList = filtered.filter(
-      (c) => !c.pinned && isWorking(c) && !c.waiting && !isLeadWorking(c) && !isOfBot(c)
-    )
-    const restList = filtered.filter(
+    const pinnedList = filtered.filter((c) => c.pinned && !isOfBot(c))
+    const waitingList = filtered.filter((c) => c.waiting && !pinnedList.includes(c))
+    // Those working on a turn, then those waiting between turns.
+    const runningList = filtered
+      .filter((c) => !c.pinned && isWorking(c) && !c.waiting && !isLeadWorking(c) && !isOfBot(c))
+      .sort((a, b) => Number(b.running) - Number(a.running))
+    const idleList = filtered.filter(
       (c) => !c.pinned && !isWorking(c) && !c.waiting && !isNested(c) && !isOfBot(c)
     )
     return {
@@ -268,8 +245,7 @@ export const Sidebar = memo(function Sidebar({
       waiting: waitingList,
       pinned: pinnedList,
       running: runningList,
-      idle: restList.filter((c) => inFront(c)),
-      settled: restList.filter((c) => !inFront(c))
+      idle: idleList
     }
   }, [state.chats, state.projects, projects, q])
   const startedWorking = (chat: Chat): number =>
@@ -282,12 +258,7 @@ export const Sidebar = memo(function Sidebar({
     const lead = nested(chat) ? byId.get(chat.startedBy!) : undefined
     return Boolean(lead && working(lead) && !lead.waiting)
   }
-  const ofBot = (chat: Chat): boolean => Boolean(projects.get(chat.projectId)?.bot)
   void leadWorking
-  // While searching, settled matches are listed with the others rather than in the sheet.
-  const sheet = !byProject && !q && settled.length > 0
-  // A sheet that went away (a search, the last settled chat brought back) comes back lowered.
-  if (!sheet && sheetOpen) setSheetOpen(false)
   // Only measure/animate row motion when visible row order or section openness actually changes.
   const motionKey = useMemo(() => {
     const leads = [...openLeads].sort().join(',')
@@ -296,7 +267,7 @@ export const Sidebar = memo(function Sidebar({
       const ids = chats.map((c) => c.id).join(',')
       return `p:${folders}|${leads}|${q}|${ids}`
     }
-    const order = [waiting, pinned, running, idle]
+    const order = [pinned, waiting, running, idle]
       .map((list) => list.map((c) => c.id).join(','))
       .join('|')
     return `s:${order}|${leads}|${q}`
@@ -341,11 +312,6 @@ export const Sidebar = memo(function Sidebar({
         name: chat.pinned ? 'Unpin' : 'Pin',
         onSelect: () => window.api.pinChat(chat.id, !chat.pinned)
       },
-      // By status, a chat in front of the user stays there until the user settles it.
-      !byProject &&
-        !chat.pinned &&
-        !ofBot(chat) &&
-        inFront(chat) && { name: 'Settle', onSelect: () => window.api.settleChat(chat.id) },
       { name: 'Rename', onSelect: () => setRenaming(chat.id) },
       telegram?.state === 'ready' &&
         !chat.startedBy &&
@@ -372,41 +338,32 @@ export const Sidebar = memo(function Sidebar({
   }
 
   /**
-   * One chat, on one line: by status, led by its project's icon and ending in its age; in a
-   * project's folder, its title alone.
-   * Picked in the Settled sheet, it lowers the sheet.
+   * One chat, on one line: by status, led by its project's icon in a ring that shows its
+   * status; in a project's folder, its title and its status at the end.
    */
-  function chatRow(chat: Chat, inSheet = false): React.JSX.Element {
+  function chatRow(chat: Chat): React.JSX.Element {
     const project = projects.get(chat.projectId)
     const led = q ? undefined : started.get(chat.id)
     const workingLed = led?.filter((c) => c.running).length ?? 0
     const isOpen = openLeads.has(chat.id)
     const waits = !chat.running ? waitingOn(chat, startedWorking(chat)) : undefined
     const latest = chat.waiting ? 'Waiting for approval' : waits || chat.preview
-    // By status, each chat is one line led by its project's icon, with its agent on the icon's
-    // corner. Chats that need the user or are working stand out; the rest stay quiet.
-    const busy = chat.waiting || working(chat)
-    const focus = !byProject && busy
     const row = (
       <div
         key={chat.id}
         data-chat={chat.id}
-        className={`chat-row${byProject ? '' : ' flat'}${focus ? ' focus' : ''}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}${rowOptions?.id === chat.id ? ' menu-open' : ''}`}
+        className={`chat-row${byProject ? '' : ' flat'}${led ? ' lead' : ''}${(picked !== undefined ? picked === `chat:${chat.id}` : view === 'chat' && chat.id === selectedChatId) ? ' selected' : ''}${rowOptions?.id === chat.id ? ' menu-open' : ''}`}
         title={[project?.name, latest].filter(Boolean).join(' · ')}
         {...rowPress(
-          () => {
-            onSelectChat(chat.id)
-            if (inSheet) setSheetOpen(false)
-          },
+          () => onSelectChat(chat.id),
           (at) => setRowOptions({ id: chat.id, at, entries: chatOptions(chat) })
         )}
       >
         {!byProject && project ? (
-          <ChatAvatar
+          <ChatRing
             project={project}
-            agent={chat.agent}
-            // On the Mac every row is one height; the phone's busy chats keep a larger icon.
-            size={window.api.remote ? (focus ? 24 : 20) : 18}
+            status={statusOf(chat, working(chat))}
+            size={isDrawer ? 16 : 12}
           />
         ) : (
           <span />
@@ -448,8 +405,7 @@ export const Sidebar = memo(function Sidebar({
               <ChevronIcon width={10} height={10} className="chevron" />
             </button>
           )}
-          <ChatStatus chat={chat} working={working(chat)} />
-          {!byProject && !busy && <span className="chat-age">{age(chat.updatedAt, now)}</span>}
+          {byProject && <ChatStatus chat={chat} working={working(chat)} />}
         </div>
       </div>
     )
@@ -458,7 +414,7 @@ export const Sidebar = memo(function Sidebar({
       <Fragment key={chat.id}>
         {row}
         <Collapse open={isOpen} className="chat-children">
-          {led.map((c) => chatRow(c, inSheet))}
+          {led.map((c) => chatRow(c))}
         </Collapse>
       </Fragment>
     )
@@ -487,12 +443,11 @@ export const Sidebar = memo(function Sidebar({
     edge.addEventListener('pointercancel', onUp)
   }
 
-  /** Settled chats up to `shown`, then "Show more", which asks for the next page past `limit`. */
+  /** Idle chats up to `shown`, then "Show more", which asks for the next page past `limit`. */
   function pagedRows(
     list: Chat[],
     shown: number,
-    onMore: (limit: number) => void,
-    inSheet = false
+    onMore: (limit: number) => void
   ): React.JSX.Element {
     const limit = q ? list.length : shown
     const visible = list.slice(0, limit)
@@ -500,7 +455,7 @@ export const Sidebar = memo(function Sidebar({
     if (selected && !visible.includes(selected)) visible.push(selected)
     return (
       <>
-        {visible.map((c) => chatRow(c, inSheet))}
+        {visible.map((c) => chatRow(c))}
         {list.length > limit && (
           <div className="chat-more">
             <button onClick={() => onMore(limit)}>Show more ({list.length - limit})</button>
@@ -510,21 +465,10 @@ export const Sidebar = memo(function Sidebar({
     )
   }
 
-  /**
-   * The chats grouped by status: Needs you, Pinned, Working, then Idle. Settled chats are in
-   * their sheet (settledSheet), or listed last while searching.
-   */
+  /** The chats by status: the pinned ones, then the others, a gap before the idle ones. */
   function statusLists(): React.JSX.Element {
     return (
       <>
-        {waiting.length > 0 && (
-          <>
-            <div className="side-label waiting">
-              Needs you <b>{waiting.length}</b>
-            </div>
-            {waiting.map((c) => chatRow(c))}
-          </>
-        )}
         {pinned.length > 0 && (
           <>
             <div className="side-label">
@@ -533,90 +477,23 @@ export const Sidebar = memo(function Sidebar({
             {pinned.map((c) => chatRow(c))}
           </>
         )}
-        {running.length > 0 && (
-          <>
-            <div className="side-label">
-              Working <b>{running.length}</b>
-            </div>
-            {running.map((c) => chatRow(c))}
-          </>
+        {waiting.length + running.length + idle.length > 0 && (
+          <div className="side-label">Chats</div>
         )}
+        {waiting.map((c) => chatRow(c))}
+        {running.map((c) => chatRow(c))}
         {idle.length > 0 && (
-          <>
-            <div className="side-label">
-              Idle <b>{idle.length}</b>
-            </div>
-            {idle.map((c) => chatRow(c))}
-          </>
-        )}
-        {q && settled.length > 0 && (
-          <>
-            <div className="side-label">
-              Settled <b>{settled.length}</b>
-            </div>
-            {settled.map((c) => chatRow(c))}
-          </>
-        )}
-      </>
-    )
-  }
-
-  /**
-   * The settled chats, by status: a bar at the bottom of the list that raises
-   * them as a sheet over it, as a phone's bottom sheet. Escape, the bar or
-   * picking a chat lowers it.
-   */
-  function settledSheet(): React.JSX.Element {
-    /** Lowered from the keyboard or its bar, the focus goes back to the bar that raised it. */
-    const lower = (): void => {
-      setSheetOpen(false)
-      settledBarRef.current?.focus()
-    }
-    return (
-      <>
-        <button
-          ref={settledBarRef}
-          className="settled-bar"
-          aria-expanded={sheetOpen}
-          onClick={() => setSheetOpen(true)}
-        >
-          Settled <b>{settled.length}</b>
-          <ChevronIcon width={10} height={10} className="chevron" />
-        </button>
-        <div
-          ref={settledSheetRef}
-          className={`settled-sheet${sheetOpen ? ' open' : ''}`}
-          role="dialog"
-          aria-label="Settled chats"
-          inert={!sheetOpen}
-          onKeyDown={(e) => {
-            if (e.key !== 'Escape') return
-            // Handled: lowering the sheet must not also stop the agent.
-            e.preventDefault()
-            lower()
-          }}
-        >
-          {isDrawer && <div className="sheet-grabber" aria-hidden="true" />}
-          <button ref={sheetHeadRef} className="settled-bar sheet-head" onClick={lower}>
-            Settled <b>{settled.length}</b>
-            <ChevronIcon width={10} height={10} className="chevron" />
-          </button>
-          <div className="sheet-scroll">
-            {pagedRows(
-              settled,
-              settledShown,
-              (limit) => setSettledShown(limit + SETTLED_PAGE),
-              true
-            )}
+          <div className="idle-chats">
+            {pagedRows(idle, idleShown, (limit) => setIdleShown(limit + IDLE_PAGE))}
           </div>
-        </div>
+        )}
       </>
     )
   }
 
   /**
    * A project's folder: its chats in the order of the status lists, waiting, then working, then
-   * settled. A chat another chat started is under it, as in those lists, and one that waits is
+   * idle. A chat another chat started is under it, as in those lists, and one that waits is
    * also listed first. While searching, only folders with matches are listed, all of them open.
    */
   function projectFolder(project: Project): React.JSX.Element | null {
@@ -788,7 +665,6 @@ export const Sidebar = memo(function Sidebar({
           <SidebarIcon />
         </button>
       </div>
-      {/* The Settled sheet rises over everything between the top bar and the footer. */}
       <div className="sidebar-body">
         {isDrawer ? (
           <div className="side-tools">
@@ -852,7 +728,6 @@ export const Sidebar = memo(function Sidebar({
           )}
           {q && chats.length === 0 && <div className="side-empty">No matching chats</div>}
         </div>
-        {sheet && settledSheet()}
       </div>
       {/* No accept filter: iOS greys out files of an extension it does not know. The Mac checks the file. */}
       <input
@@ -1014,8 +889,6 @@ function useRowMotion(
   const measure = (): Map<string, { el: HTMLElement; top: number; offset: number }> => {
     const rows = new Map<string, { el: HTMLElement; top: number; offset: number }>()
     for (const el of root.current?.querySelectorAll<HTMLElement>('[data-chat]') ?? []) {
-      // The Settled sheet's rows move with the sheet as it rises and lowers, not on their own.
-      if (el.closest('.settled-sheet')) continue
       const rect = el.getBoundingClientRect()
       // Rows in a closed section have no place.
       if (rect.height === 0 || rows.has(el.dataset.chat!)) continue
@@ -1110,35 +983,48 @@ function RenameField({
   )
 }
 
-/**
- * Waiting for the user, working on a turn, or waiting between turns on what
- * will wake it (commands, a timer, the chats it started). A settled chat shows
- * only its title, as in ChatGPT.
- */
-function ChatStatus({ chat, working }: { chat: Chat; working: boolean }): React.JSX.Element | null {
-  if (chat.waiting) return <span className="chat-status chat-dot waiting" />
-  if (chat.running) return <span className="chat-status chat-dot running" />
-  if (working) return <span className="chat-status chat-dot background" />
-  return null
+/** What a chat is doing; an idle chat has no status. */
+type Status = 'waiting' | 'running' | 'background'
+
+const STATUS_NAMES: Record<Status, string> = {
+  waiting: 'Needs you',
+  running: 'Working',
+  background: 'Waiting'
 }
 
-/** A chat's project icon, with the logo of the agent it runs on, on the icon's corner. */
-function ChatAvatar({
+/**
+ * Waiting for the user, working on a turn, or waiting between turns on what
+ * will wake it (commands, a timer, the chats it started).
+ */
+function statusOf(chat: Chat, working: boolean): Status | undefined {
+  if (chat.waiting) return 'waiting'
+  if (chat.running) return 'running'
+  return working ? 'background' : undefined
+}
+
+/** A chat's status at the end of its row, in a project's folder. */
+function ChatStatus({ chat, working }: { chat: Chat; working: boolean }): React.JSX.Element | null {
+  const status = statusOf(chat, working)
+  return status ? <span className={`chat-status chat-dot ${status}`} /> : null
+}
+
+/** A chat's project icon in a ring that shows its status; an idle chat has the icon alone. */
+function ChatRing({
   project,
-  agent,
+  status,
   size
 }: {
   project: Project
-  agent: Chat['agent']
+  status: Status | undefined
   size: number
 }): React.JSX.Element {
-  const badge = Math.round(size * 0.5)
   return (
-    <span className="chat-avatar" style={{ '--badge': `${badge}px` } as React.CSSProperties}>
+    <span
+      className={`chat-ring${status ? ` ${status}` : ''}`}
+      role={status && 'img'}
+      aria-label={status && STATUS_NAMES[status]}
+    >
       <ProjectIcon project={project} size={size} />
-      <span className="agent-badge">
-        <AgentLogo agent={agent} size={badge} />
-      </span>
     </span>
   )
 }
@@ -1154,18 +1040,6 @@ function FolderStatus({
   const busiest =
     chats.find((c) => c.waiting) ?? chats.find((c) => c.running) ?? chats.find(working)
   return busiest ? <ChatStatus chat={busiest} working /> : null
-}
-
-/** How long ago `time` was, short: "now", "5m", "3h", "2d", then the date. */
-function age(time: number, now: number): string {
-  const minutes = Math.floor((now - time) / 60_000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d`
-  return new Date(time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
 /** The set with `id` added, or taken out when it is in it. */

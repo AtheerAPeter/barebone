@@ -842,12 +842,16 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .chat-row {
-    /* Its icon is larger than the Mac's (Sidebar.tsx), so its column is too. */
     grid-template-columns: 24px minmax(0, 1fr);
     min-height: 48px;
     padding: 0 6px 0 8px;
     column-gap: 6px;
     border-radius: var(--radius);
+  }
+
+  html.remote .chat-row.flat {
+    grid-template-columns: 28px minmax(0, 1fr);
+    column-gap: 8px;
   }
 
   html.remote .chat-row .chat-line {
@@ -856,16 +860,6 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .chat-title {
     font-size: 16px;
-  }
-
-  html.remote .chat-age {
-    font-size: 13.5px;
-  }
-
-  html.remote .settled-bar {
-    height: 44px;
-    padding: 0 12px;
-    font-size: 13.5px;
   }
 
   html.remote .lead-count {
@@ -2329,12 +2323,6 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .skills.showing .skills-editor,
   html.remote .files-preview {
     animation: panel-slide-in 280ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  /* Settled sheet inside the sidebar, on the same surface. */
-  html.remote .settled-sheet {
-    border-radius: var(--sheet-radius);
-    background: var(--menu);
   }
 }
 

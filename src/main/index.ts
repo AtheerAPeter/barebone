@@ -1228,10 +1228,6 @@ function registerIpc(browser: BuiltinBrowser): void {
     store.updateChat(chatId, { pinned: pinned || undefined })
     stateChanged()
   })
-  handle('chat:settle', (chatId: string) => {
-    store.updateChat(chatId, { settledAt: Date.now() })
-    stateChanged()
-  })
   handle('chat:messages', (chatId: string) => store.getMessagesAsync(chatId))
   handle('chat:tool', async (chatId: string, itemId: string) =>
     (await store.getMessagesAsync(chatId)).findLast((i) => i.id === itemId && i.kind === 'tool')

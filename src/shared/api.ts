@@ -375,8 +375,6 @@ export function makeApi(t: Transport) {
     renameChat: (chatId: string, title: string): Promise<void> =>
       invoke('chat:rename', chatId, title),
     pinChat: (chatId: string, pinned: boolean): Promise<void> => invoke('chat:pin', chatId, pinned),
-    /** Move the chat to the sidebar's Settled sheet until the user next chats in it. */
-    settleChat: (chatId: string): Promise<void> => invoke('chat:settle', chatId),
     /** A chat's messages; through the remote link the newest part of them (remote/history.ts). */
     getMessages: async (chatId: string): Promise<ChatPart> => ({
       items: await invoke<ChatItem[]>('chat:messages', chatId),

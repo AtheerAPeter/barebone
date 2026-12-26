@@ -14,7 +14,6 @@ import { open, readFile, rename, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   DEFAULT_PROFILE,
-  inFront,
   NAME_MAX,
   senderChat,
   type AppState,
@@ -203,18 +202,6 @@ function ensureState(): AppState {
     const emptySet = new Set(emptyChats)
     loaded.chats = loaded.chats.filter((c) => !emptySet.has(c))
     for (const chat of emptyChats) rmSync(join(chatsDir, `${chat.id}.json`), { force: true })
-    migrated = true
-  }
-
-  // Chats used to settle by themselves a day after the user last chatted in them; now only the
-  // user settles them. The ones that had settled that way are marked settled, once, so they stay.
-  if (!loaded.settledByUser) {
-    const dayAgo = Date.now() - 24 * 60 * 60_000
-    for (const chat of loaded.chats) {
-      const active = chat.activeAt ?? chat.updatedAt
-      if (inFront(chat) && active < dayAgo) chat.settledAt = active
-    }
-    loaded.settledByUser = true
     migrated = true
   }
 
@@ -604,8 +591,7 @@ export function createChat({
     startedBy,
     running: false,
     createdAt: Date.now(),
-    updatedAt: Date.now(),
-    activeAt: Date.now()
+    updatedAt: Date.now()
   }
   state.chats.push(chat)
   touchMessages(chat.id, [])

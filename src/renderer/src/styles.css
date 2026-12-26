@@ -870,100 +870,15 @@ kbd {
   padding: 0 8px 12px;
 }
 
-/* Between the top bar and the footer: the actions and the chats, under which the Settled sheet rises. */
+/* Between the top bar and the footer: the actions and the chats. */
 .sidebar-body {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  /* Clipped, not scrollable: the lowered sheet waits below, out of sight. */
-  overflow: clip;
   margin: 0 -8px;
   padding: 0 8px;
-}
-
-/* The settled chats' bar at the bottom of the list; it raises their sheet, as T3 Code's. */
-.settled-bar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 32px;
-  padding: 0 10px;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  text-align: left;
-  border-radius: var(--radius);
-}
-
-.settled-bar b {
-  color: var(--text-muted);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-
-.settled-bar .chevron {
-  margin-left: auto;
-  transform: rotate(-90deg);
-  opacity: 0.7;
-}
-
-.settled-bar:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-/* Raised, the sheet covers the actions and the list, and its bar turns to lower it. */
-.settled-sheet {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  padding: 0 8px;
-  background: var(--menu);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: var(--menu-shadow);
-  transform: translateY(100%);
-  visibility: hidden;
-  transition:
-    transform var(--move) var(--ease),
-    visibility 0s linear var(--move);
-}
-
-.settled-sheet.open {
-  transform: none;
-  visibility: visible;
-  transition:
-    transform var(--move) var(--ease),
-    visibility 0s linear 0s;
-}
-
-.settled-sheet .sheet-head {
-  border-top: 0;
-}
-
-.settled-sheet .sheet-head .chevron {
-  transform: rotate(90deg);
-}
-
-.sheet-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: none;
-  margin: 0 -8px;
-  padding: 0 8px 12px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .settled-sheet,
-  .settled-sheet.open {
-    transition: none;
-  }
 }
 
 /* A section's name, quiet and in plain case as Codex groups them, and how many it holds. */
@@ -985,14 +900,6 @@ kbd {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
-}
-
-.side-label.waiting {
-  color: var(--attention-text);
-}
-
-.side-label.waiting b {
-  color: var(--attention-text);
 }
 
 .side-empty {
@@ -1271,48 +1178,72 @@ img.project-icon {
 }
 
 /*
- * By status, each chat is one line: its project's icon with the agent's badge,
- * its title, then its status or age. Every row is the same size, and only the
- * open chat is highlighted, its title in the full text color and the rest a
- * step softer, as Codex lists them; chats that need the user or are working
- * show their status at the end.
+ * By status, each chat is one line: its project's icon in a ring that shows its
+ * status, then its title. Every row is the same size, and only the open chat is
+ * highlighted, its title in the full text color and the rest a step softer, as
+ * Codex lists them.
  */
 .chat-row.flat {
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 8px;
   min-height: 32px;
-  padding-right: 8px;
+  padding: 0 8px 0 7px;
 }
 
-.chat-age {
-  flex-shrink: 0;
+.idle-chats:not(.side-label + *) {
+  margin-top: 12px;
+}
+
+/* The rings tell what works, so a chat that started others has a plain title and count. */
+.chat-row.flat .chat-title {
+  font-weight: 400;
+}
+
+.chat-row.flat .lead-count {
+  padding: 0;
+  background: none;
   color: var(--text-muted);
   font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  font-weight: 400;
 }
 
-/*
- * The project's icon, and the agent's logo on its corner, bare. The icon has a
- * round bite taken out under the logo, so the two read apart on any row.
- */
-.chat-avatar {
-  --badge-at: calc(100% + 4px - var(--badge) / 2);
+/* Filled, it needs the user; turning, it works; dashed, it waits between turns. */
+.chat-ring {
   position: relative;
-  justify-self: center;
   display: grid;
+  place-items: center;
+  aspect-ratio: 1;
 }
 
-.chat-avatar > :first-child {
-  mask: radial-gradient(
-    circle at var(--badge-at) var(--badge-at),
-    transparent calc(var(--badge) / 2 + 1.5px),
-    #000 calc(var(--badge) / 2 + 2px)
-  );
-}
-
-.agent-badge {
+.chat-ring::before {
+  content: '';
   position: absolute;
-  right: -4px;
-  bottom: -4px;
-  display: grid;
+  inset: 0;
+  border: 1.6px solid transparent;
+  border-radius: 50%;
+}
+
+.chat-ring .project-icon {
+  position: relative;
+}
+
+.chat-ring.waiting::before {
+  background: var(--attention);
+}
+
+/* Dark on the filled ring, over the project's own color, which is set inline. */
+.chat-ring.waiting .project-icon {
+  color: #111111 !important;
+}
+
+.chat-ring.running::before {
+  border-color: var(--border-strong);
+  border-top-color: var(--accent-text);
+  animation: spin 0.8s linear infinite;
+}
+
+.chat-ring.background::before {
+  border: 1.6px dashed var(--text-muted);
 }
 
 .row-menu {
@@ -8028,7 +7959,6 @@ button,
     .crumb-btn,
     .skill-row,
     .palette-row,
-    .settled-bar,
     .menu button,
     .slash-item,
     .picker-item,

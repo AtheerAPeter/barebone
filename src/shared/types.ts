@@ -316,14 +316,6 @@ export interface Chat {
   renamed?: boolean
   /** Listed in the sidebar's Pinned section, by status, until the user unpins it. */
   pinned?: boolean
-  /**
-   * When the user last sent a message in the chat, or started it: a message
-   * after the chat was settled brings it back in front (inFront). Missing in
-   * chats saved before it was recorded.
-   */
-  activeAt?: number
-  /** When the user settled the chat from the sidebar; a message they send after brings it back. */
-  settledAt?: number
   agent: AgentId
   /**
    * The agent the chat switched from after it had started. The new agent has
@@ -401,16 +393,6 @@ export interface Chat {
   context?: { used: number; size: number }
   createdAt: number
   updatedAt: number
-}
-
-/**
- * Whether the user keeps the chat in front of them in the sidebar, by status:
- * until they settle it, and again once they chat in it after. Chats saved
- * before activeAt was recorded count from their last update.
- */
-export function inFront(chat: Pick<Chat, 'activeAt' | 'settledAt' | 'updatedAt'>): boolean {
-  const active = chat.activeAt ?? chat.updatedAt
-  return chat.settledAt === undefined || chat.settledAt < active
 }
 
 /** A chat's permission mode: set together, so it never applies half-changed. */
@@ -615,11 +597,6 @@ export interface AppState {
   mobile?: boolean
   /** The size chats' browser pages are laid out at, picked in the panel's toolbar; 'panel' (filling it) when missing. */
   browserSize?: BrowserSize
-  /**
-   * Set once the chats that settled by themselves, a day after the user last
-   * chatted in them, were marked settled: since then only the user settles chats.
-   */
-  settledByUser?: boolean
   /** True when the user turned their custom look off (View → Custom Look); on when missing. */
   customLookOff?: boolean
   /** The prompts above the composer, a click sends one; the defaults when missing (main/store). */

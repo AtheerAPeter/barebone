@@ -20,7 +20,7 @@ function shownRows(): string[] {
   const seen = new Set<string>()
   for (const row of rows) {
     // Check ancestors first to avoid forcing layout on hidden/collapsed rows.
-    if (row.closest('.collapse:not(.open), .settled-sheet:not(.open)') || row.offsetHeight === 0) {
+    if (row.closest('.collapse:not(.open)') || row.offsetHeight === 0) {
       continue
     }
     const key = row.dataset.bot ? `bot:${row.dataset.bot}` : `chat:${row.dataset.chat}`
