@@ -24,7 +24,7 @@ Both live in Barebone's `look` folder, which is `~/Library/Application Support/B
 
 Every color, shadow, corner and the main sizes are CSS variables on `:root` (`see_app` with `tokens: true` lists all of them). Changing one changes every part that uses it, and that holds up best across Barebone updates. Some of the main ones:
 
-- Backgrounds: `--canvas` (behind everything), `--panel` (the sidebar and side panels), `--panel-main` (the chat).
+- Backgrounds: `--floor` (the sidebar, and behind the chat's round corners), `--panel` (the side panels), `--chat-canvas` (the chat, Files and Terminal), `--panel-main` (Settings). A chat whose project has a color takes that color: `.tinted` on `.app` sets `--chat-canvas` from `--chat-color`. To give every chat one color, set `--chat-canvas` on `.app` and `.tinted`. The colors inside the chat (`--surface`, `--composer`, `--bubble`, `--cap`, `--border`…) are steps off `--chat-canvas`, set on `.main`, so change one of them there.
 - Text: `--text`, `--text-soft`, `--text-muted`.
 - Accent: `--accent`, `--accent-hover`, `--accent-text`, `--accent-soft`.
 - Lines and fills: `--border`, `--border-strong`, `--fill`, `--hover`, `--selected`.
@@ -46,9 +46,14 @@ Light and dark: Barebone's dark values sit in `@media (prefers-color-scheme: dar
 /* A deep blue background in dark only */
 @media (prefers-color-scheme: dark) {
   :root {
-    --canvas: #0b1220;
+    --floor: #0b1220;
     --panel: #0b1220;
     --panel-main: #0f172a;
+  }
+
+  .app,
+  .tinted {
+    --chat-canvas: #0f172a;
   }
 }
 ```
@@ -65,10 +70,18 @@ The window is a row: `.app` (flex) holds `.sidebar`, then `.main` (the chat, wit
 .side-panel {
   order: 1;
 }
+/* The chat's arm to the open row comes from its other side, and its round corners go. */
+.reach {
+  scale: -1 1;
+}
+.sidebar.docked:not(.closed) ~ .main {
+  --main-radius: 0;
+}
 ```
 
 Things to keep in mind:
 
+- The open chat's row has no tile of its own: the chat reaches over the sidebar to it with an arm, `.reach` in `.sidebar`, filled with `--chat-canvas`. For a plain list instead, hide `.reach` and give `.sidebar.joined .chat-row.selected` a background.
 - The window's buttons sit over the top left of the window, in the sidebar's top row. When the layout moves the sidebar or covers that corner, move the buttons with `look.json`, or hide them, and leave room for them. With the buttons hidden, Barebone puts the class `no-window-buttons` on `<html>`, and the top bar stops leaving room for them while the sidebar is hidden.
 - The window is dragged by its bars (`-webkit-app-region: drag`, and `no-drag` on each button in them). Keep a bar the user can drag the window by.
 - The browser panel's page is a native view drawn over the window at the place of `.browser-viewport`. A stylesheet can move and size that place, and the page follows, but nothing can draw over the page or restyle it, and it is not in `see_app`'s picture.
@@ -124,7 +137,7 @@ The same `look.css` styles the remote link's pages, Barebone in a phone's or ano
 ```
 
 - `windowButtons`: where the close, minimize and zoom buttons sit, in points from the window's top left (Barebone's own place is `{"x": 16, "y": 17}`), or `false` to hide them. With them hidden the window still closes with ⌘W and the menu bar.
-- `vibrancy`: a macOS material behind the window: `sidebar`, `under-window`, `window`, `content`, `header`, `titlebar`, `menu`, `popover`, `hud`, `sheet`, `fullscreen-ui`, `tooltip`, `selection` or `under-page`. It shows only where the page is transparent, so set the backgrounds you want it behind to `transparent` or a see-through color in `look.css` (for a translucent sidebar: `--panel` and the `.sidebar` background).
+- `vibrancy`: a macOS material behind the window: `sidebar`, `under-window`, `window`, `content`, `header`, `titlebar`, `menu`, `popover`, `hud`, `sheet`, `fullscreen-ui`, `tooltip`, `selection` or `under-page`. It shows only where the page is transparent, so set the backgrounds you want it behind to `transparent` or a see-through color in `look.css` (for a translucent sidebar: `--floor` and `--canvas`).
 
 A vibrancy needs a window made see-through as it opens, so adding or removing one takes effect only when the user quits Barebone (⌘Q) and opens it again; `see_app` says when that is due. Tell the user so, and that a see-through window has no shadow around it. Changing from one material to another while a vibrancy is on applies at once. `see_app`'s picture can't show the material: it shows the window as if nothing were behind it, so describe the result instead of judging it from the picture, and ask the user how it looks.
 

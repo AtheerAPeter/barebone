@@ -95,6 +95,8 @@
   --panel: #f2f2f1;
   --panel-main: #ffffff;
   --chat-canvas: #ffffff;
+  /* What the sidebar's rows lie on: the chat stands out from it and reaches over it (Reach.tsx). */
+  --floor: #e9e9e7;
   --surface: #f2f2f1;
   --well: #e6e6e5;
   /* A cap is a button's fill, a well a text field's, a latch what is chosen. */
@@ -201,7 +203,8 @@
     --canvas: #111111;
     --panel: #111111;
     --panel-main: #000000;
-    --chat-canvas: #000000;
+    --chat-canvas: #1a1a1a;
+    --floor: #000000;
     --surface: #1c1c1c;
     --well: #262626;
     --cap: #262626;
@@ -235,6 +238,17 @@
     --key-pressed: #d9d9d9;
     --key-text: #000000;
     color-scheme: dark;
+  }
+}
+
+/* The open chat's color, where its project has one: --chat-color, set beside the class. */
+.tinted {
+  --chat-canvas: color-mix(in srgb, var(--chat-color) 17%, #ffffff);
+}
+
+@media (prefers-color-scheme: dark) {
+  .tinted {
+    --chat-canvas: color-mix(in srgb, var(--chat-color) 24%, #141414);
   }
 }
 
@@ -443,13 +457,15 @@ kbd {
 }
 
 /*
- * Layout: three regions edge to edge, as in a macOS split view. Adjacent panes
- * are flush; a hairline ends the sidebar.
+ * Layout: the sidebar's rows lie on the window's floor, and the chat beside
+ * them is one colored shape with round corners that reaches over to the open
+ * row (Reach.tsx). A side panel is flush with the chat.
  */
 
 .app {
   display: flex;
   height: 100%;
+  background: var(--floor);
 }
 
 .sidebar,
@@ -472,6 +488,72 @@ kbd {
   display: flex;
   flex-direction: column;
   background: var(--panel-main);
+}
+
+/*
+ * Everything on the chat's color is a step off it, whatever color that is.
+ * Settings keeps its own. Through the remote link the side panel, a phone's
+ * whole screen, has the chat's color too.
+ */
+:where(.app:not(.settings-open)) .main,
+:where(html.remote) .side-panel {
+  --step: 0.8;
+  /* Quiet text that stays readable on every color, in the message box too. */
+  --text-muted: color-mix(in srgb, var(--text) var(--quiet, 68%), var(--chat-canvas));
+  --placeholder: var(--text-muted);
+  --panel-main: var(--chat-canvas);
+  --panel: color-mix(in srgb, var(--text) calc(var(--step) * 6%), var(--chat-canvas));
+  --canvas: var(--chat-canvas);
+  --surface: color-mix(in srgb, var(--text) calc(var(--step) * 7%), var(--chat-canvas));
+  --well: color-mix(in srgb, var(--text) calc(var(--step) * 10%), var(--chat-canvas));
+  --cap: color-mix(in srgb, var(--text) calc(var(--step) * 11%), var(--chat-canvas));
+  --cap-hover: color-mix(in srgb, var(--text) calc(var(--step) * 17%), var(--chat-canvas));
+  --latch: color-mix(in srgb, var(--text) calc(var(--step) * 15%), var(--chat-canvas));
+  --composer: color-mix(in srgb, var(--text) calc(var(--step) * 13%), var(--chat-canvas));
+  --bubble: color-mix(in srgb, var(--text) calc(var(--step) * 13%), var(--chat-canvas));
+  --code-bg: color-mix(in srgb, var(--text) calc(var(--step) * 8%), var(--chat-canvas));
+  --border: color-mix(in srgb, var(--text) calc(var(--step) * 14%), var(--chat-canvas));
+  --border-strong: color-mix(in srgb, var(--text) calc(var(--step) * 30%), var(--chat-canvas));
+  --card: var(--surface);
+  --strip: var(--surface);
+  --ask-bg: var(--card);
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(.app:not(.settings-open)) .main,
+  :where(html.remote) .side-panel {
+    --step: 1;
+    --quiet: 74%;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :where(.app:not(.settings-open)) .main,
+  :where(html.remote) .side-panel {
+    --quiet: 85%;
+    --border: color-mix(in srgb, var(--text) 24%, var(--chat-canvas));
+    --border-strong: color-mix(in srgb, var(--text) 45%, var(--chat-canvas));
+  }
+}
+
+/* Beside the sidebar, the chat's corners there are round. */
+.sidebar.docked:not(.closed) ~ .main {
+  --main-radius: 28px;
+}
+
+.app:not(.settings-open) .main {
+  border-radius: var(--main-radius, 0) 0 0 var(--main-radius, 0);
+  transition: border-radius var(--move) var(--ease);
+}
+
+/* A view paints its own surface up to the corners. */
+.app:not(.settings-open) .main:not(:has(> .chat:not([hidden]))) {
+  overflow: clip;
+}
+
+/* The browser's page is a view of the window's own, which ends square. */
+.app:not(.settings-open) .main:has(> .side-panel.full) {
+  border-bottom-left-radius: 0;
 }
 
 .topbar {
@@ -636,9 +718,49 @@ kbd {
   display: flex;
   flex-direction: column;
   padding: 0 8px 8px;
-  background: var(--panel);
-  border-right: 1px solid var(--border);
+  background: var(--floor);
+  /* Its buttons are steps off the floor, not off the other panes. */
+  --well: color-mix(in srgb, var(--text) 8%, var(--floor));
+  --cap: color-mix(in srgb, var(--text) 8%, var(--floor));
+  --cap-hover: color-mix(in srgb, var(--text) 13%, var(--floor));
+  --latch: color-mix(in srgb, var(--text) 11%, var(--floor));
   font-size: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sidebar {
+    --well: #262626;
+    --cap: #262626;
+    --cap-hover: #333333;
+    --latch: #2a2a2a;
+  }
+}
+
+/* The chat's arm to the open row (Reach.tsx), under the rows. */
+.reach {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.reach path {
+  fill: var(--chat-canvas);
+}
+
+.sidebar.joined > :is(.sidebar-top, .sidebar-footer) {
+  position: relative;
+}
+
+/* The arm marks the row it holds; over the chat, a tile of the chat's color does. */
+.sidebar :is(.chat-row.selected, .side-nav-row.on) {
+  background: var(--chat-canvas);
+}
+
+.sidebar.joined :is(.chat-row.selected, .side-nav-row.on) {
+  background: none;
 }
 
 /*
@@ -1087,14 +1209,8 @@ img.project-icon {
   background: var(--hover);
 }
 
-/* The open chat, and the open view: a key latched down. */
-.chat-row.selected,
+/* The open view, in the drawer's foot: a key latched down. */
 .side-tool.on {
-  background: var(--latch);
-}
-
-/* The open chat keeps its tile under the pointer. */
-.chat-row.selected:hover {
   background: var(--latch);
 }
 

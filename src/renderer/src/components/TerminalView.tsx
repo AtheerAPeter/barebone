@@ -282,7 +282,7 @@ function themeFromPage(): ITheme {
     background: '#00000000',
     foreground: color('--text'),
     cursor: color('--text'),
-    cursorAccent: color('--panel-main'),
+    cursorAccent: color('--chat-canvas'),
     selectionBackground: color('--selection') || 'rgba(128, 128, 128, 0.35)'
   }
 }

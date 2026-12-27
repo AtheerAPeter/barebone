@@ -1,6 +1,15 @@
-import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
+import {
+  memo,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 import { previewUrl, type FromPreview, type ToPreview } from '../../../shared/chat-html'
 import { useOverlay } from '../lib/overlays'
+import { ChatColorContext } from '../lib/project-images'
 import { useThemeSwitch } from '../lib/theme-switch'
 import { CloseIcon, CodeIcon, ExpandIcon } from './icons'
 
@@ -64,6 +73,7 @@ export const HtmlPreview = memo(function HtmlPreview({
   const card = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const { dark } = useThemeSwitch()
+  const chatColor = useContext(ChatColorContext)
   /** How often the page has loaded: it needs everything again after each. */
   const [loads, setLoads] = useState(0)
   const [height, setHeight] = useState(() => heights.get(html))
@@ -100,7 +110,7 @@ export const HtmlPreview = memo(function HtmlPreview({
 
   useEffect(() => {
     if (loads && card.current) post({ theme: themeAt(card.current) })
-  }, [loads, dark])
+  }, [loads, dark, chatColor])
   useEffect(() => {
     if (loads) post({ html, done })
   }, [loads, html, done])

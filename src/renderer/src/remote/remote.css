@@ -1775,7 +1775,7 @@ html.remote .remote-browser.wide .rb-notice {
     height: auto;
     margin-left: 0;
     padding: max(8px, env(safe-area-inset-top)) 12px max(10px, var(--safe-bottom));
-    background: var(--panel);
+    background: var(--floor);
     translate: 0 0;
     visibility: visible;
     will-change: translate;

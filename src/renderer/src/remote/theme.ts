@@ -60,9 +60,23 @@ export function applyPageTheme(): void {
         : original
     }
   }
-  // Scrollbars and form controls, and the phone's toolbar color.
+  // Scrollbars and form controls.
   document.documentElement.style.colorScheme = chosen ?? ''
+  colorToolbar()
+}
+
+/** The page around the app takes the open chat's color (.tinted in styles.css), or its own again. */
+export function followChatColor(color: string | undefined): void {
+  const root = document.documentElement
+  root.classList.toggle('tinted', color !== undefined)
+  root.style.setProperty('--chat-color', color ?? '')
+  colorToolbar()
+}
+
+/** The phone's toolbar has the page's color. */
+function colorToolbar(): void {
+  const color = getComputedStyle(document.body).backgroundColor
   for (const meta of Array.from(document.querySelectorAll('meta[name="theme-color"]'))) {
-    meta.setAttribute('content', pageDark() ? '#000000' : '#ffffff')
+    meta.setAttribute('content', color)
   }
 }

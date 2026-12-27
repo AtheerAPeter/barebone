@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useSyncExternalStore } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import {
   PROJECT_COLORS,
   PROJECT_ICONS,
@@ -6,6 +6,7 @@ import {
   type ProjectIconName
 } from '../../../shared/types'
 import { COLOR_VALUES, colorValue } from '../lib/project-colors'
+import { setProjectImage, useProjectImage } from '../lib/project-images'
 import {
   BookIcon,
   ChatIcon,
@@ -33,30 +34,6 @@ const GLYPHS: Record<ProjectIconName, typeof FolderIcon> = {
   gauge: GaugeIcon,
   pencil: PencilIcon,
   lock: LockIcon
-}
-
-/** Each project's own icon, asked for once per launch, and replaced when the user chooses one. */
-const images = new Map<string, string | null>()
-const asked = new Set<string>()
-const listeners = new Set<() => void>()
-
-function setImage(projectId: string, image: string | null): void {
-  images.set(projectId, image)
-  for (const listener of listeners) listener()
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
-}
-
-function useProjectImage(projectId: string | undefined): string | null {
-  useEffect(() => {
-    if (!projectId || asked.has(projectId)) return
-    asked.add(projectId)
-    window.api.projectIcon(projectId).then((image) => setImage(projectId, image))
-  }, [projectId])
-  return useSyncExternalStore(subscribe, () => (projectId ? (images.get(projectId) ?? null) : null))
 }
 
 /** The icon the user chose, else the project's own icon, else a folder; in the project's color. A bot shows its character. */
@@ -143,7 +120,7 @@ export function ProjectStyle({
             title="Choose an image (PNG, SVG or JPG), saved in the project as .barebone/icon"
             onClick={async () => {
               const chosen = await window.api.chooseProjectIcon(project.id)
-              if (chosen !== undefined) setImage(project.id, chosen)
+              if (chosen !== undefined) setProjectImage(project.id, chosen)
             }}
           >
             <PlusIcon width={14} height={14} />
