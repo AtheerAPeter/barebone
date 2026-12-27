@@ -33,8 +33,7 @@ import type {
   SkillScope,
   Theme,
   DownloadId,
-  Downloads,
-  VoiceModelId
+  Downloads
 } from '../shared/types'
 import { BOT_SCHEME, ownBrowser, ownBrowserProfile, REMOTE_BOTS } from '../shared/types'
 import * as store from './store'
@@ -171,18 +170,17 @@ const terminals = new Terminals({
 /** The user's own look.css and look.json (look.ts), which chats write for them. */
 const look = new CustomLook(() => lookChanged())
 
-/** What is downloaded, and what is downloading: the voices, the music model and ffmpeg. */
+/** What is downloaded, and what is downloading: the voice, the music model and ffmpeg. */
 function downloads(): Downloads {
   return { ...speech.downloads(), ffmpeg: videoTools.ffmpeg.status() }
 }
 
 /**
- * Download Supertonic when speech is on and no voice is on this Mac: the
- * first time, and after the user deleted every voice and turned speech on.
+ * Download the voice when speech is on and it is not on this Mac: the first
+ * time, and after the user deleted it and turned speech on.
  */
 function fetchFirstVoice(): void {
-  const { supertonic, voxcpm2 } = speech.downloads()
-  if (supertonic.state === 'missing' && voxcpm2.state === 'missing') void speech.fetch('supertonic')
+  if (speech.downloads().supertonic.state === 'missing') void speech.fetch('supertonic')
 }
 
 /** Chats, projects or settings changed: the window and the Telegram bot show them anew. */
@@ -1031,34 +1029,21 @@ function registerIpc(browser: BuiltinBrowser): void {
     store.setRecording(on)
     stateChanged()
   })
-  // Speech: turning it on downloads Supertonic when no voice is on this Mac yet.
+  // Speech: turning it on downloads the voice when it is not on this Mac yet.
   handle('speech:set', (on: boolean) => {
     store.setSpeech(on)
     stateChanged()
     if (on) fetchFirstVoice()
     else speech.stop()
   })
-  handle('speech:setVoiceOn', (model: VoiceModelId, on: boolean) => {
-    store.setVoiceOn(model, on)
-    stateChanged()
-  })
-  handle('speech:setVoiceFor', (which: 'arabic' | 'other', model: VoiceModelId) => {
-    store.setVoiceFor(which, model)
-    stateChanged()
-  })
-  handle('speech:setSupertonicInChats', (on: boolean) => {
-    store.setSupertonicInChats(on)
-    stateChanged()
-  })
-  handle('speech:makeVoice', (description: string) => speech.makeVoice(description))
-  handle('speech:sample', (text: string, language: Language, model?: VoiceModelId) => {
-    speech.speak(undefined, text, language, {}, { model })
+  handle('speech:sample', (text: string, language: Language) => {
+    speech.speak(undefined, text, language)
   })
   handle('music:set', (on: boolean) => {
     store.setMusic(on)
     stateChanged()
   })
-  // What is downloaded: the voices, the music model, and ffmpeg for thumbnails.
+  // What is downloaded: the voice, the music model, and ffmpeg for thumbnails.
   handle('downloads:status', () => downloads())
   handle(
     'downloads:fetch',
@@ -1397,28 +1382,12 @@ app.whenReady().then(async () => {
   // Read before the window exists, so it opens with the user's look.
   look.start()
   const announce = (): void => void send('downloads:status', downloads())
-  speech = new Speech(
-    app.getPath('userData'),
-    () => {
-      const state = store.getState()
-      return {
-        on: store.speechOn(),
-        off: state.voicesOff ?? [],
-        voiceFor: state.voiceFor ?? {},
-        supertonicInChats: state.supertonicInChats === true,
-        description: state.voiceDescription
-      }
-    },
-    {
-      downloads: announce,
-      described: (description) => {
-        store.setVoiceDescription(description)
-        stateChanged()
-      },
-      audio: (audio) => send('speech:audio', audio),
-      stop: (which) => send('speech:stop', which)
-    }
-  )
+  speech = new Speech(app.getPath('userData'), store.speechOn, {
+    downloads: announce,
+    audio: (audio) => send('speech:audio', audio),
+    stop: (which) => send('speech:stop', which)
+  })
+  void speech.removeRetired().catch((error) => console.error('[speech]', error))
   videoTools = new VideoTools(announce)
   // A walkthrough speaks only while a voice is on and on this Mac, as the speak tool does.
   walks = new WalkPlayer(
@@ -1456,16 +1425,11 @@ app.whenReady().then(async () => {
     {
       // Offered once a voice is on this Mac, so an agent never speaks into a missing one.
       on: () => speech.offered(),
-      natural: () => speech.natural(),
       music: () => store.getState().music === true && speech.musicReady(),
       maxMusicSeconds: MAX_MUSIC_SECONDS,
-      makeVoice: (description) => speech.makeVoice(description),
       makeMusic: (path, description, seconds) => speech.makeMusic(path, description, seconds),
       speak: (chatId, text, language, delivery) => {
-        // What a chat says while it records goes into its video, in the voice Settings picks.
-        const spoken = speech.speak(chatId, text, language, delivery, {
-          recorded: recorder?.recording(chatId) === true
-        })
+        const spoken = speech.speak(chatId, text, language, delivery)
         // What the chat says is in its video: it records from just before the voice to its end.
         void spoken.started.then((begun) => {
           if (begun) void spoken.ended.then(recorder?.hold(chatId))

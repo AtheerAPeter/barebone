@@ -405,8 +405,8 @@ export function autoModeOn(chat: Pick<Chat, 'agent' | 'autoMode'>): boolean {
 
 /** A chat's commands running with run_in_background, and its timer (see set_timer). */
 export interface ChatBackground {
-  /** Oldest first; `started` in ms since the epoch. */
-  commands: { pid: number; command: string; started: number }[]
+  /** Oldest first; `purpose` is what it is for, `started` in ms since the epoch. */
+  commands: { pid: number; command: string; purpose: string; started: number }[]
   /** `at`: when it goes off, in ms since the epoch. */
   timer?: { note: string; at: number }
 }
@@ -583,14 +583,6 @@ export interface AppState {
   codeTours?: boolean
   /** False when the user turned off speech: the speak tool, which says a message out loud (main/speech). On when missing. */
   speech?: boolean
-  /** Voice models the user turned off; a downloaded one stays on this Mac. */
-  voicesOff?: VoiceModelId[]
-  /** The voice model that speaks Arabic, and the one for every other language; Supertonic when missing. */
-  voiceFor?: { arabic?: VoiceModelId; other?: VoiceModelId }
-  /** Whether chats speak with Supertonic, which starts at once; videos keep voiceFor's voice. Off when missing. */
-  supertonicInChats?: boolean
-  /** How VoxCPM2's voice sounds, as it was made from; a default voice when missing. */
-  voiceDescription?: string
   /** Whether agents make music (main/speech): make_music for videos, and speak's music. Off when missing. */
   music?: boolean
   /** Whether agents get the device tools, for mobile apps (main/devices.ts). Off when missing. */
@@ -663,12 +655,8 @@ export type DownloadStatus =
   | { state: 'ready'; total: number }
   | { state: 'failed'; message: string; total: number }
 
-/** The voice models agents speak with (main/speech). */
-export const VOICE_MODELS = ['supertonic', 'voxcpm2'] as const
-export type VoiceModelId = (typeof VOICE_MODELS)[number]
-
-/** What can be downloaded: the voice models, the music model, and ffmpeg for videos' thumbnails. */
-export type DownloadId = VoiceModelId | 'music' | 'ffmpeg'
+/** What can be downloaded: the voice, the music model, and ffmpeg for videos' thumbnails. */
+export type DownloadId = 'supertonic' | 'music' | 'ffmpeg'
 export type Downloads = Record<DownloadId, DownloadStatus>
 
 /** A piece of a spoken message, as the window plays it. */

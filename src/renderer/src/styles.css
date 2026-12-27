@@ -1077,10 +1077,6 @@ img.project-icon {
   border-radius: 50%;
 }
 
-.chat-row.lead .chat-title {
-  font-weight: 600;
-}
-
 /* How many of the chats it started are working, of all of them. */
 .lead-count {
   flex-shrink: 0;
@@ -1160,6 +1156,7 @@ img.project-icon {
 .chat-title {
   flex: 1;
   min-width: 0;
+  font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1194,11 +1191,7 @@ img.project-icon {
   margin-top: 12px;
 }
 
-/* The rings tell what works, so a chat that started others has a plain title and count. */
-.chat-row.flat .chat-title {
-  font-weight: 400;
-}
-
+/* The rings tell what works, so a chat that started others has a plain count. */
 .chat-row.flat .lead-count {
   padding: 0;
   background: none;
@@ -3037,11 +3030,6 @@ img.project-icon {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.background-what.mono {
-  font-family: var(--mono);
-  font-size: 12.5px;
 }
 
 .background-time {
@@ -8781,10 +8769,6 @@ html .project-dropdown .palette {
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-
-.bot-row .chat-title {
-  font-weight: 600;
 }
 
 .bot-row-latest {

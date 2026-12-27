@@ -15,7 +15,7 @@ all of it.
 ## What you need
 
 - A Linux server on x64 with Docker and Docker Compose. At least 4 GB of
-  memory, and 8 GB if you use VoxCPM2 or music.
+  memory, and 8 GB if you use music.
 - A free zrok account (<https://myzrok.io>). Its console shows your account
   token under "Enable your environment".
 

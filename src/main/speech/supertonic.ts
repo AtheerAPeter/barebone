@@ -74,14 +74,11 @@ function prepare(text: string, lang: Language): string {
 }
 
 /**
- * Text in chunks of whole sentences up to `max` characters, paragraph by
+ * Text in chunks of whole sentences up to a length, paragraph by
  * paragraph (utils.py, chunk_text); a longer sentence is a chunk of its own.
  */
-export function chunks(
-  text: string,
-  lang: Language,
-  max = lang === 'ko' ? MAX_CHUNK_KO : MAX_CHUNK
-): string[] {
+export function chunks(text: string, lang: Language): string[] {
+  const max = lang === 'ko' ? MAX_CHUNK_KO : MAX_CHUNK
   const result: string[] = []
   for (const paragraph of text.trim().split(/\n\s*\n+/)) {
     let current = ''

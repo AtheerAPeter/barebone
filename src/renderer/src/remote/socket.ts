@@ -1,10 +1,9 @@
-import type { AppState, Attachment } from '../../../shared/types'
+import type { AppState } from '../../../shared/types'
 import type { PageAnswer } from '../../../shared/chat-page'
 import { checkBuild } from './build'
 import { leave } from './forget'
 import { newestPart, partBefore } from './history'
 import { keepState } from './kept'
-import { uploadFile } from './upload'
 import { makeApi, type Api } from '../../../shared/api'
 import {
   applyPatch,
@@ -271,7 +270,7 @@ export function remoteApi(kept: AppState | undefined): {
       set.add(listener as Listener)
       return () => set.delete(listener as Listener)
     },
-    // A browser gives no paths: files are uploaded (see attach below).
+    // A browser gives no paths: files are uploaded (upload.ts).
     pathForFile: () => '',
     remote: true
   })
@@ -282,7 +281,6 @@ export function remoteApi(kept: AppState | undefined): {
   return {
     api: {
       ...api,
-      pickFiles: () => pickAndUpload(),
       getMessages: (chatId) => newestPart(askPage, chatId),
       getEarlier: (chatId, before) => partBefore(askPage, chatId, before)
     },
@@ -292,18 +290,4 @@ export function remoteApi(kept: AppState | undefined): {
       return () => connectionListeners.delete(listener)
     }
   }
-}
-
-/** The device's own file picker, in place of the Mac's; the chosen files are uploaded. */
-function pickAndUpload(): Promise<Attachment[]> {
-  return new Promise((resolve, reject) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.multiple = true
-    input.onchange = () => {
-      Promise.all(Array.from(input.files ?? []).map(uploadFile)).then(resolve, reject)
-    }
-    input.oncancel = () => resolve([])
-    input.click()
-  })
 }

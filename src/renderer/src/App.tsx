@@ -747,12 +747,6 @@ export default function App(): React.JSX.Element {
                 codeTours={state.codeTours === true}
                 mobile={state.mobile === true}
                 speech={state.speech !== false}
-                voices={{
-                  off: state.voicesOff ?? [],
-                  voiceFor: state.voiceFor ?? {},
-                  supertonicInChats: state.supertonicInChats === true,
-                  description: state.voiceDescription
-                }}
                 music={state.music === true}
                 profiles={state.profiles}
                 onProvidersChange={() => readStatus('custom-api')}

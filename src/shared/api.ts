@@ -49,7 +49,6 @@ import type {
   Theme,
   Look,
   UsageLimits,
-  VoiceModelId,
   WalkAt,
   WalkControl,
   Walkthrough
@@ -184,24 +183,13 @@ export function makeApi(t: Transport) {
     /** Let agents make music (make_music, and speak's music), or stop them. */
     setMusic: (on: boolean): Promise<void> => invoke('music:set', on),
 
-    /** The voices agents speak with (the speak tool), run on this Mac (main/speech). */
+    /** The voice agents speak with (the speak tool), run on this Mac (main/speech). */
     speech: {
-      /** Turn speech on or off; on downloads Supertonic when no voice is on this Mac yet. */
+      /** Turn speech on or off; on downloads the voice when it is not on this Mac yet. */
       set: (on: boolean): Promise<void> => invoke('speech:set', on),
-      /** Turn a voice on or off; a downloaded one stays on this Mac. */
-      setVoiceOn: (model: VoiceModelId, on: boolean): Promise<void> =>
-        invoke('speech:setVoiceOn', model, on),
-      /** Pick the voice that speaks Arabic, or the one for every other language. */
-      setVoiceFor: (which: 'arabic' | 'other', model: VoiceModelId): Promise<void> =>
-        invoke('speech:setVoiceFor', which, model),
-      /** Let chats speak with Supertonic, or with the voice picked per language; videos keep that one. */
-      setSupertonicInChats: (on: boolean): Promise<void> =>
-        invoke('speech:setSupertonicInChats', on),
-      /** Make VoxCPM2's voice from a description; resolves once it is made. */
-      makeVoice: (description: string): Promise<void> => invoke('speech:makeVoice', description),
-      /** Say a sample, to hear a voice: the one Settings picks for the language, or `model`. */
-      sample: (text: string, language: string, model?: VoiceModelId): Promise<void> =>
-        invoke('speech:sample', text, language, model),
+      /** Say a sample, to hear the voice. */
+      sample: (text: string, language: string): Promise<void> =>
+        invoke('speech:sample', text, language),
       /** Stop what a chat says; every chat when undefined. */
       stop: (chatId?: string): Promise<void> => invoke('speech:stop', chatId),
       /** A piece of a spoken message, to play. */

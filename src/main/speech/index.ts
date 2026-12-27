@@ -1,36 +1,23 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
-import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type {
-  Downloads,
-  DownloadStatus,
-  SpokenAudio,
-  SpeechStop,
-  VoiceModelId
-} from '../../shared/types'
+import type { Downloads, DownloadStatus, SpokenAudio, SpeechStop } from '../../shared/types'
 import { Package } from '../downloads'
 import { AudioCpp, readWav, type ServerModel } from './audiocpp'
-import { chunks, type Language } from './supertonic'
+import type { Language } from './supertonic'
 import type { FromWorker, ToWorker } from './worker'
 
 /**
- * The voices agents speak with (the speak tool, chats-mcp.ts), and the music
- * they make for videos, all made on this Mac:
+ * The voice agents speak with (the speak tool, chats-mcp.ts), and the music
+ * they make for videos, both made on this Mac:
  *
  * - Supertonic 3 with its M3 voice: fast, in 31 languages, the same tone
  *   whatever is said. It runs in a process of its own (worker.ts).
- * - VoxCPM2: natural, and it speaks in the mood a message asks for, in 30
- *   languages; a little slower than speech on an M4. It speaks in one voice
- *   made once from a description (makeVoice), so every message sounds like
- *   the same person.
  * - Stable Audio 3 Small Music, which makes music from a description: for
- *   videos, and played with a message, like a drum roll before the news.
+ *   videos, and played with a message, like a drum roll before the news. It
+ *   runs on audio.cpp (audiocpp.ts).
  *
- * VoxCPM2 and Stable Audio run on audio.cpp (audiocpp.ts). The user downloads
- * each in Settings, turns the voices on or off, and picks which voice speaks
- * Arabic and which every other language, and whether chats speak with
- * Supertonic instead, which starts at once; videos keep the picked voice. Every file comes from one pinned
+ * The user downloads each in Settings. Every file comes from one pinned
  * revision and is checked against its SHA-256 (downloads.ts).
  */
 
@@ -70,15 +57,9 @@ const AUDIOCPP =
         archive: { kind: 'tar' as const, unpacked: 'audiocpp_server' }
       }
 
-/** audio.cpp's own GGUF conversions of the models, at one revision. */
+/** audio.cpp's own GGUF conversion of the music model, at one revision. */
 const GGUF =
   'https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/73ce4162f6cce370dd533c6782b772135c1b2a8e'
-const VOXCPM2 = {
-  url: `${GGUF}/VoxCPM2-GGUF/voxcpm2-q8_0.gguf`,
-  path: 'voxcpm2-q8_0.gguf',
-  size: 2955007488,
-  sha256: '8df1faf274e1bdeedef1fd9ddd6aba6632536f66f2e080991d2352af35ceef72'
-}
 const MUSIC = {
   url: `${GGUF}/Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf`,
   path: 'stable-audio-3-small-music-q8_0.gguf',
@@ -86,57 +67,22 @@ const MUSIC = {
   sha256: 'a6d9176e11b857409b28cf5a69f4fefd8f3e61907b3b10d867f1f4c0a7eb9418'
 }
 
-/** The languages VoxCPM2 speaks, of the ones the speak tool takes. */
-const VOXCPM2_LANGUAGES = new Set<Language>([
-  'ar', 'da', 'de', 'el', 'en', 'es', 'fi', 'fr', 'hi', 'id', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'sv', 'tr', 'vi'
-]) // prettier-ignore
-
-/** VoxCPM2 speaks a sentence at a time (short ones together), so the first is heard soon. */
-const VOXCPM2_CHUNK = 60
-
-/** The voice VoxCPM2 speaks in until the user or an agent describes another. */
-export const DEFAULT_VOICE_DESCRIPTION =
-  'A warm, friendly man in his thirties with a clear, natural voice'
-/** What the made voice says, the recording every message copies the voice from. */
-const VOICE_TEXT =
-  "Hi there. I'm the voice your agents speak with. I'll tell you when something is done, when I need your answer, and what I found along the way."
-/** One seed for every voice made, so a description makes the same voice each time. */
-const VOICE_SEED = 1234
-
 /** Music agents make is at most this long, in seconds. */
 export const MAX_MUSIC_SECONDS = 120
 
 /** Supertonic's engine process ends after this long without speaking. */
 const IDLE_MS = 5 * 60_000
 
-/** What the speech module downloads: the voices and the music model. */
-export type SpeechDownload = 'supertonic' | 'voxcpm2' | 'music'
+/** What the speech module downloads: the voice and the music model. */
+export type SpeechDownload = 'supertonic' | 'music'
 
-/** What Settings has for the voices (store.ts). */
-export interface VoiceSettings {
-  /** Speech is on at all. */
-  on: boolean
-  off: VoiceModelId[]
-  voiceFor: { arabic?: VoiceModelId; other?: VoiceModelId }
-  /** Chats speak with Supertonic, which starts at once; videos and saved files keep voiceFor's voice. */
-  supertonicInChats: boolean
-  description?: string
-}
-
-/** Which voice says a message, beyond its language. */
-export interface VoiceChoice {
-  /** The voice to say it with instead of Settings', for samples. */
-  model?: VoiceModelId
-  /** It is said into a video being recorded, so it keeps the voice Settings picks per language. */
-  recorded?: boolean
-}
+/** VoxCPM2, a second voice until 1.4.55: its 3 GB, and the voice it made, still on disk. */
+const RETIRED = ['downloads/voxcpm2', 'speech/voxcpm2-voice']
 
 /** How a message is said, beyond its words. */
 export interface Delivery {
   /** How fast, 0.7 to 1.5; 1 when missing. */
   pace?: number
-  /** The mood to say it in, like "excited" or "calm and reassuring"; VoxCPM2 only. */
-  mood?: string
   /** Music made for it and played with it, out loud only. */
   music?: MessageMusic
 }
@@ -170,7 +116,6 @@ interface Job {
   text: string
   lang: Language
   delivery: Delivery
-  model: VoiceModelId
   /** For a file: the pieces so far, and what to tell when it is whole or failed. */
   file?: {
     pieces: Float32Array[]
@@ -192,19 +137,15 @@ export class Speech {
   private readonly packages = {
     // Where the first version kept it, so a voice downloaded then is still there.
     supertonic: new Package('speech/supertonic-3', SUPERTONIC_FILES, 'The voice', this.emit),
-    voxcpm2: new Package('downloads/voxcpm2', [VOXCPM2], 'VoxCPM2', this.emit, [this.engine]),
     music: new Package('downloads/stable-audio-3-small-music', [MUSIC], 'The music model', this.emit, [this.engine])
   } // prettier-ignore
   private readonly audiocpp = new AudioCpp(this.engine, () => this.serverModels())
-  /** VoxCPM2's voice: the recording it copies and what it says, made from a description. */
-  private readonly voiceDir: string
-  private making?: Promise<void>
 
   private worker?: UtilityProcess
   private workerFailure?: string
   private idleTimer?: ReturnType<typeof setTimeout>
 
-  /** Messages waiting to be made, in order; one is made at a time, whatever its voice. */
+  /** Messages waiting to be made, in order; one is made at a time. */
   private readonly queue: Job[] = []
   /** The one being made, how to stop making it, and Supertonic's process making it. */
   private current?: {
@@ -222,20 +163,28 @@ export class Speech {
   >()
 
   constructor(
-    userData: string,
-    private readonly settings: () => VoiceSettings,
+    private readonly userData: string,
+    /** Speech is on in Settings. */
+    private readonly on: () => boolean,
     private readonly events: {
       /** What is downloaded changed, or a download moved on. */
       downloads(): void
-      /** VoxCPM2's voice was made from a new description. */
-      described(description: string): void
       /** Play a piece of a message; false when there is nowhere to play it. */
       audio(audio: SpokenAudio): boolean
       /** Stop playing a message, or what a chat said, or everything. */
       stop(which: SpeechStop): void
     }
-  ) {
-    this.voiceDir = join(userData, 'speech', 'voxcpm2-voice')
+  ) {}
+
+  /** Delete what earlier versions downloaded and this one does not use. */
+  async removeRetired(): Promise<void> {
+    for (const folder of RETIRED) {
+      await rm(join(this.userData, folder), { recursive: true, force: true })
+    }
+    // The engine came with that voice too: without the music model, nothing needs it.
+    if (!this.packages.music.own() && this.packages.music.status().state !== 'downloading') {
+      await this.engine.remove()
+    }
   }
 
   downloads(): Omit<Downloads, 'ffmpeg'> {
@@ -246,7 +195,7 @@ export class Speech {
         ? { state: 'failed' as const, message: this.workerFailure, total: s.total }
         : s
     }
-    return { supertonic: status('supertonic'), voxcpm2: status('voxcpm2'), music: status('music') }
+    return { supertonic: status('supertonic'), music: status('music') }
   }
 
   /** Download one of the models; resolves when done, failed or cancelled. */
@@ -260,43 +209,24 @@ export class Speech {
   }
 
   /**
-   * Delete a model, to free its space; the audio engine goes too once no
-   * model needs it. A server still running the other model goes on, and is
-   * started again without this one at its next request.
+   * Delete a model, to free its space; the audio engine goes with the music
+   * model, which alone needs it.
    */
   async remove(id: SpeechDownload): Promise<void> {
     if (id === 'supertonic') {
       this.stopWorker()
       this.workerFailure = undefined
     }
-    if (id === 'voxcpm2') await rm(this.voiceDir, { recursive: true, force: true })
     await this.packages[id].remove()
-    if (!this.packages.voxcpm2.own() && !this.packages.music.own()) {
+    if (id === 'music') {
       this.audiocpp.stop()
       await this.engine.remove()
     }
   }
 
-  /** The voices that can speak now: on this Mac, and on in Settings. */
-  private usable(): VoiceModelId[] {
-    const { on, off } = this.settings()
-    if (!on) return []
-    return (['supertonic', 'voxcpm2'] as const).filter(
-      (id) =>
-        !off.includes(id) &&
-        this.packages[id].ready() &&
-        !(id === 'supertonic' && this.workerFailure)
-    )
-  }
-
-  /** Whether agents can speak now: speech is on and a voice is on this Mac. */
+  /** Whether agents can speak now: speech is on and the voice is on this Mac. */
   offered(): boolean {
-    return this.usable().length > 0
-  }
-
-  /** Whether VoxCPM2 speaks now, so moods and set_voice mean something. */
-  natural(): boolean {
-    return this.usable().includes('voxcpm2')
+    return this.on() && this.packages.supertonic.ready() && !this.workerFailure
   }
 
   /** Whether agents can make music now. */
@@ -304,49 +234,20 @@ export class Speech {
     return this.packages.music.ready()
   }
 
-  /**
-   * The voice that says something in a language: `model`, else Supertonic for
-   * what a chat says live while Settings asks for it, else the one Settings
-   * picks for the language; one that can when that one cannot.
-   */
-  private voiceFor(
-    lang: Language,
-    { model, live }: { model?: VoiceModelId; live: boolean }
-  ): VoiceModelId {
-    const usable = this.usable()
-    const { voiceFor, supertonicInChats } = this.settings()
-    const picked =
-      model ??
-      (live && supertonicInChats
-        ? 'supertonic'
-        : lang === 'ar'
-          ? voiceFor.arabic
-          : voiceFor.other) ??
-      'supertonic'
-    const speaks = (id: VoiceModelId): boolean => id === 'supertonic' || VOXCPM2_LANGUAGES.has(lang)
-    const choice = [picked, ...usable].find((id) => usable.includes(id) && speaks(id))
-    if (!choice) {
-      throw new Error(
-        usable.length
-          ? `No voice that is on speaks this language (${lang}).`
-          : 'No voice is on. The user can download one and turn it on in Settings.'
-      )
+  /** Throws why a text cannot be said, if it cannot. */
+  private check(text: string): void {
+    if (!text.trim()) throw new Error('There is nothing to say: the text is empty.')
+    if (!this.offered()) {
+      throw new Error('No voice is on. The user can download one and turn it on in Settings.')
     }
-    return choice
   }
 
   /**
    * Say a message out loud, after what is playing already. Throws why it
    * cannot be said.
    */
-  speak(
-    chatId: string | undefined,
-    text: string,
-    lang: Language,
-    delivery: Delivery = {},
-    { model, recorded = false }: VoiceChoice = {}
-  ): Spoken {
-    if (!text.trim()) throw new Error('There is nothing to say: the text is empty.')
+  speak(chatId: string | undefined, text: string, lang: Language, delivery: Delivery = {}): Spoken {
+    this.check(text)
     if (delivery.music && !this.packages.music.ready()) {
       throw new Error('The music model is not on this Mac. The user can download it in Settings.')
     }
@@ -355,8 +256,7 @@ export class Speech {
       chatId,
       text,
       lang,
-      delivery,
-      model: this.voiceFor(lang, { model, live: !recorded })
+      delivery
     }
     let begin: (begun: boolean) => void = () => undefined
     let end: () => void = () => undefined
@@ -377,9 +277,7 @@ export class Speech {
     lang: Language,
     delivery: Omit<Delivery, 'music'> = {}
   ): Promise<number> {
-    if (!text.trim()) throw new Error('There is nothing to say: the text is empty.')
-    // A file is for a video or audio of the agent's own, so it keeps the voice Settings picks.
-    const model = this.voiceFor(lang, { live: false })
+    this.check(text)
     const { samples, sampleRate } = await new Promise<{
       samples: Float32Array
       sampleRate: number
@@ -389,60 +287,11 @@ export class Speech {
         text,
         lang,
         delivery,
-        model,
         file: { pieces: [], done, fail }
       })
     )
     await writeNew(path, wav(samples, sampleRate))
     return samples.length / sampleRate
-  }
-
-  /**
-   * Make VoxCPM2's voice from a description, for every message from now on;
-   * resolves once it is made. Throws why it cannot be.
-   */
-  async makeVoice(description: string): Promise<void> {
-    const wanted = description.trim()
-    if (!wanted) throw new Error('Describe the voice: who speaks, and how they sound.')
-    if (!this.packages.voxcpm2.ready()) {
-      throw new Error('VoxCPM2 is not on this Mac. The user can download it in Settings.')
-    }
-    const previous = this.making
-    const making = (async () => {
-      await previous?.catch(() => undefined)
-      const response = await this.audiocpp.request('/v1/audio/speech', {
-        model: 'voxcpm2',
-        input: `(${wanted}) ${VOICE_TEXT}`,
-        response_format: 'wav',
-        seed: VOICE_SEED
-      })
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      readWav(bytes) // A recording it can read, or an error now rather than at every message.
-      await mkdir(this.voiceDir, { recursive: true })
-      const file = join(this.voiceDir, 'voice.wav')
-      await writeFile(`${file}.part`, bytes)
-      await rename(`${file}.part`, file)
-      await writeFile(join(this.voiceDir, 'voice.json'), JSON.stringify({ description: wanted }))
-      this.events.described(wanted)
-    })()
-    this.making = making
-    try {
-      await making
-    } finally {
-      if (this.making === making) this.making = undefined
-    }
-  }
-
-  /** The recording VoxCPM2 copies its voice from; made first when there is none for the description. */
-  private async voice(): Promise<string> {
-    await this.making?.catch(() => undefined)
-    const file = join(this.voiceDir, 'voice.wav')
-    const description = this.settings().description ?? DEFAULT_VOICE_DESCRIPTION
-    const made = await readFile(join(this.voiceDir, 'voice.json'), 'utf8')
-      .then((text) => (JSON.parse(text) as { description?: string }).description)
-      .catch(() => undefined)
-    if (!existsSync(file) || made !== description) await this.makeVoice(description)
-    return file
   }
 
   /**
@@ -532,47 +381,20 @@ export class Speech {
       if (job.delivery.music && !job.file)
         await this.playMusic(job, job.delivery.music, abort.signal)
       if (abort.signal.aborted) return
-      if (job.model === 'supertonic') {
-        this.send({
-          type: 'speak',
-          id: job.id,
-          text: job.text,
-          lang: job.lang,
-          pace: job.delivery.pace ?? 1
-        })
-        current.worker = this.worker
-        await made
-      } else {
-        await this.speakVoxcpm2(job, abort.signal)
-      }
+      this.send({
+        type: 'speak',
+        id: job.id,
+        text: job.text,
+        lang: job.lang,
+        pace: job.delivery.pace ?? 1
+      })
+      current.worker = this.worker
+      await made
     } catch (error) {
       if (!abort.signal.aborted) this.failJob(job, error as Error)
     } finally {
       this.current = undefined
       void this.next()
-    }
-  }
-
-  private async speakVoxcpm2(job: Job, signal: AbortSignal): Promise<void> {
-    const voice = await this.voice()
-    const parts = chunks(job.text, job.lang, VOXCPM2_CHUNK)
-    const style = styleOf(job.delivery)
-    for (const [index, part] of parts.entries()) {
-      if (signal.aborted) return
-      const response = await this.audiocpp.request(
-        '/v1/audio/speech',
-        {
-          model: 'voxcpm2',
-          input: style ? `(${style}) ${part}` : part,
-          voice_ref: { type: 'path', path: voice },
-          reference_text: VOICE_TEXT,
-          response_format: 'wav'
-        },
-        signal
-      )
-      const { samples, sampleRate } = readWav(new Uint8Array(await response.arrayBuffer()))
-      if (signal.aborted) return
-      this.deliver(job, samples, sampleRate, index === parts.length - 1)
     }
   }
 
@@ -679,24 +501,15 @@ export class Speech {
 
   /** The models audio.cpp runs, of the ones on this Mac. */
   private serverModels(): ServerModel[] {
-    const models: ServerModel[] = []
-    if (this.packages.voxcpm2.own()) {
-      models.push({
-        id: 'voxcpm2',
-        family: 'voxcpm2',
-        path: join(this.packages.voxcpm2.dir, VOXCPM2.path),
-        task: 'tts'
-      })
-    }
-    if (this.packages.music.own()) {
-      models.push({
+    if (!this.packages.music.own()) return []
+    return [
+      {
         id: 'music',
         family: 'stable_audio',
         path: join(this.packages.music.dir, MUSIC.path),
         task: 'gen'
-      })
-    }
-    return models
+      }
+    ]
   }
 
   private send(message: ToWorker): void {
@@ -714,7 +527,7 @@ export class Speech {
       if (this.worker === worker) this.worker = undefined
       // What it was making will not come; a message sent to a newer process goes on.
       const current = this.current
-      if (current?.job.model === 'supertonic' && current.worker === worker) {
+      if (current?.worker === worker) {
         this.failJob(current.job, new Error('the voice stopped'))
         current.done()
       }
@@ -729,7 +542,7 @@ export class Speech {
 
   private onWorker(message: FromWorker): void {
     this.keepAlive()
-    const current = this.current?.job.model === 'supertonic' ? this.current : undefined
+    const current = this.current
     if (message.type === 'audio') {
       if (current?.job.id !== message.id) return
       this.deliver(current.job, message.samples, message.sampleRate, message.last)
@@ -753,7 +566,7 @@ export class Speech {
   private keepAlive(): void {
     clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => {
-      if (this.current?.job.model === 'supertonic') this.keepAlive()
+      if (this.current) this.keepAlive()
       else this.stopWorker()
     }, IDLE_MS)
   }
@@ -764,14 +577,6 @@ export class Speech {
     this.worker = undefined
     worker?.kill()
   }
-}
-
-/** What VoxCPM2 is told about how to say a message: its mood, and its pace in words. */
-function styleOf({ mood, pace = 1 }: Delivery): string {
-  const parts = [mood?.trim().replace(/[()]/g, '')].filter(Boolean) as string[]
-  if (pace < 0.9) parts.push('speaking slowly')
-  else if (pace > 1.15) parts.push('speaking quickly')
-  return parts.join(', ')
 }
 
 /** Write a new file only, as videos are (main/recording.ts). */

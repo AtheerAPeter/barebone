@@ -7,8 +7,8 @@ import { promisify } from 'node:util'
 import type { Package } from '../downloads'
 
 /**
- * audio.cpp's server (github.com/0xShug0/audio.cpp), which runs the models
- * that are not Supertonic: VoxCPM2 and Stable Audio 3. It runs on Metal, on
+ * audio.cpp's server (github.com/0xShug0/audio.cpp), which runs the music
+ * model, Stable Audio 3. It runs on Metal, on
  * this Mac only (127.0.0.1, a free port), started at the first request and
  * stopped after a while without one, which frees the memory its models take.
  * It loads a model at its first request and keeps it loaded until it stops.
@@ -24,7 +24,7 @@ export interface ServerModel {
   id: string
   family: string
   path: string
-  task: 'tts' | 'gen'
+  task: 'gen'
 }
 
 /** The server stops after this long without a request. */

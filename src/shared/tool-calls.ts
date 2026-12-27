@@ -105,7 +105,6 @@ const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> 
     set_routine: ['Set a routine', 'Setting a routine'],
     list_routines: ['Checked the routines', 'Checking the routines'],
     cancel_routine: ['Cancelled a routine', 'Cancelling a routine'],
-    set_voice: ['Changed the voice', 'Changing the voice'],
     make_music: ['Made music', 'Making music']
   }
 }
@@ -205,7 +204,10 @@ function harnessTarget(server: Harness, name: string, input: Record<string, unkn
             start_chat: [text(input.prompt)],
             send_message: [text(input.message)],
             run_in_background: [
-              typeof input.command === 'string' ? describeCommand(input.command).target : undefined
+              text(input.purpose) ??
+                (typeof input.command === 'string'
+                  ? describeCommand(input.command).target
+                  : undefined)
             ],
             set_timer: [text(input.note)],
             create_bot: [quoted(input.name)]

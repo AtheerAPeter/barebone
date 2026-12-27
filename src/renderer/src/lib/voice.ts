@@ -18,7 +18,8 @@ const LOUD_DB = -12
 /**
  * Voice input for the composer, push to talk: hold the mic button or right ⌘
  * while speaking, and on letting go the text Whisper heard goes to `onText`.
- * A click on the button records until the next click instead. A recording
+ * A click on the button records until the next click instead, and on a touch
+ * screen that is all it does, however long the tap. A recording
  * still going when the composer goes away (another chat opened) is dropped.
  * While recording, `level` holds how loud the microphone is, 0 to 1, for
  * meters that redraw every frame without re-rendering.
@@ -27,7 +28,7 @@ export function useVoiceInput(onText: (text: string) => void): {
   state: VoiceState
   error?: string
   level: React.RefObject<number>
-  /** The mic button went down. */
+  /** The mic button went down, or was tapped: that starts, or ends, without a `release`. */
   press: () => void
   /** The mic button came up. */
   release: () => void

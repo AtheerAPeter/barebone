@@ -1747,8 +1747,8 @@ function BackgroundStrip({
       {commands.map((command) => (
         <div className="background-row" key={command.pid}>
           <TerminalIcon width={12} height={12} />
-          <span className="background-what mono" title={command.command}>
-            {command.command}
+          <span className="background-what" title={command.command}>
+            {command.purpose}
           </span>
           <span className="background-time">
             {elapsed(Math.max(0, Math.floor((now - command.started) / 1000)))}

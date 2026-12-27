@@ -202,7 +202,12 @@ export interface ChatsApi {
   message(caller: string, to: string, text: string): 'started' | 'steering'
   listChats(caller: string): ChatListing[]
   deleteStartedChat(caller: string, id: string): Promise<string>
-  runInBackground(caller: string, command: string, timeout?: number): Promise<Running>
+  runInBackground(
+    caller: string,
+    command: string,
+    purpose: string,
+    timeout?: number
+  ): Promise<Running>
   listBackground(caller: string): { commands: Running[]; timer?: Timer }
   readBackground(caller: string, pid: number): Promise<Running & { output: string }>
   stopBackground(caller: string, pid: number): Promise<Finished>
@@ -237,7 +242,6 @@ export type RoutinesApi = Pick<Routines, 'set' | 'list' | 'cancel'>
 
 export interface SpeechApi {
   on(): boolean
-  natural(): boolean
   music(): boolean
   maxMusicSeconds: number
   speak(chatId: string, text: string, language: Language, delivery?: Delivery): Spoken
@@ -248,7 +252,6 @@ export interface SpeechApi {
     delivery?: Omit<Delivery, 'music'>
   ): Promise<number>
   said(chatId: string): Promise<void>
-  makeVoice(description: string): Promise<void>
   makeMusic(path: string, description: string, seconds: number): Promise<number>
 }
 
@@ -303,7 +306,7 @@ export function offeredSpeech(): SpeechApi | undefined {
 }
 
 export function voiceTools(): string {
-  return `${speechOffered()} ${speechOffered() && speech?.natural() === true} ${speech?.music() === true}`
+  return `${speechOffered()} ${speech?.music() === true}`
 }
 
 export function thumbnailsOffered(): boolean {

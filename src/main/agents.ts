@@ -3366,7 +3366,12 @@ export class AgentManager implements ChatsApi {
    * already, as about every tool call; for the others the app asks here, as
    * for a shell command, since their own rules let MCP tools run unasked.
    */
-  async runInBackground(caller: string, command: string, timeout?: number): Promise<Running> {
+  async runInBackground(
+    caller: string,
+    command: string,
+    purpose: string,
+    timeout?: number
+  ): Promise<Running> {
     const chat = this.caller(caller)
     if (!command.trim()) throw new Error('"command" is empty.')
     await this.allowCommand(chat.id, `Run in the background: ${command}`, {
@@ -3374,15 +3379,22 @@ export class AgentManager implements ChatsApi {
       ...(timeout !== undefined ? { timeout } : {})
     })
     const cwd = store.getProject(chat.projectId).path
-    const running = await background.startBackground(chat.id, command, cwd, timeout, (finished) => {
-      this.showBackground(chat.id)
-      this.wake(
-        chat.id,
-        finishedMessage(finished),
-        { kind: 'command', command: finished.command },
-        'A background command ended'
-      )
-    })
+    const running = await background.startBackground(
+      chat.id,
+      command,
+      purpose,
+      cwd,
+      timeout,
+      (finished) => {
+        this.showBackground(chat.id)
+        this.wake(
+          chat.id,
+          finishedMessage(finished),
+          { kind: 'command', command: finished.command },
+          'A background command ended'
+        )
+      }
+    )
     this.showBackground(chat.id)
     return running
   }
@@ -3474,7 +3486,7 @@ export class AgentManager implements ChatsApi {
     if (!store.getState().chats.some((c) => c.id === chatId)) return
     const commands = background
       .listBackground(chatId)
-      .map(({ pid, command, started }) => ({ pid, command, started }))
+      .map(({ pid, command, purpose, started }) => ({ pid, command, purpose, started }))
     const timer = this.timers.get(chatId)
     store.updateChat(chatId, {
       background:

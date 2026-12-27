@@ -34,6 +34,8 @@ export interface Finished {
 /** A background command that is still running. */
 export interface Running {
   command: string
+  /** What it is for, in the agent's words for the user. */
+  purpose: string
   pid: number
   /** When it started, in ms since the epoch, and how long it has run. */
   started: number
@@ -45,6 +47,7 @@ export interface Running {
 
 interface Job {
   command: string
+  purpose: string
   pid: number
   log: string
   started: number
@@ -73,6 +76,7 @@ const running = new Map<string, Map<number, Job>>()
 export async function startBackground(
   chatId: string,
   command: string,
+  purpose: string,
   cwd: string,
   timeout: number | undefined,
   onDone: (finished: Finished) => void
@@ -101,6 +105,7 @@ export async function startBackground(
   running.set(chatId, own)
   const job: Job = {
     command,
+    purpose,
     pid,
     log,
     started,
@@ -186,6 +191,7 @@ function jobOf(chatId: string, pid: number): Job {
 function runningOf(job: Job): Running {
   return {
     command: job.command,
+    purpose: job.purpose,
     pid: job.pid,
     started: job.started,
     ms: Date.now() - job.started,

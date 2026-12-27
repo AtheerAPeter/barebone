@@ -81,6 +81,13 @@ interface ComposerProps {
   ref?: React.Ref<ComposerHandle>
 }
 
+/** A file being uploaded to the Mac. */
+interface Upload {
+  id: string
+  name: string
+  stopper: AbortController
+}
+
 /** What the composer lets ChatView do to it. */
 export interface ComposerHandle {
   /** Send one of the prompts above the composer as Enter would; what is typed stays. */
@@ -167,6 +174,7 @@ export const Composer = memo(function Composer({
 }: ComposerProps): React.JSX.Element {
   // ChatView is keyed by chat, so each chat's composer starts from its saved draft.
   const [text, setText] = useState(chat.draft ?? '')
+  const [caret, setCaret] = useState(text.length)
   // Until something is typed here, the draft follows the chat's: the one a phone kept from
   // last time (remote/kept.ts) can be an old one.
   const draft = chat.draft ?? ''
@@ -175,8 +183,8 @@ export const Composer = memo(function Composer({
   else if (followed !== undefined && draft !== followed) {
     setFollowed(draft)
     setText(draft)
+    setCaret(draft.length)
   }
-  const [caret, setCaret] = useState(text.length)
   const [menuActive, setMenuActive] = useState(0)
   /** Set when the user closes the menu with Escape, for the text and caret at that moment. */
   const [menuDismissed, setMenuDismissed] = useState<string>()
@@ -342,12 +350,20 @@ export const Composer = memo(function Composer({
     () => unsent.filter((m) => m.chatId === chat.id && m.slow),
     [unsent, chat.id]
   )
+  /** Files on their way to the Mac, through the remote link: shown at once, attached when there. */
+  const [uploads, setUploads] = useState<Upload[]>([])
+  /**
+   * The device's own file picker, through the remote link. In the page, as Safari can
+   * drop one that is not while it is open, and what was picked with it.
+   */
+  const fileInputRef = useRef<HTMLInputElement>(null)
   /** Why files could not be sent to the Mac, through the remote link. */
   const [uploadError, setUploadError] = useState<string>()
   const [dragging, setDragging] = useState(false)
 
   // While the agent works, a message steers it (see AgentManager.wait).
-  const canSend = (text.trim().length > 0 || attachments.length > 0) && status?.available !== false
+  const hasMessage = text.trim().length > 0 || attachments.length > 0 || uploads.length > 0
+  const canSend = hasMessage && uploads.length === 0 && status?.available !== false
 
   const addAttachments = (added: Attachment[]): void =>
     setAttachments((current) => [
@@ -359,11 +375,8 @@ export const Composer = memo(function Composer({
   async function attachFiles(files: FileList): Promise<void> {
     // A browser through the remote link has no paths: the files go to the Mac first.
     if (window.api.remote) {
-      try {
-        addAttachments(await Promise.all(Array.from(files).map(uploadFile)))
-      } catch (error) {
-        setUploadError((error as Error).message)
-      }
+      setUploadError(undefined)
+      await Promise.all(Array.from(files).map(upload))
       return
     }
     const added: Attachment[] = []
@@ -381,6 +394,20 @@ export const Composer = memo(function Composer({
       }
     }
     addAttachments(added)
+  }
+
+  /** Each file on its own: one that fails does not take the others with it. */
+  async function upload(file: File): Promise<void> {
+    const stopper = new AbortController()
+    const entry: Upload = { id: crypto.randomUUID(), name: file.name || 'File', stopper }
+    setUploads((current) => [...current, entry])
+    try {
+      addAttachments([await uploadFile(file, stopper.signal)])
+    } catch (error) {
+      if (!stopper.signal.aborted) setUploadError((error as Error).message)
+    } finally {
+      setUploads((current) => current.filter((u) => u !== entry))
+    }
   }
 
   /** Send what is written. `queued`: to a working chat, it follows the turn instead of steering it. */
@@ -403,19 +430,20 @@ export const Composer = memo(function Composer({
   /**
    * Put dictated text at the caret, as if typed there, with a space on each
    * side it needs one. With the chat folded away, it goes to the orb's input.
+   * On a touch screen it does not open the keyboard: the text is ready to send.
    */
   function insertSpoken(spoken: string): void {
     if (folded) return window.api.orb.draft(spoken)
-    const el = textareaRef.current
-    if (!el) return
-    const before = el.value.slice(0, el.selectionEnd)
-    const after = el.value.slice(el.selectionEnd)
+    const before = text.slice(0, caret)
+    const after = text.slice(caret)
     const inserted =
       (before && !/\s$/.test(before) ? ' ' : '') + spoken + (after && !/^\s/.test(after) ? ' ' : '')
     const position = before.length + inserted.length
     setText(before + inserted + after)
     setCaret(position)
     requestAnimationFrame(() => {
+      const el = textareaRef.current
+      if (!el || (touchScreen && document.activeElement !== el)) return
       el.focus()
       el.setSelectionRange(position, position)
     })
@@ -429,7 +457,8 @@ export const Composer = memo(function Composer({
    */
   const [wrapped, setWrapped] = useState(false)
   if (wrapped && text === '') setWrapped(false)
-  const tall = wrapped || attachments.length > 0
+  const attaching = attachments.length > 0 || uploads.length > 0
+  const tall = wrapped || attaching
 
   const composerRef = useRef<HTMLDivElement>(null)
   /** Make the field as tall as the text, and as the suggestion after it. */
@@ -741,19 +770,29 @@ export const Composer = memo(function Composer({
             className="icon-btn round"
             title="Attach files"
             onClick={async () => {
-              setUploadError(undefined)
-              try {
-                addAttachments(await window.api.pickFiles())
-              } catch (error) {
-                setUploadError((error as Error).message)
-              }
+              const input = fileInputRef.current
+              if (!input) return addAttachments(await window.api.pickFiles())
+              // Emptied, so the same photo can be picked again.
+              input.value = ''
+              input.click()
             }}
           >
             <PlusIcon width={20} height={20} />
           </button>
+          {window.api.remote && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(e) => {
+                if (e.currentTarget.files) void attachFiles(e.currentTarget.files)
+              }}
+            />
+          )}
         </div>
         <div className="composer-field">
-          {attachments.length > 0 && (
+          {attaching && (
             <div className="composer-header">
               <div className="attachments">
                 {attachments.map((a, index) => (
@@ -767,6 +806,15 @@ export const Composer = memo(function Composer({
                         setAttachments((current) => current.filter((_, i) => i !== index))
                       }
                     >
+                      <CloseIcon width={11} height={11} />
+                    </button>
+                  </span>
+                ))}
+                {uploads.map((u) => (
+                  <span className="attachment" key={u.id} role="status">
+                    <span className="spinner" aria-label="Uploading" />
+                    <span className="attachment-name">{u.name}</span>
+                    <button type="button" title="Remove" onClick={() => u.stopper.abort()}>
                       <CloseIcon width={11} height={11} />
                     </button>
                   </span>
@@ -885,21 +933,26 @@ export const Composer = memo(function Composer({
             className={`icon-btn round voice-button${voice.state === 'recording' ? ' recording' : ''}`}
             title={
               voice.state === 'recording'
-                ? 'Recording: let go, or click, to finish'
+                ? touchScreen
+                  ? 'Recording: tap to finish'
+                  : 'Recording: let go, or click, to finish'
                 : voice.state === 'transcribing'
                   ? 'Writing out…'
-                  : `Hold to talk (or hold ${TALK_KEY}), or click to start and stop`
+                  : touchScreen
+                    ? 'Tap to talk'
+                    : `Hold to talk (or hold ${TALK_KEY}), or click to start and stop`
             }
             disabled={voice.state === 'transcribing'}
             onPointerDown={(e) => {
-              if (e.button !== 0) return
+              // A finger only taps (onClick): one tap starts, the next ends.
+              if (touchScreen || e.button !== 0) return
               // The release comes here even when the pointer has left the button.
               e.currentTarget.setPointerCapture(e.pointerId)
               voice.press()
             }}
             onPointerUp={voice.release}
-            // Enter or Space on the focused button: a click, with no pointer.
-            onClick={(e) => e.detail === 0 && voice.press()}
+            // A tap, or Enter or Space on the focused button: a click with no pointer.
+            onClick={(e) => (touchScreen || e.detail === 0) && voice.press()}
           >
             {voice.state === 'transcribing' ? (
               <span className="spinner" />
@@ -910,7 +963,7 @@ export const Composer = memo(function Composer({
             )}
           </button>
         </div>
-        {chat.running && !canSend ? (
+        {chat.running && !hasMessage ? (
           <button
             className="send-button stop"
             title="Stop (Esc)"
@@ -921,7 +974,7 @@ export const Composer = memo(function Composer({
         ) : (
           <button
             className="send-button"
-            title="Send (Enter)"
+            title={uploads.length > 0 ? 'Uploading…' : 'Send (Enter)'}
             disabled={!canSend}
             onClick={() => submit()}
           >

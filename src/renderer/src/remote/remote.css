@@ -2212,7 +2212,20 @@ html.remote .remote-browser.wide .rb-notice {
    */
   html.remote .composer-settings {
     justify-content: space-between;
-    padding-inline: 0;
+    padding: 0;
+  }
+
+  /* What went wrong is read whole, on a line of its own over the buttons. */
+  html.remote .composer-settings:has(> .composer-error) {
+    flex-wrap: wrap;
+  }
+
+  html.remote .composer-settings > .composer-error {
+    order: -1;
+    flex: 0 0 100%;
+    max-width: none;
+    padding: 8px 12px 0;
+    white-space: normal;
   }
 
   html.remote .composer-settings > .icon-btn,
@@ -2221,14 +2234,19 @@ html.remote .remote-browser.wide .rb-notice {
     border-radius: var(--radius-pill);
   }
 
+  /* Only the model's name to the eye, and 44px tall to the finger. */
   html.remote .settings-summary {
     flex: 0 1 auto;
-    padding: 0 18px;
-    background: var(--composer);
+    /* Room for the 44px button on each side, also where the row wraps. */
+    max-width: calc(100% - 96px);
+    gap: 6px;
+    font-size: 14px;
+    font-weight: 500;
   }
 
   html.remote .settings-summary:active {
-    background-color: var(--latch);
+    background: none;
+    opacity: 0.6;
   }
 
   html.remote .composer-settings .icon-btn,

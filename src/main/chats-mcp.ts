@@ -111,15 +111,6 @@ const musicArg = z
     "Music made on the user's Mac and played with what you say; it takes a few seconds to make"
   )
 
-/** The mood to say something in, while VoxCPM2 speaks. */
-export const moodArg = z
-  .string()
-  .max(120)
-  .optional()
-  .describe(
-    'The mood and manner to say it in, in a few English words: "excited", "calm and reassuring", "proud, upbeat", "serious and quiet", "whispering". Match what you say: good news sounds glad, a problem sounds calm and steady. Left out, it sounds friendly and natural'
-  )
-
 const agentLabel = (agent: AgentId): string => AGENTS.find((a) => a.id === agent)?.label ?? agent
 
 /** A model or provider as list_models names it: its id, and its name when that differs. */
@@ -592,6 +583,13 @@ export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
         "Run a shell command in the project folder in the background, and be woken when it ends: a download, an install, a long build or test run, or a server that keeps running (a dev server, a watcher). A command that ends within a couple of minutes is better run with your own shell tool, which waits for it and gives you its output in this turn. Use it instead of your own shell's background mode or &: those cannot wake this chat, and cannot be checked on or stopped with these tools. It returns at once with the command's process ID. When the command ends, this chat gets a message with its exit code and the end of its output, as a new turn or at the next step of the current one. So for a command whose result you need, end your turn after starting it, without waiting or polling. read_background shows its output so far and stop_background stops it. Background commands stop when the app quits.",
       inputSchema: {
         command: z.string().describe('The bash command to run'),
+        purpose: z
+          .string()
+          .trim()
+          .min(1)
+          .describe(
+            'What it is for, shown to the user while it runs: a few plain words in their language that say what they get from it, not the command, like "Building the Mac app" or "Preview of the new sidebar"'
+          ),
         timeout: z
           .number()
           .positive()
@@ -602,8 +600,8 @@ export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
         ...chatArg
       }
     },
-    async ({ command, timeout, chat }) => {
-      const { pid, log } = await chats.runInBackground(chatForKey(chat), command, timeout)
+    async ({ command, purpose, timeout, chat }) => {
+      const { pid, log } = await chats.runInBackground(chatForKey(chat), command, purpose, timeout)
       return text(
         `Started in the background (process ${pid}). Its output goes to ${log}. This chat is woken with the result when it ends, so if you need its result, end your turn now.`
       )
@@ -830,7 +828,6 @@ export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
           text: z.string().describe('What to say: plain spoken sentences'),
           language: languageArg,
           pace: paceArg,
-          ...(voice.natural() ? { mood: moodArg } : {}),
           ...(music ? { music: musicArg } : {}),
           path: z
             .string()
@@ -841,12 +838,11 @@ export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
           ...chatArg
         }
       },
-      async ({ text: said, language, pace, mood, music, path, chat }) => {
+      async ({ text: said, language, pace, music, path, chat }) => {
         const caller = chatForKey(chat)
-        const delivery = { pace, mood }
         if (path === undefined) {
           voice.speak(caller, said, language, {
-            ...delivery,
+            pace,
             ...(music
               ? {
                   music: {
@@ -872,34 +868,10 @@ export async function buildChatsServer(chats: ChatsApi): Promise<McpServer> {
             `The speech is saved as a WAV file: "path" must end in .wav, not ${path}.`
           )
         }
-        const seconds = await voice.save(path, said, language, delivery)
+        const seconds = await voice.save(path, said, language, { pace })
         return text(`Saved ${seconds.toFixed(1)}s of speech to ${path}.`)
       }
     )
-
-    if (voice.natural()) {
-      server.registerTool(
-        'set_voice',
-        {
-          description:
-            "Change the voice you speak with, for every chat from now on, when the user asks for another voice or a video needs one that fits: say who speaks and how they sound. The new voice is made on the user's Mac in about ten seconds. Moods (speak's mood) change how it speaks each time; this changes who speaks.",
-          inputSchema: {
-            description: z
-              .string()
-              .min(3)
-              .max(300)
-              .describe(
-                'The voice in English: who it is and how it sounds, like "A cheerful young woman with a bright, clear voice" or "A deep, calm male narrator, like a documentary"'
-              ),
-            ...chatArg
-          }
-        },
-        async ({ description }) => {
-          await voice.makeVoice(description)
-          return text(`The voice is now: ${description}. Every chat speaks with it from now on.`)
-        }
-      )
-    }
   }
 
   if (speech?.music()) {

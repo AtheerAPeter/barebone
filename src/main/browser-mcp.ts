@@ -8,7 +8,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { sendGate } from './approvals'
 import { normalizeUrl, type BuiltinBrowser, type ChatPage, type PageDialog } from './browser'
-import { languageArg, moodArg, paceArg } from './chats-mcp'
+import { languageArg, paceArg } from './chats-mcp'
 import {
   BROWSER_GUIDANCE,
   BROWSER_SERVER as SERVER_NAME,
@@ -345,19 +345,16 @@ const narrations = new Map<string, Promise<void>>()
 const AFTER_TELLING_MS = 800
 
 /** What the voice says with a step, as show_step takes it. */
-const sayFields = {
-  text: z
-    .string()
-    .describe(
-      'One to three plain spoken sentences, in the language you write to the user in; never code, paths or URLs'
-    ),
-  language: languageArg,
-  pace: paceArg
-}
-const sayArg = z.object(sayFields).optional().describe('What the voice says as the step shows')
-/** The same, with a mood, while the voice takes one (VoxCPM2). */
-const sayWithMoodArg = z
-  .object({ ...sayFields, mood: moodArg })
+const sayArg = z
+  .object({
+    text: z
+      .string()
+      .describe(
+        'One to three plain spoken sentences, in the language you write to the user in; never code, paths or URLs'
+      ),
+    language: languageArg,
+    pace: paceArg
+  })
   .optional()
   .describe('What the voice says as the step shows')
 
@@ -1466,7 +1463,7 @@ export async function buildServer(
               'What matters on the page: usually a few, such as a box around an area or an arrow to something small'
             ),
           // Only while the voice is offered, as the speak tool is.
-          ...(speechOffered() ? { say: offeredSpeech()?.natural() ? sayWithMoodArg : sayArg } : {}),
+          ...(speechOffered() ? { say: sayArg } : {}),
           ...pageArgs
         }
       },
@@ -1482,10 +1479,7 @@ export async function buildServer(
             // Its voice comes after what is being said already, as a step without one does.
             const spoken =
               say && voice
-                ? voice.speak(chatId, say.text, say.language, {
-                    pace: say.pace,
-                    mood: 'mood' in say ? (say.mood as string | undefined) : undefined
-                  })
+                ? voice.speak(chatId, say.text, say.language, { pace: say.pace })
                 : undefined
             let heard: boolean | undefined
             if (spoken) {

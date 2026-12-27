@@ -25,8 +25,7 @@ import {
   type Project,
   type Prompt,
   type SavedTabs,
-  type Theme,
-  type VoiceModelId
+  type Theme
 } from '../shared/types'
 import { cleanStoredOutput } from './tool-output'
 import { chatPreview } from './preview'
@@ -232,6 +231,10 @@ function withProfiles(
   const { browserTabs, ...rest } = saved
   // The profile every window showed, saved before each window picked its own.
   delete rest.profileId
+  // Which of two voices spoke, saved while there were two (main/speech, RETIRED).
+  for (const key of ['voicesOff', 'voiceFor', 'supertonicInChats', 'voiceDescription']) {
+    delete (rest as Record<string, unknown>)[key]
+  }
   const profiles: Profile[] = saved.profiles?.length
     ? saved.profiles
     : [{ id: DEFAULT_PROFILE, name: 'Default', createdAt: Date.now(), browserTabs }]
@@ -505,33 +508,6 @@ export function setSpeech(on: boolean): void {
 
 export function speechOn(): boolean {
   return ensureState().speech !== false
-}
-
-/** Turn a voice model on or off; a downloaded one stays on this Mac. */
-export function setVoiceOn(model: VoiceModelId, on: boolean): void {
-  const state = ensureState()
-  const off = (state.voicesOff ?? []).filter((id) => id !== model)
-  state.voicesOff = on ? (off.length ? off : undefined) : [...off, model]
-  markStateDirty()
-}
-
-/** Pick the voice model that speaks Arabic, or the one for every other language. */
-export function setVoiceFor(which: 'arabic' | 'other', model: VoiceModelId): void {
-  const state = ensureState()
-  state.voiceFor = { ...state.voiceFor, [which]: model }
-  markStateDirty()
-}
-
-/** Let chats speak with Supertonic whatever voiceFor picks; videos keep voiceFor's voice. */
-export function setSupertonicInChats(on: boolean): void {
-  ensureState().supertonicInChats = on || undefined
-  markStateDirty()
-}
-
-/** How VoxCPM2's voice sounds, once made from this description. */
-export function setVoiceDescription(description: string): void {
-  ensureState().voiceDescription = description
-  markStateDirty()
 }
 
 /** Turn music on or off: make_music, and the music speak plays with a message. */

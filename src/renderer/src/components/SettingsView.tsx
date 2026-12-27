@@ -7,11 +7,11 @@ import {
   type Downloads,
   type DownloadStatus,
   type MobileToolCheck,
-  type TelegramStatus,
-  type VoiceModelId
+  type TelegramStatus
 } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { isMac, TALK_KEY } from '../lib/platform'
+import { touchScreen } from '../lib/touch'
 import { useRemoteStatus } from '../lib/remote'
 import { useTelegramStatus } from '../lib/telegram'
 import { useLook } from '../lib/look'
@@ -105,7 +105,6 @@ export function SettingsView({
   codeTours,
   mobile,
   speech,
-  voices,
   music,
   profiles,
   onProvidersChange,
@@ -118,7 +117,6 @@ export function SettingsView({
   codeTours: boolean
   mobile: boolean
   speech: boolean
-  voices: Voices
   music: boolean
   profiles: Profile[]
   onProvidersChange: () => void
@@ -325,7 +323,7 @@ export function SettingsView({
       id: 'voice',
       group: 'Voice',
       name: 'Dictation',
-      summary: `Hold ${TALK_KEY} or the mic to dictate; Whisper on Groq writes it out.`,
+      summary: `${touchScreen ? 'Tap' : `Hold ${TALK_KEY} or`} the mic to dictate; Whisper on Groq writes it out.`,
       keywords: 'speech to text dictate microphone whisper groq language arabic',
       icon: <MicIcon />,
       control: (
@@ -343,10 +341,10 @@ export function SettingsView({
       name: 'Spoken replies',
       summary: 'Agents can say things out loud in a natural voice on this Mac.',
       keywords:
-        'voice speak out loud supertonic voxcpm audio language arabic german model download samples',
+        'voice speak out loud supertonic audio language arabic german model download samples',
       icon: <SpeakerIcon />,
       control: onOff('speech', 'Spoken replies', speech, window.api.speech.set),
-      detail: <VoicesBody on={speech} voices={voices} downloads={downloads} />
+      detail: <VoiceBody on={speech} status={downloads?.supertonic} />
     },
     {
       id: 'music',
@@ -722,23 +720,6 @@ function InstructionsForm({ saved }: { saved: string }): React.JSX.Element {
   )
 }
 
-/** What Settings has for the voices: the ones turned off, and which speaks what. */
-export interface Voices {
-  off: VoiceModelId[]
-  voiceFor: { arabic?: VoiceModelId; other?: VoiceModelId }
-  supertonicInChats: boolean
-  description?: string
-}
-
-/** The voices, as Settings lists them. */
-const VOICES: { id: VoiceModelId; name: string; about: string }[] = [
-  { id: 'supertonic', name: 'Supertonic 3', about: 'Fast, one tone' },
-  { id: 'voxcpm2', name: 'VoxCPM2', about: 'Natural, with moods' }
-]
-
-/** The voice VoxCPM2 speaks in until another is described (main/speech). */
-const DEFAULT_VOICE = 'A warm, friendly man in his thirties with a clear, natural voice'
-
 /** What the samples say. */
 const SAMPLES = [
   {
@@ -842,135 +823,43 @@ function DownloadBody({
   )
 }
 
-/**
- * The voices under Spoken replies, a line each: its download, its samples and
- * its switch. Then which one speaks Arabic and which every other language,
- * and the voice VoxCPM2 speaks in, made from a description.
- */
-function VoicesBody({
+/** The voice under Spoken replies: its download, and its samples once it can speak. */
+function VoiceBody({
   on,
-  voices,
-  downloads
+  status
 }: {
   on: boolean
-  voices: Voices
-  downloads: Downloads | undefined
-}): React.JSX.Element | null {
+  status: DownloadStatus | undefined
+}): React.JSX.Element {
   const [error, run] = useAction()
-  if (!downloads) return null
-  const usable = (id: VoiceModelId): boolean =>
-    on && downloads[id].state === 'ready' && !voices.off.includes(id)
-  const picked = (which: 'arabic' | 'other'): VoiceModelId => voices.voiceFor[which] ?? 'supertonic'
-
   return (
     <>
-      {VOICES.map((voice) => (
-        <SubSetting key={voice.id} name={voice.name} note={sized(voice.about, downloads[voice.id])}>
-          <DownloadBody
-            id={voice.id}
-            what={voice.name}
-            status={downloads[voice.id]}
-            ready={
-              usable(voice.id) &&
-              SAMPLES.map((sample) => (
-                <button
-                  key={sample.language}
-                  type="button"
-                  className="label-btn"
-                  aria-label={`Hear ${voice.name} in ${sample.name}`}
-                  onClick={() =>
-                    void run(() => window.api.speech.sample(sample.text, sample.language, voice.id))
-                  }
-                >
-                  <PlayIcon />
-                  {sample.name}
-                </button>
-              ))
-            }
-          />
-          {downloads[voice.id].state === 'ready' && (
-            <Switch
-              label={voice.name}
-              on={!voices.off.includes(voice.id)}
-              onChange={(value) => void run(() => window.api.speech.setVoiceOn(voice.id, value))}
-            />
-          )}
-        </SubSetting>
-      ))}
-      {usable('voxcpm2') && (
-        // An agent can change the voice too (set_voice): the field starts anew then.
-        <VoiceDescription
-          key={voices.description ?? DEFAULT_VOICE}
-          description={voices.description ?? DEFAULT_VOICE}
-        />
-      )}
-      {(['arabic', 'other'] as const).map((which) => (
-        <SubSetting
-          key={which}
-          name={which === 'arabic' ? 'Voice for Arabic' : 'Voice for other languages'}
-        >
-          <div className="segmented">
-            {VOICES.map((voice) => (
+      <SubSetting name="Supertonic 3" note={sized('Runs on this Mac', status)}>
+        <DownloadBody
+          id="supertonic"
+          what="the voice"
+          status={status}
+          ready={
+            on &&
+            SAMPLES.map((sample) => (
               <button
-                key={voice.id}
+                key={sample.language}
                 type="button"
-                className={picked(which) === voice.id ? 'on' : ''}
-                disabled={!usable(voice.id)}
-                onClick={() => void run(() => window.api.speech.setVoiceFor(which, voice.id))}
+                className="label-btn"
+                aria-label={`Hear the voice in ${sample.name}`}
+                onClick={() =>
+                  void run(() => window.api.speech.sample(sample.text, sample.language))
+                }
               >
-                {voice.name}
+                <PlayIcon />
+                {sample.name}
               </button>
-            ))}
-          </div>
-        </SubSetting>
-      ))}
-      {usable('supertonic') && usable('voxcpm2') && (
-        <SubSetting name="Supertonic in chats" note="Starts at once. Videos keep the voices above">
-          <Switch
-            label="Supertonic in chats"
-            on={voices.supertonicInChats}
-            onChange={(value) => void run(() => window.api.speech.setSupertonicInChats(value))}
-          />
-        </SubSetting>
-      )}
+            ))
+          }
+        />
+      </SubSetting>
       {error && <div className="msg-error">{error}</div>}
     </>
-  )
-}
-
-/** The voice VoxCPM2 speaks in: a description, made into a voice on this Mac. */
-function VoiceDescription({ description }: { description: string }): React.JSX.Element {
-  const [text, setText] = useState(description)
-  const [making, setMaking] = useState(false)
-  const [error, run] = useAction()
-
-  return (
-    <form
-      className="setting-sub setting-sub-stack"
-      onSubmit={(e) => {
-        e.preventDefault()
-        setMaking(true)
-        void run(() => window.api.speech.makeVoice(text)).finally(() => setMaking(false))
-      }}
-    >
-      <label className="setting-sub-name" htmlFor="voice-description">
-        VoxCPM2’s voice
-      </label>
-      <div className="settings-row">
-        <input
-          id="voice-description"
-          value={text}
-          placeholder={DEFAULT_VOICE}
-          onChange={(e) => setText(e.target.value)}
-        />
-        {text.trim() && text.trim() !== description && (
-          <button type="submit" className="btn primary" disabled={making}>
-            {making ? 'Making it…' : 'Make this voice'}
-          </button>
-        )}
-      </div>
-      {error && <div className="msg-error">{error}</div>}
-    </form>
   )
 }
 
