@@ -18,7 +18,7 @@ Both live in Barebone's `look` folder, which is `~/Library/Application Support/B
 2. Read the files as they are. The user may have a look already, and you keep what they asked for before unless they say otherwise. Put a short comment above each block saying what it does (`/* Sidebar on the right */`), so the next change can find it.
 3. Make the change with your file tools. Change tokens first (see below), and selectors only where tokens don't reach.
 4. Call `see_app` again and look at the picture. Check the part you changed and what is around it. A change often breaks something next to it, like a bar overlapping the window's buttons or text unreadable on a new background. Fix and check again.
-5. Tell the user what you changed, which theme you checked it in (`see_app` shows the current one), and how to undo it: Settings → Custom look has a switch and a Reset button, which moves the files to the Trash, and View → Custom Look in the menu bar turns the look off even when the page is broken.
+5. Tell the user what you changed, which theme you checked it in (`see_app` shows the current one), and how to undo it: Settings → Its clothes has a switch and a Reset button, which moves the files to the Trash, and View → Custom Look in the menu bar turns the look off even when the page is broken.
 
 ## Tokens
 
@@ -80,7 +80,9 @@ Things to keep in mind:
 Everything in the chat is a page element like the rest, so the same file restyles it. The main parts, to confirm with `see_app` (`part: ".chat-items"` outlines the open chat):
 
 - `.user-msg .bubble`: the user's messages (tokens `--bubble`, `--bubble-text`, `--radius-bubble`).
-- `.markdown`: the agent's replies, with ordinary `p`, `h1` to `h3`, `ul`, `a`, `code` and `pre` inside.
+- `.markdown`: the agent's replies, with ordinary `p`, `h1` to `h3`, `ul`, `a`, `code` and `pre` inside (each `pre` in a `.code-block` with its `.code-copy` button).
+- `.html-preview`: HTML the agent drew in its reply, in a frame of its own. It takes its colors and font from the tokens; its inside cannot be styled from here.
+- `.working`: the line under a chat at work, with the model's moving logo in `.working-mark`.
 - `.activity`: a group of tool calls. `.act-line` is its summary line ("Read files, ran commands"), `.call` one tool call with `.call-verb` and `.call-target`, `.shell` a command's card once opened, and `.open` marks a group or call that is expanded. `.thinking-body` is the model's thinking. To hide tool calls, hide `.activity` and `.call`, never `.ask-card`: that would hide a prompt the agent is waiting on, and the chat would look stuck.
 - `.worked-for`: the "Worked for 1m 6s" line between a finished turn's work and its answer.
 - `.answer-actions`: the buttons under a reply.
@@ -94,21 +96,19 @@ Code in replies is colored word by word by the syntax theme, through `--shiki-li
 
 ### Icons
 
-Most icons are Tabler SVGs drawn in `currentColor`, each with the classes `tabler-icon tabler-icon-<name>`, like `.tabler-icon-settings` or `.tabler-icon-git-branch`. `see_app`'s outline shows each one's name. Recolor one with `color`, resize it with `width` and `height`, and thicken its lines with `stroke-width`. To swap one for another shape, hide its paths and draw the new shape as a mask:
+The icons are Barebone's own SVGs drawn in `currentColor`, each with the classes `bb-icon bb-icon-<name>`, like `.bb-icon-settings` or `.bb-icon-branch`. `see_app`'s outline shows each one's name. An icon has a bright part, `.icon-lit`, and a quiet one, `.icon-dim`. Recolor an icon with `color` (or one part with `color` on that part), resize it with `width` and `height`, and set how quiet the dim part is with `opacity` on `.icon-dim`. To swap one for another shape, hide its parts and draw the new shape as a mask:
 
 ```css
 /* A star for Settings */
-.tabler-icon-settings > * {
+.bb-icon-settings > * {
   display: none;
 }
-.tabler-icon-settings {
+.bb-icon-settings {
   background: currentColor;
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
 ```
-
-An icon without a `tabler-icon-` class is the app's own; select it through the button it sits in, by the button's title: `button[title^="New chat"] svg`.
 
 ## The remote link
 

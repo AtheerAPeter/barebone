@@ -2,6 +2,7 @@ import { useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { imageUrl } from '../../../shared/types'
 import { ChatImages } from '../lib/chat-images'
+import { useLeaving } from '../lib/leaving'
 import { useOverlay } from '../lib/overlays'
 import { hapticTick, rubberBand } from '../lib/gestures'
 import { BackIcon, CloseIcon, ForwardIcon } from './icons'
@@ -17,7 +18,11 @@ export function Thumbnails({
 }): React.JSX.Element {
   const chatImages = useContext(ChatImages)
   const [open, setOpen] = useState<string>()
-  const gallery = open && chatImages.includes(open) ? chatImages : files
+  /** Counts what was opened: each opening is a viewer of its own, also while the last one goes away. */
+  const [opened, setOpened] = useState(0)
+  /** The image open full size, kept while it goes away. */
+  const viewer = useLeaving(open)
+  const gallery = viewer.shown && chatImages.includes(viewer.shown) ? chatImages : files
   return (
     <div className="thumbs">
       {/* By position: two attachments with the same contents are one saved file. */}
@@ -31,6 +36,7 @@ export function Thumbnails({
             // Inside a call's row, the click must not also fold the row.
             e.stopPropagation()
             setOpen(file)
+            setOpened((n) => n + 1)
           }}
         >
           <img
@@ -42,12 +48,14 @@ export function Thumbnails({
           />
         </button>
       ))}
-      {open && (
+      {viewer.shown && (
         <ImageViewer
+          key={opened}
           chatId={chatId}
           files={gallery}
-          start={gallery.indexOf(open)}
+          start={gallery.indexOf(viewer.shown)}
           onClose={() => setOpen(undefined)}
+          leaving={viewer.leaving}
         />
       )}
     </div>
@@ -84,12 +92,15 @@ function ImageViewer({
   chatId,
   files,
   start,
-  onClose
+  onClose,
+  leaving
 }: {
   chatId: string
   files: string[]
   start: number
   onClose: () => void
+  /** Closed, and going away (lib/leaving.ts). */
+  leaving: boolean
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const [index, setIndex] = useState(Math.max(0, start))
@@ -262,7 +273,8 @@ function ImageViewer({
   // fixed element inside it while the block moves.
   return createPortal(
     <div
-      className="image-viewer"
+      className={`image-viewer${leaving ? ' leaving' : ''}`}
+      inert={leaving}
       ref={ref}
       role="dialog"
       aria-label="Image"

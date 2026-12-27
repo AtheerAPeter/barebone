@@ -1,0 +1,950 @@
+/*
+ * Settings: a tile per setting under three questions, each with a picture of
+ * what it does (setting-scene.css). `--c` is the setting's color, `--on-c` the
+ * words on it. What takes more than a click is in the setting's sheet, made
+ * of numbered steps, cards and big round buttons.
+ */
+.app.settings-open > .sidebar {
+  display: none;
+}
+
+/* Measured by its width, so a narrow window or panel gets smaller tiles. */
+.settings {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--panel-main);
+}
+
+.settings-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 28px;
+}
+
+/* On the Mac the bar is the window's title bar: it drags the window, beside the window buttons. */
+.app.settings-open .settings-bar {
+  padding: 8px 14px 8px 88px;
+  -webkit-app-region: drag;
+}
+
+html.no-window-buttons .app.settings-open .settings-bar {
+  padding-left: 14px;
+}
+
+.app.settings-open .settings-bar > * {
+  -webkit-app-region: no-drag;
+}
+
+.settings-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 16px 0 12px;
+  background: var(--cap);
+  border-radius: var(--radius-pill);
+  font-size: 14px;
+  font-weight: var(--weight-strong);
+}
+
+.settings-back:hover {
+  background: var(--cap-hover);
+}
+
+.settings-back svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  height: 36px;
+  margin-left: auto;
+  padding: 0 6px 0 14px;
+  background: var(--surface);
+  border-radius: var(--radius-pill);
+}
+
+.settings-search:focus-within {
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.settings-search > svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+}
+
+.settings-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.settings-search input::placeholder {
+  color: var(--placeholder);
+}
+
+.settings-search-clear {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+
+.settings-search-clear:hover {
+  background: var(--fill-strong);
+  color: var(--text);
+}
+
+.settings-search-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+.settings-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 14px 28px 72px;
+}
+
+.settings-block {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.settings-block + .settings-block {
+  margin-top: 44px;
+}
+
+.settings-group {
+  margin: 0 4px 16px;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+
+.setting-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+/* Out of view a tile is not drawn, and its picture holds still. */
+.setting-tile {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-radius: 26px;
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 290px;
+}
+
+.setting-picture {
+  display: block;
+  width: 100%;
+  padding: 18px 14px 6px;
+  transition: background-color 350ms ease;
+}
+
+.setting-picture:disabled {
+  cursor: default;
+}
+
+.setting-tile.on .setting-picture {
+  background: color-mix(in srgb, var(--c) 18%, var(--surface));
+}
+
+.setting-name {
+  margin: 14px 18px 0;
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+}
+
+.setting-line {
+  margin: 4px 18px 14px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.setting-tile > .msg-error {
+  margin: 0 14px 12px;
+}
+
+.setting-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: auto 12px 12px 14px;
+}
+
+.setting-more,
+.setting-action {
+  height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  color: var(--text-soft);
+  font-size: 14px;
+  font-weight: var(--weight-strong);
+}
+
+.setting-more:hover {
+  background: var(--fill-strong);
+}
+
+.setting-action {
+  padding: 0 18px;
+  background: var(--cap);
+  color: var(--text);
+}
+
+.setting-action:hover {
+  background: var(--cap-hover);
+}
+
+/* The switch: a pill that says what it is, its knob sliding to the other side. */
+.setting-switch {
+  position: relative;
+  flex: none;
+  width: 86px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--cap);
+  color: var(--text-muted);
+  font-size: 15px;
+  font-weight: 750;
+  transition: background-color 300ms ease;
+}
+
+.setting-switch[aria-checked='true'] {
+  background: var(--c);
+  color: var(--on-c);
+}
+
+.setting-knob {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+  transition: translate 450ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.setting-switch[aria-checked='true'] > .setting-knob {
+  translate: 42px;
+}
+
+.setting-state {
+  position: absolute;
+  inset: 0 10px 0 42px;
+  display: grid;
+  place-items: center;
+}
+
+.setting-switch[aria-checked='true'] > .setting-state {
+  inset: 0 42px 0 10px;
+}
+
+.setting-switch.large {
+  align-self: center;
+  width: 132px;
+  height: 62px;
+  font-size: 21px;
+}
+
+.setting-switch.large > .setting-knob {
+  top: 8px;
+  left: 8px;
+  width: 46px;
+  height: 46px;
+}
+
+.setting-switch.large[aria-checked='true'] > .setting-knob {
+  translate: 70px;
+}
+
+.setting-switch.large > .setting-state {
+  inset: 0 14px 0 60px;
+}
+
+.setting-switch.large[aria-checked='true'] > .setting-state {
+  inset: 0 60px 0 14px;
+}
+
+.settings-empty {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 90px 0;
+  color: var(--text-muted);
+  font-size: 17px;
+}
+
+.settings-empty p {
+  margin: 0;
+}
+
+:is(.settings, .setting-sheet) :is(button, a, summary):focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* A setting's sheet: its picture, what it is, its switch, and what is in it. */
+.setting-sheet {
+  /* Its cards and buttons stand out from the sheet, by day and by night. */
+  --surface: color-mix(in srgb, var(--text) 6%, var(--menu));
+  --cap: color-mix(in srgb, var(--text) 11%, var(--menu));
+  --cap-hover: color-mix(in srgb, var(--text) 17%, var(--menu));
+  --well: color-mix(in srgb, var(--text) 9%, var(--menu));
+  top: 0;
+  bottom: 0;
+  margin-block: auto;
+  width: min(500px, calc(100vw - 32px));
+  height: max-content;
+  max-height: min(840px, calc(100vh - 48px));
+  border-radius: 30px;
+  overflow: hidden;
+}
+
+.setting-sheet .settings-dialog-body {
+  gap: 10px;
+  padding: 0 22px 14px;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.setting-sheet .settings-dialog-body > * {
+  flex: none;
+}
+
+.setting-sheet-picture {
+  margin: 0 -22px 12px;
+  padding: 24px 30% 14px;
+  background: color-mix(in srgb, var(--c) 18%, var(--menu));
+}
+
+.setting-sheet-picture:has(.off) {
+  background: var(--surface);
+}
+
+.setting-sheet .setting-sheet-name {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  text-align: center;
+}
+
+.setting-sheet .setting-sheet-line {
+  margin: -6px 0 6px;
+  color: var(--text-muted);
+  font-size: 14px;
+  text-align: center;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.setting-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.setting-sheet .setting-detail p {
+  color: var(--text-muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.setting-sheet-foot {
+  flex: none;
+  display: grid;
+  padding: 10px 22px 20px;
+}
+
+.setting-done {
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background: var(--key);
+  color: var(--key-text);
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.setting-done:active {
+  background: var(--key-pressed);
+}
+
+/* One size of button in a sheet; the one that moves things on is in the setting's color. */
+.setting-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  flex: none;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  background: var(--cap);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+.setting-btn:hover:not(:disabled) {
+  background: var(--cap-hover);
+}
+
+.setting-btn svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
+.setting-btn.go {
+  background: var(--c);
+  color: var(--on-c);
+}
+
+.setting-btn.go:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--c) 86%, var(--text));
+}
+
+.setting-btn.danger {
+  color: var(--danger);
+}
+
+.setting-btn.icon {
+  width: 40px;
+  padding: 0;
+}
+
+.setting-btn:disabled {
+  opacity: 0.4;
+}
+
+/* A part of a setting: a round mark, what it is, and its buttons, under it where they do not fit. */
+.setting-card {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.setting-sheet .setting-card {
+  --cap: color-mix(in srgb, var(--text) 10%, var(--surface));
+  --cap-hover: color-mix(in srgb, var(--text) 16%, var(--surface));
+}
+
+.setting-card > * {
+  position: relative;
+}
+
+.setting-card > .setting-card-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+  transition: width 300ms linear;
+}
+
+.setting-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c) 24%, var(--surface));
+  color: var(--text);
+}
+
+.setting-mark b {
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.setting-mark > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.setting-mark.ok {
+  background: #1fa05f;
+  color: #ffffff;
+}
+
+.setting-mark.missing {
+  background: #e8505b;
+  color: #ffffff;
+}
+
+.setting-card-text {
+  flex: 1 1 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-card-name {
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.setting-card-note {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.setting-card-note code {
+  padding: 0;
+  background: none;
+  font-family: var(--mono);
+  user-select: all;
+}
+
+.setting-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Another one of what is listed over it. */
+.setting-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 56px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 22px;
+  color: var(--text-soft);
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.setting-add:hover {
+  border-color: var(--c);
+  color: var(--text);
+}
+
+.setting-add svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Steps: a number in the setting's color, a line down to the next. */
+.setting-steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.setting-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 0 22px 48px;
+  counter-increment: step;
+}
+
+.setting-step:last-child {
+  padding-bottom: 4px;
+}
+
+.setting-step::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--c);
+  color: var(--on-c);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.setting-step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 40px;
+  bottom: 6px;
+  left: 15.5px;
+  width: 3px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--c) 32%, transparent);
+}
+
+.setting-step > b {
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.setting-sheet .setting-step > p {
+  margin-top: -5px;
+}
+
+.setting-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.setting-form input,
+.setting-input {
+  flex: 1 1 160px;
+  min-width: 0;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  outline: none;
+  background: var(--well);
+  border-radius: var(--radius-pill);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+}
+
+.setting-input {
+  flex: none;
+  align-self: stretch;
+}
+
+.setting-form input:focus,
+.setting-input:focus {
+  box-shadow: 0 0 0 3px var(--c);
+}
+
+.setting-ends {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.setting-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.setting-samples {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.setting-sample {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 64px;
+  border-radius: 22px 22px 22px 6px;
+  background: color-mix(in srgb, var(--c) 22%, var(--surface));
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.setting-sample:hover {
+  background: color-mix(in srgb, var(--c) 34%, var(--surface));
+}
+
+.setting-sample svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* What it always remembers: a sticky note, yellow by day and by night. */
+.setting-note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.setting-note-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  padding: 18px 20px;
+  border: 0;
+  outline: none;
+  resize: vertical;
+  background: #ffd665;
+  border-radius: 8px 8px 30px 8px;
+  color: #3b2c00;
+  font: inherit;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.5;
+}
+
+.setting-note-form textarea::placeholder {
+  color: #6f5710;
+}
+
+.setting-note-form textarea:focus {
+  box-shadow: 0 0 0 3px var(--c);
+}
+
+.setting-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px;
+  background: var(--surface);
+  border-radius: 26px;
+  text-align: center;
+}
+
+.setting-qr img {
+  border-radius: 18px;
+}
+
+.setting-qr > b {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.setting-qr .setting-ideas {
+  justify-content: center;
+}
+
+/* A brain being added: who it is from, as a wall of logos. */
+.provider-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.provider-picks {
+  align-self: stretch;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+}
+
+.provider-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 12px 4px 10px;
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: var(--weight-strong);
+  text-align: center;
+}
+
+.provider-pick:hover {
+  background: var(--cap);
+}
+
+.provider-pick[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--c) 22%, var(--surface));
+  box-shadow: inset 0 0 0 3px var(--c);
+  color: var(--text);
+}
+
+.provider-logo {
+  display: grid;
+}
+
+.provider-logo svg {
+  width: 24px;
+  height: 24px;
+}
+
+.provider-more summary {
+  width: max-content;
+  padding: 10px 14px;
+  margin-left: -14px;
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: var(--weight-strong);
+  cursor: pointer;
+}
+
+.provider-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+}
+
+.provider-field > span:first-child {
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.provider-field > :is(input, textarea) {
+  min-width: 0;
+  padding: 11px 16px;
+  border: 0;
+  outline: none;
+  resize: vertical;
+  background: var(--well);
+  border-radius: 18px;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
+.provider-field > :is(input, textarea):focus {
+  box-shadow: 0 0 0 3px var(--c);
+}
+
+.provider-hint {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@container (max-width: 600px) {
+  .settings-bar {
+    padding: 8px 14px;
+  }
+
+  .settings-search {
+    flex: 1;
+  }
+
+  .settings-page {
+    padding: 14px 14px 56px;
+  }
+
+  .settings-group {
+    font-size: 24px;
+  }
+
+  .setting-tiles {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .setting-name {
+    margin-inline: 14px;
+    font-size: 15.5px;
+  }
+
+  .setting-line {
+    margin-inline: 14px;
+    font-size: 12.5px;
+  }
+
+  .setting-actions {
+    margin: auto 4px 10px 10px;
+  }
+
+  .setting-more {
+    padding: 0 12px;
+  }
+}
+
+/* On a phone: a finger's room, and 16px fields, or Safari zooms in on the one it focuses. */
+html.remote .settings-search {
+  height: 44px;
+}
+
+html.remote .settings-search-clear {
+  width: 44px;
+  height: 44px;
+  margin-right: -6px;
+}
+
+html.remote .setting-btn {
+  min-height: 44px;
+}
+
+html.remote .setting-btn.icon {
+  width: 44px;
+}
+
+html.remote :is(.settings-search, .setting-form, .provider-field) input,
+html.remote .setting-input,
+html.remote .provider-field > textarea {
+  font-size: 16px;
+}
+
+@media (max-width: 700px) {
+  html.remote .setting-sheet {
+    height: auto;
+    max-height: calc(var(--page-height) * 0.92);
+    padding-top: 0;
+  }
+
+  /* The grabber lies on the picture. */
+  html.remote .setting-sheet > .sheet-grabber {
+    position: absolute;
+    z-index: 1;
+    top: 6px;
+    left: 0;
+    right: 0;
+    margin-inline: auto;
+  }
+}

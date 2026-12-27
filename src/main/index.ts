@@ -35,6 +35,8 @@ import type {
   DownloadId,
   Downloads
 } from '../shared/types'
+import { PREVIEW_SCHEME } from '../shared/chat-html'
+import { handlePreviewRequests, previewScheme } from './chat-html'
 import { BOT_SCHEME, ownBrowser, ownBrowserProfile, REMOTE_BOTS } from '../shared/types'
 import * as store from './store'
 import { AgentManager } from './agents'
@@ -513,7 +515,10 @@ function createWindow(): BuiltinBrowser {
   // The window lets frames go to web pages (index.html's frame-src) only so that
   // such a navigation reaches this handler, which stops it.
   mainWindow.webContents.on('will-frame-navigate', (event) => {
-    if (event.isMainFrame || !event.frame?.url.startsWith(`${BOT_SCHEME}:`)) return
+    if (event.isMainFrame) return
+    // HTML in a reply goes nowhere: its links are opened by the window (HtmlPreview.tsx).
+    if (event.frame?.url.startsWith(`${PREVIEW_SCHEME}:`)) return event.preventDefault()
+    if (!event.frame?.url.startsWith(`${BOT_SCHEME}:`)) return
     // URL gives a custom scheme no origin, so the bot is told by its host, its project ID.
     const to = new URL(event.url)
     if (to.protocol === `${BOT_SCHEME}:` && to.host === new URL(event.frame.url).host) return
@@ -1364,7 +1369,7 @@ app.on('web-contents-created', (_event, contents) => {
 
 app.setName('Barebone')
 // Electron takes the app's schemes in one call, before it is ready.
-protocol.registerSchemesAsPrivileged([imageScheme, botScheme])
+protocol.registerSchemesAsPrivileged([imageScheme, botScheme, previewScheme])
 
 app.whenReady().then(async () => {
   // A packaged build takes its icon from the bundle; in development the Electron
@@ -1377,6 +1382,7 @@ app.whenReady().then(async () => {
   void loadShellPath()
   handleImageRequests()
   handleBotRequests()
+  handlePreviewRequests()
   // Set before the window exists so it opens in the right appearance.
   nativeTheme.themeSource = store.getState().theme ?? 'system'
   // Read before the window exists, so it opens with the user's look.

@@ -32,6 +32,12 @@ import {
   toolLabel
 } from '../../../shared/tool-calls'
 import { renderMarkdown } from '../lib/markdown'
+import { Follow } from '../lib/follow'
+import { Live } from './Live'
+import { chatModelOf } from './model-picker/catalog'
+import type { LogoModel } from './model-picker/makers'
+import { WorkingMark } from './model-picker/WorkingMark'
+import { Reply } from './Reply'
 import {
   getCachedItems,
   getCachedSession,
@@ -130,9 +136,14 @@ export function ChatView({
   const stickToBottom = useRef(true)
   /** The scroll view's height when last seen: a scroll that comes with a new one is the layout's, not the user's. */
   const viewHeight = useRef(0)
+  const follow = useRef(new Follow())
   const [scrolledUp, setScrolledUp] = useState(false)
   const dragStartY = useRef<number | null>(null)
 
+  const model = useMemo((): LogoModel => {
+    const row = chatModelOf(chat.agent, options)
+    return { agent: chat.agent, value: row?.value, name: row?.name }
+  }, [chat.agent, options])
   const plan = useMemo(() => items.findLast((i) => i.kind === 'plan'), [items])
   // The agent waits for the user to click in the browser (wait_for_click).
   const waitsForClick = useMemo(
@@ -325,7 +336,7 @@ export function ChatView({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    if (stickToBottom.current) el.scrollTop = el.scrollHeight
+    if (stickToBottom.current) follow.current.toEnd(el)
     // Earlier items came in above: what the user was reading stays where it was.
     else if (fromEnd.current !== undefined) el.scrollTop = el.scrollHeight - fromEnd.current
     fromEnd.current = undefined
@@ -335,12 +346,21 @@ export function ChatView({
   useEffect(() => {
     const el = scrollRef.current
     if (!el) return
-    const follow = new ResizeObserver(() => {
+    const resized = new ResizeObserver(() => {
+      const shrunk = viewHeight.current !== el.clientHeight
       viewHeight.current = el.clientHeight
-      if (stickToBottom.current) el.scrollTop = el.scrollHeight
+      if (!stickToBottom.current) return
+      if (shrunk) el.scrollTop = el.scrollHeight
+      else follow.current.toEnd(el)
     })
-    follow.observe(el)
-    return () => follow.disconnect()
+    resized.observe(el)
+    // Replies are written in, and previews grow, between the chat's own updates.
+    resized.observe(el.firstElementChild!)
+    const following = follow.current
+    return () => {
+      resized.disconnect()
+      following.stop()
+    }
   }, [])
 
   return (
@@ -375,6 +395,8 @@ export function ChatView({
             if (stickToBottom.current) el.scrollTop = el.scrollHeight
             return
           }
+          // On its way to the end, which only the user scrolling up calls off.
+          if (follow.current.owns(el)) return
           const gap = el.scrollHeight - el.scrollTop - el.clientHeight
           stickToBottom.current = gap < 80
           setScrolledUp(gap > 220)
@@ -420,7 +442,7 @@ export function ChatView({
                 loaded={loaded}
               />
             ))}
-            {chat.running && !chat.waiting && <Working label={workingLabel(items)} />}
+            {chat.running && !chat.waiting && <Working label={workingLabel(items)} model={model} />}
           </div>
         </ChatImages.Provider>
       </div>
@@ -798,7 +820,12 @@ const BlockView = memo(function BlockView({
       ) : block.kind === 'agent' ? (
         <AgentRow item={block.item} steps={block.steps} chatId={chatId} />
       ) : (
-        <Item item={block.item} chatId={chatId} live={live} />
+        <Item
+          item={block.item}
+          chatId={chatId}
+          live={live}
+          fresh={loaded !== undefined && !loaded.has(block.item.id)}
+        />
       )}
     </BlockFrame>
   )
@@ -839,12 +866,15 @@ function workedFor(ms: number): string {
 const Item = memo(function Item({
   item,
   chatId,
-  live
+  live,
+  fresh = false
 }: {
   item: Exclude<ChatItem, ToolItem>
   chatId: string
   /** The last thing in the chat while the agent works on it. */
   live: boolean
+  /** It came while the chat was open. */
+  fresh?: boolean
 }): React.JSX.Element {
   switch (item.kind) {
     case 'user':
@@ -897,12 +927,7 @@ const Item = memo(function Item({
     case 'text':
       return (
         <>
-          {item.text && (
-            <div
-              className="say markdown"
-              dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text) }}
-            />
-          )}
+          {item.text && <Reply id={item.id} text={item.text} live={live} fresh={fresh} />}
           {item.images && <Thumbnails chatId={chatId} files={item.images} />}
         </>
       )
@@ -1593,7 +1618,7 @@ const EditsCard = memo(function EditsCard({
   )
 })
 
-/** Reasoning: "Thinking" shimmers while it streams, then folds to "Thought". */
+/** Reasoning: "Thinking" while it streams, then folds to "Thought". */
 const Thinking = memo(function Thinking({
   text,
   live
@@ -1622,7 +1647,11 @@ const Thinking = memo(function Thinking({
           setOpen((o) => !o)
         }}
       >
-        <span className={`act-lead${live ? ' shimmer' : ''}`}>{live ? 'Thinking' : 'Thought'}</span>
+        {live ? (
+          <Live className="act-lead">Thinking</Live>
+        ) : (
+          <span className="act-lead">Thought</span>
+        )}
         <span className="act-detail">{firstLine}</span>
         <ChevronIcon width={10} height={10} className="chevron" />
       </button>
@@ -1844,7 +1873,7 @@ function workingLabel(items: ChatItem[]): string {
   return thoughtHeading(last.text) ?? 'Thinking'
 }
 
-function Working({ label }: { label: string }): React.JSX.Element {
+function Working({ label, model }: { label: string; model: LogoModel }): React.JSX.Element {
   const [seconds, setSeconds] = useState(0)
   useEffect(() => {
     const started = Date.now()
@@ -1853,11 +1882,12 @@ function Working({ label }: { label: string }): React.JSX.Element {
   }, [])
   return (
     <div className="working">
-      <span className="shimmer working-label">{label}</span>
-      <span className="working-time">
-        {elapsed(seconds)}
-        {/* A key to press, so not on a touch screen (remote.css). */}
-        <span className="working-hint"> · Esc to stop</span>
+      <WorkingMark model={model} />
+      <Live className="working-label">{label}</Live>
+      <span className="working-time">{elapsed(seconds)}</span>
+      {/* A key to press, so not on a touch screen (remote.css). */}
+      <span className="working-hint">
+        <kbd>esc</kbd> to stop
       </span>
     </div>
   )

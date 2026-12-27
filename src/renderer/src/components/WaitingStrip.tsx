@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { isHarnessAgent, type Chat, type WaitingMessage } from '../../../shared/types'
 import type { Unsent } from '../lib/outbox'
 import { elapsed } from '../lib/time'
+import { Live } from './Live'
 import { ClockIcon, ListIcon } from './icons'
 import { RowMenu, type RowMenuItem } from './RowMenu'
 
@@ -84,7 +85,7 @@ export function WaitingStrip({
               <span className="waiting-text" title={message.text}>
                 {message.text}
               </span>
-              <span className={`waiting-state${atOnce ? ' shimmer' : ''}`}>
+              <span className="waiting-state">
                 {atOnce
                   ? 'Steering in'
                   : steering
@@ -126,7 +127,9 @@ export function WaitingStrip({
             <span className="waiting-text" title={message.text}>
               {message.text || message.attachments.map((a) => a.name).join(', ')}
             </span>
-            <span className="waiting-state shimmer">Sending</span>
+            <Live className="waiting-state" dots>
+              Sending
+            </Live>
           </span>
         </div>
       ))}

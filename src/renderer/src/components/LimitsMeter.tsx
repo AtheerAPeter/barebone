@@ -3,9 +3,9 @@ import { useLeaving } from '../lib/leaving'
 import type { AgentId, LimitWindow, UsageLimits } from '../../../shared/types'
 import { getCachedLimits, setCachedLimits } from '../lib/chat-cache'
 import { useOverlay } from '../lib/overlays'
-import { menusAsSheets } from '../lib/touch'
+import { menusAsSheets, touchScreen } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
-import { menuPlacement, placementProps, type MenuPlacement } from '../lib/menuPlacement'
+import { BackIcon } from './icons'
 
 /** From this share of a window on, the meter shows the plan is running out. */
 const NEARLY_USED = 80
@@ -65,21 +65,26 @@ const fullestOf = (limits: UsageLimits): LimitWindow | undefined =>
     undefined
   )
 
+/** How many windows the button has room for: the fullest ones, in the plan's order. */
+const SHOWN_WINDOWS = 2
+
 /**
- * The account's limits as a button, on a phone's settings sheet: a ring for
- * each of its plan's windows and the fullest one's share, or its balance.
- * Clicked, a popover lists every window with when it starts over. Nothing for
- * an agent or provider that reports no limits.
+ * The account's limits as a card of the chat's setup: a ring with
+ * the share used for each of its plan's windows, or its balance. Pressed, it
+ * lists every window with when it starts over. Nothing for an agent or
+ * provider that reports no limits.
  */
 export const LimitsMeter = memo(function LimitsMeter(props: LimitsProps): React.JSX.Element | null {
   const limits = useLimits(props)
   const [open, setOpen] = useState(false)
-  /** The popover stays while it sinks away as a phone's sheet. */
+  /** The list stays while it goes away. */
   const menu = useLeaving(open)
-  const [placement, setPlacement] = useState<MenuPlacement>()
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  useOverlay(menuRef, open)
+  const meterRef = useRef<HTMLButtonElement>(null)
+  /** Closed from inside the list: the focus goes back to the meter, which the list hid. */
+  const refocus = useRef(false)
+  useOverlay(menuRef, Boolean(menu.shown))
   const asSheet = menusAsSheets()
   useSheetSwipe(menuRef, { enabled: open && asSheet, onDismiss: () => setOpen(false) })
 
@@ -92,13 +97,21 @@ export const LimitsMeter = memo(function LimitsMeter(props: LimitsProps): React.
     return () => document.removeEventListener('pointerdown', onPointer)
   }, [open])
 
-  if (!limits) return null
-  const fullest = fullestOf(limits)
+  useEffect(() => {
+    if (open || !refocus.current) return
+    refocus.current = false
+    if (!touchScreen) meterRef.current?.focus()
+  }, [open])
 
-  function toggle(): void {
-    if (!open && rootRef.current) setPlacement(menuPlacement(rootRef.current))
-    setOpen(!open)
+  function goBack(): void {
+    refocus.current = true
+    setOpen(false)
   }
+
+  if (!limits) return null
+  const fullest = [...limits.windows]
+    .sort((a, b) => b.usedPercent - a.usedPercent)
+    .slice(0, SHOWN_WINDOWS)
 
   return (
     <div
@@ -106,42 +119,54 @@ export const LimitsMeter = memo(function LimitsMeter(props: LimitsProps): React.
       ref={rootRef}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape') {
-          // Handled: closing the popover must not also stop the agent.
+          // Handled: closing the list must not also close the model's menu or stop the agent.
           event.preventDefault()
-          setOpen(false)
+          event.stopPropagation()
+          goBack()
         }
       }}
     >
       <button
+        ref={meterRef}
         type="button"
-        className={`picker-button limits-meter${fullest && nearlyUsed(fullest) ? ' full' : ''}`}
+        className="picker-button limits-meter"
         aria-expanded={open}
         title={`${limits.account}: usage`}
-        onClick={toggle}
+        onClick={() => setOpen(true)}
       >
-        {fullest ? (
-          <>
-            {limits.windows.map((w) => (
-              <Ring key={w.name} window={w} />
-            ))}
-            <span className="limits-label">
-              {fullest.name} {Math.round(fullest.usedPercent)}%
-            </span>
-          </>
-        ) : (
-          limits.balance
-        )}
+        {fullest.length > 0
+          ? limits.windows
+              .filter((w) => fullest.includes(w))
+              .map((w) => (
+                <span key={w.name}>
+                  <Ring window={w} />
+                  <b>{Math.round(w.usedPercent)}%</b>
+                  <small>{w.name}</small>
+                </span>
+              ))
+          : limits.balance}
       </button>
       {menu.shown && (
         <div
           className={`picker-menu limits-menu${menu.leaving ? ' leaving' : ''}`}
           role="dialog"
+          inert={menu.leaving}
           aria-label={`${limits.account} usage`}
           ref={menuRef}
-          {...(placement && placementProps(placement))}
         >
           {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
-          <div className="limits-account">{limits.account}</div>
+          <div className="limits-account">
+            <button
+              type="button"
+              className="icon-btn"
+              title="Back"
+              autoFocus={!touchScreen}
+              onClick={goBack}
+            >
+              <BackIcon width={22} height={22} />
+            </button>
+            {limits.account}
+          </div>
           <LimitsWindows limits={limits} />
           {limits.balance && <div className="limits-balance">{limits.balance}</div>}
         </div>
@@ -167,21 +192,6 @@ function LimitsWindows({ limits }: { limits: UsageLimits }): React.JSX.Element {
         </div>
       ))}
     </>
-  )
-}
-
-/** The account's limits as a row of the chat's setup, in the model's menu. */
-export function LimitsSetup(props: LimitsProps): React.JSX.Element | null {
-  const limits = useLimits(props)
-  if (!limits) return null
-  return (
-    <div className="setup-row">
-      <span>Usage</span>
-      <div className="setup-limits" title={limits.account}>
-        <LimitsWindows limits={limits} />
-        {limits.balance && <div className="limits-balance">{limits.balance}</div>}
-      </div>
-    </div>
   )
 }
 

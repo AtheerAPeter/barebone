@@ -8,10 +8,7 @@ import {
   groupCategories,
   groupSummary,
   harnessTool,
-  isWebSearch,
-  looksAround,
-  toolKindAndTarget,
-  type Category
+  toolKindAndTarget
 } from '../../../shared/tool-calls'
 import { renderMarkdown } from '../lib/markdown'
 import {
@@ -22,24 +19,13 @@ import {
   printedLines,
   type ToolItem
 } from '../../../shared/tool-output'
+import { toolAction, type ToolAction } from '../lib/tool-action'
 import { useWholeTool } from '../lib/whole-tool'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
-import {
-  BookIcon,
-  ChatIcon,
-  CheckIcon,
-  ChevronIcon,
-  CopyIcon,
-  FolderIcon,
-  GlobeIcon,
-  PencilIcon,
-  PhoneIcon,
-  SearchIcon,
-  StopIcon,
-  TerminalIcon,
-  WrenchIcon
-} from './icons'
+import { Live } from './Live'
+import { ToolIcon } from './ToolIcon'
+import { CheckIcon, ChevronIcon, CopyIcon, StopIcon } from './icons'
 
 /** Output lines shown under an open call before the rest folds away. */
 const OUTPUT_PREVIEW = 12
@@ -59,33 +45,20 @@ export function DiffCount({
   )
 }
 
-const CATEGORY_ICONS: Record<Category, (p: React.SVGProps<SVGSVGElement>) => React.JSX.Element> = {
-  tool: WrenchIcon,
-  read: BookIcon,
-  edit: PencilIcon,
-  run: TerminalIcon,
-  fetch: GlobeIcon,
-  browser: GlobeIcon,
-  device: PhoneIcon,
-  chats: ChatIcon
-}
+/** Icons shown after a finished group's words, past the one in front. */
+const GROUP_ICONS = 5
 
-/** The icon of one call, by what it did. */
-function CallIcon({ tool }: { tool: ToolItem }): React.JSX.Element {
-  const looks = looksAround(tool)
-  const Icon =
-    callKind(tool) === 'search' || isWebSearch(tool) || looks === 'search'
-      ? SearchIcon
-      : looks === 'list'
-        ? FolderIcon
-        : CATEGORY_ICONS[category(tool)]
-  return <Icon width={15} height={15} className="call-icon" />
+/** The different things a group's calls did: first what its words start with, then in order. */
+function groupActions(tools: ToolItem[]): ToolAction[] {
+  const [first] = groupCategories(tools)
+  const lead = tools.filter((tool) => category(tool) === first)
+  return [...new Set([...lead, ...tools].map(toolAction))]
 }
 
 /**
  * A run of tool calls as one line, as Codex shows it: the kinds of calls it
  * made, behind the icon of the first. While a call runs, the line says what is
- * happening and shimmers. One row per call opens underneath on click; a single
+ * happening. One row per call opens underneath on click; a single
  * call is shown as its own row straight away.
  */
 export const ToolGroup = memo(function ToolGroup({
@@ -100,7 +73,7 @@ export const ToolGroup = memo(function ToolGroup({
   // Images stay in sight while the group is folded; open, each is under its call.
   const images = tools.flatMap((t) => t.images ?? [])
   const active = tools.findLast(isRunning)
-  const Icon = CATEGORY_ICONS[groupCategories(tools)[0]]
+  const [lead, ...others] = active ? [toolAction(active)] : groupActions(tools)
   return (
     <div className={`activity${open ? ' open' : ''}`}>
       <button
@@ -108,16 +81,18 @@ export const ToolGroup = memo(function ToolGroup({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
+        <ToolIcon key={lead} action={lead} running={Boolean(active)} />
         {active ? (
-          <>
-            <CallIcon tool={active} />
-            <span className="act-lead shimmer">{callWords(active, true)}</span>
-          </>
+          <Live className="act-lead">{callWords(active, true)}</Live>
         ) : (
-          <>
-            <Icon width={15} height={15} className="call-icon" />
-            <span className="act-lead">{groupSummary(tools)}</span>
-          </>
+          <span className="act-lead">{groupSummary(tools)}</span>
+        )}
+        {others.length > 0 && (
+          <span className="act-kinds">
+            {others.slice(0, GROUP_ICONS).map((action) => (
+              <ToolIcon key={action} action={action} size={20} />
+            ))}
+          </span>
         )}
         <ChevronIcon width={10} height={10} className="chevron" />
       </button>
@@ -136,7 +111,7 @@ export const ToolGroup = memo(function ToolGroup({
 })
 
 /**
- * A subagent as one line: what it works on, shimmering while it runs, and how
+ * A subagent as one line: what it works on, and how
  * many steps it took. Its calls and its report open underneath on click.
  */
 export const AgentRow = memo(function AgentRow({
@@ -170,7 +145,7 @@ export const AgentRow = memo(function AgentRow({
       : running
         ? 'Delegating'
         : 'Delegated'
-  const Icon = implement ? PencilIcon : explore ? BookIcon : WrenchIcon
+  const action = implement ? 'edit' : explore ? 'search' : 'agent'
   // Defer markdown parsing until the subagent row is actually expanded.
   const report = useMemo(
     () =>
@@ -190,8 +165,12 @@ export const AgentRow = memo(function AgentRow({
             setOpen((o) => !o)
           }}
         >
-          <Icon width={15} height={15} className="call-icon" />
-          <span className={`act-lead${running ? ' shimmer' : ''}`}>{verb}</span>
+          <ToolIcon action={action} running={running} />
+          {running ? (
+            <Live className="act-lead">{verb}</Live>
+          ) : (
+            <span className="act-lead">{verb}</span>
+          )}
           <span className="act-detail agent-task">{what}</span>
           {!implement && !explore && <span className="call-result">{type}</span>}
           {steps.length > 0 && (
@@ -272,9 +251,13 @@ const CallRow = memo(function CallRow({
         aria-expanded={expandable ? open : undefined}
         onClick={() => setOpen((o) => !o)}
       >
-        <CallIcon tool={tool} />
+        <ToolIcon action={toolAction(tool)} running={running} />
         {/* A command reads as words here; its card shows the command itself. */}
-        <span className={`call-verb${running ? ' shimmer' : ''}`}>{running ? doing : done}</span>
+        {running ? (
+          <Live className="call-verb">{doing}</Live>
+        ) : (
+          <span className="call-verb">{done}</span>
+        )}
         {target && <span className={`call-target${file ? ' file' : ''}`}>{target}</span>}
         <CallResult tool={tool} />
         {expandable && <ChevronIcon width={10} height={10} className="chevron" />}

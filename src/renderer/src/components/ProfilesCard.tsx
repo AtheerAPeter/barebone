@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { NAME_MAX, type Profile } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { useProfile } from '../lib/profile'
+import { PencilIcon, TrashIcon } from './icons'
+import { SettingCard } from './SettingsRow'
 
 /**
- * The profiles, each with its own projects, chats and browser logins: added,
- * renamed, switched to and deleted here. It sits under Settings' Profiles
- * line, whose button opens the form for a new one.
+ * The profiles, which Settings calls worlds, each with its own projects, chats
+ * and browser logins: added, renamed, switched to and deleted here, a card
+ * each. The button under them opens the form for a new one.
  */
 export function ProfilesBody({
   profiles,
@@ -38,44 +40,56 @@ export function ProfilesBody({
 
   return (
     <>
-      <div className="provider-list">
-        {profiles.map((profile) =>
-          editing === profile.id ? (
-            <ProfileForm
-              key={profile.id}
-              saved={profile.name}
-              onSave={async (name) => {
-                await window.api.profiles.rename(profile.id, name)
-                setEditing(undefined)
-              }}
-              onCancel={() => setEditing(undefined)}
-            />
-          ) : (
-            <div className="provider-row" key={profile.id}>
-              <span className="provider-row-name">{profile.name}</span>
-              {profile.id === shown.id && <span className="setting-badge">In use</span>}
-              <span className="spacer" />
-              {profile.id !== shown.id && (
-                <button type="button" className="label-btn" onClick={() => shown.pick(profile.id)}>
-                  Switch
-                </button>
-              )}
-              <button type="button" className="label-btn" onClick={() => setEditing(profile.id)}>
-                Rename
+      {profiles.map((profile) =>
+        editing === profile.id ? (
+          <ProfileForm
+            key={profile.id}
+            saved={profile.name}
+            onSave={async (name) => {
+              await window.api.profiles.rename(profile.id, name)
+              setEditing(undefined)
+            }}
+            onCancel={() => setEditing(undefined)}
+          />
+        ) : (
+          <SettingCard
+            key={profile.id}
+            mark={<b>{[...profile.name][0]?.toUpperCase()}</b>}
+            name={profile.name}
+            note={profile.id === shown.id ? 'You are here' : undefined}
+          >
+            {profile.id !== shown.id && (
+              <button
+                type="button"
+                className="setting-btn go"
+                onClick={() => shown.pick(profile.id)}
+              >
+                Go there
               </button>
-              {canDelete && (
-                <button
-                  type="button"
-                  className="label-btn danger"
-                  onClick={() => act(() => window.api.profiles.remove(profile.id))}
-                >
-                  Delete
-                </button>
-              )}
-            </div>
-          )
-        )}
-      </div>
+            )}
+            <button
+              type="button"
+              className="setting-btn icon"
+              aria-label={`Rename ${profile.name}`}
+              title="Rename"
+              onClick={() => setEditing(profile.id)}
+            >
+              <PencilIcon />
+            </button>
+            {canDelete && (
+              <button
+                type="button"
+                className="setting-btn icon danger"
+                aria-label={`Delete ${profile.name}`}
+                title="Delete"
+                onClick={() => act(() => window.api.profiles.remove(profile.id))}
+              >
+                <TrashIcon />
+              </button>
+            )}
+          </SettingCard>
+        )
+      )}
       {adding && (
         <ProfileForm
           saved=""
@@ -119,21 +133,21 @@ function ProfileForm({
   return (
     <>
       <form
-        className="settings-row"
+        className="setting-form"
         onSubmit={(e) => {
           e.preventDefault()
           void submit()
         }}
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || e.defaultPrevented) return
-          // Handled: cancelling the form must not also leave Settings.
+          // Handled: cancelling the form must not also close the sheet.
           e.preventDefault()
           onCancel()
         }}
       >
         <input
           autoFocus
-          aria-label="Profile name"
+          aria-label="Its name"
           placeholder="Work"
           value={name}
           maxLength={NAME_MAX}
@@ -141,12 +155,12 @@ function ProfileForm({
           autoComplete="off"
           onChange={(e) => setName(e.target.value)}
         />
-        <button type="button" className="label-btn" onClick={onCancel}>
+        <button type="button" className="setting-btn" onClick={onCancel}>
           Cancel
         </button>
         <button
           type="submit"
-          className="btn primary"
+          className="setting-btn go"
           disabled={saving || !name.trim() || name.trim() === saved}
         >
           {saved ? 'Save' : 'Add'}

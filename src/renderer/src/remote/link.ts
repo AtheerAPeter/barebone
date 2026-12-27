@@ -4,7 +4,7 @@ import { forget } from './forget'
 
 /**
  * The remote link's pairing page. A pairing link (the QR code in Settings →
- * Remote link, or the one a server prints in its log) opens it with a one-time
+ * From your phone, or the one a server prints in its log) opens it with a one-time
  * code after the #, which never leaves the browser except to Barebone here
  * (main/remote/server.ts), which then sets the session cookie. Kept apart from
  * the app's code, so a device that is not paired loads none of it.
@@ -17,7 +17,7 @@ export function startPairing(): void {
   const field = document.getElementById('paste-link') as HTMLInputElement
 
   const UNPAIRED =
-    'Open a pairing link or paste one below. Settings → Remote link → Pair a device makes one.'
+    'Open a pairing link or paste one below. Settings → From your phone → Show the code makes one.'
 
   /**
    * Whether this device is signed in after all. The app comes here when it cannot

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal, flushSync } from 'react-dom'
 import { useOverlay } from '../lib/overlays'
 import type { MenuAt, MenuEntries } from '../lib/menus'
-import { CheckIcon } from './icons'
+import { SelectedIcon } from './icons'
 import { menusAsSheets } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
 
@@ -24,7 +24,7 @@ export function PopupMenu({
   at: MenuAt
   entries: MenuEntries
   onClose: () => void
-  /** Closed, and sinking away as a phone's sheet (lib/leaving.ts). */
+  /** Closed, and going away (lib/leaving.ts). */
   leaving?: boolean
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
@@ -58,10 +58,21 @@ export function PopupMenu({
       if (y + height > window.innerHeight - EDGE) y = Math.max(EDGE, y - height)
     }
     x = Math.min(Math.max(EDGE, x), window.innerWidth - width - EDGE)
-    setStyle({ left: x, top: y, maxHeight: window.innerHeight - y - EDGE })
+    // It grows out of its button's middle, or the pointer.
+    const from =
+      'below' in at
+        ? at.below.getBoundingClientRect()
+        : { left: at.x, right: at.x, top: at.y, bottom: at.y }
+    setStyle({
+      left: x,
+      top: y,
+      maxHeight: window.innerHeight - y - EDGE,
+      transformOrigin: `${(from.left + from.right) / 2 - x}px ${(from.top + from.bottom) / 2 - y}px`
+    })
   }, [at, sheet])
 
   useEffect(() => {
+    if (leaving) return
     const onPointer = (event: PointerEvent): void => {
       const target = event.target as Node
       if (ref.current?.contains(target)) return
@@ -94,12 +105,13 @@ export function PopupMenu({
       window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('blur', onBlur)
     }
-  }, [at, onClose])
+  }, [at, onClose, leaving])
 
   return createPortal(
     <div
       className={`menu popup-menu${sheet ? ' sheet' : ''}${leaving ? ' leaving' : ''}`}
       role="menu"
+      inert={leaving}
       style={style}
       ref={ref}
       onContextMenu={(e) => e.preventDefault()}
@@ -114,7 +126,7 @@ export function PopupMenu({
             className={entry.danger ? 'danger' : undefined}
             disabled={entry.disabled}
             onClick={() => {
-              // Gone before the item runs: one that asks first (confirm) stops the page.
+              // Closed before the item runs, which may open something of its own.
               flushSync(onClose)
               entry.onSelect()
             }}
@@ -122,7 +134,7 @@ export function PopupMenu({
             {entry.icon && <span className="popup-menu-icon">{entry.icon}</span>}
             {entry.name}
             {entry.detail && <span className="popup-menu-detail">{entry.detail}</span>}
-            {entry.checked && <CheckIcon className="popup-menu-check" width={14} height={14} />}
+            {entry.checked && <SelectedIcon className="popup-menu-check" width={16} height={16} />}
           </button>
         ) : (
           <hr key={`line-${i}`} />

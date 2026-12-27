@@ -177,7 +177,7 @@ html.remote .remote-browser.wide .rb-notice {
   flex: 1;
   padding-left: 6px;
   font-size: 17px;
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 
 .rb-address {
@@ -228,7 +228,7 @@ html.remote .remote-browser.wide .rb-notice {
 
 .rb-done {
   color: var(--accent-text);
-  font-weight: 600;
+  font-weight: var(--weight);
 }
 
 .rb-agent {
@@ -382,7 +382,7 @@ html.remote .remote-browser.wide .rb-notice {
   display: grid;
   place-items: center;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: var(--weight-strong);
   border: 1.7px solid currentColor;
   border-radius: 5px;
 }
@@ -404,7 +404,7 @@ html.remote .remote-browser.wide .rb-notice {
 
 .rb-typing b {
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--weight);
 }
 
 /* The field the phone's keyboard types into: out of sight, but focusable. 16px, or the phone zooms. */
@@ -473,7 +473,7 @@ html.remote .remote-browser.wide .rb-notice {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 500;
+  font-weight: var(--weight);
 }
 
 .rb-tab-preview {
@@ -640,14 +640,6 @@ html.remote .remote-browser.wide .rb-notice {
     container-type: normal;
   }
 
-  html.remote .picker:has(.picker-icon) .picker-icon {
-    display: inline-flex;
-  }
-
-  html.remote .picker:has(.picker-icon) :is(.picker-label, .picker-group-name, .picker-chevron) {
-    display: none;
-  }
-
   html.remote .picker-button {
     min-height: 44px;
     padding: 0 8px;
@@ -708,13 +700,6 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   /* A key's field takes its own line above its buttons. */
-  html.remote .settings-row {
-    flex-wrap: wrap;
-  }
-
-  html.remote .settings-row input {
-    flex-basis: 100%;
-  }
 
   /* Skills: the list, or the open skill, across the screen. */
   html.remote .skills-list {
@@ -976,6 +961,32 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 12.5px;
   }
 
+  /* All of the screen, clear of the clock and the home bar. */
+  html.remote .html-preview.full {
+    inset: 0;
+    padding-block: env(safe-area-inset-top) var(--safe-bottom);
+    border-radius: 0;
+  }
+
+  /* No pointer to bring it up: the button to copy is always there. */
+  html.remote .code-copy {
+    top: 2px;
+    min-width: 44px;
+    height: 44px;
+    font-size: 14px !important;
+    line-height: 44px;
+    background: linear-gradient(var(--surface), var(--surface)) center / 100% 24px no-repeat;
+    opacity: 1 !important;
+  }
+
+  html.remote .code-copy::after {
+    content: none !important;
+  }
+
+  html.remote .html-preview:not(.full) > .html-preview-bar {
+    inset-block-start: -40px;
+  }
+
   /* Whatever is tapped is 44px each way at least, Apple's floor, however small its glyph. */
   html.remote .icon-btn {
     min-width: 44px;
@@ -1026,7 +1037,7 @@ html.remote .remote-browser.wide .rb-notice {
     height: 48px;
     border-radius: 24px;
     font-size: 16px;
-    font-weight: 600;
+    font-weight: var(--weight);
   }
 
   html.remote .ask-lasting {
@@ -1236,10 +1247,6 @@ html.remote .remote-browser.wide .rb-notice {
     height: 18px;
   }
 
-  html.remote .limits-meter {
-    font-size: 13px;
-  }
-
   html.remote .composer-hint,
   html.remote .composer-error {
     font-size: 14px;
@@ -1290,10 +1297,6 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .picker-item > svg {
     width: 19px;
     height: 19px;
-  }
-
-  html.remote .effort-name {
-    font-size: 19px;
   }
 
   html.remote .slash-menu {
@@ -1363,103 +1366,6 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 13px;
   }
 
-  /* Settings: the sections in a row over the page, 44px fields and 15px labels. */
-  html.remote .settings-nav {
-    padding: 22px 12px 6px;
-  }
-
-  html.remote .settings-search {
-    height: 44px;
-    border-radius: 12px;
-  }
-
-  html.remote .settings-search input {
-    height: 100%;
-    font-size: 16px;
-  }
-
-  html.remote .settings-section {
-    height: 44px;
-    padding: 0 14px;
-    border-radius: var(--radius-pill);
-    font-size: 15px;
-  }
-
-  html.remote .settings-page {
-    padding: 12px 12px 40px;
-  }
-
-  html.remote .settings-group {
-    font-size: 22px;
-  }
-
-  /*
-   * A setting, as iOS Settings draws one: its icon, its name over what it does,
-   * and a short control (a switch, a word, a button) at the end of the line. A
-   * field, or a status with its button, takes the line under the name, and so
-   * does what is under the setting.
-   */
-  html.remote .setting-head {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 10px 12px;
-    min-height: 60px;
-    padding: 12px 14px;
-  }
-
-  html.remote .setting-head > .setting-control:is(:has(.setting-field), :has(> :nth-child(2))) {
-    grid-column: 2 / -1;
-    justify-content: space-between;
-  }
-
-  html.remote .setting-detail {
-    padding: 0 14px 0 58px;
-  }
-
-  html.remote .setting-error {
-    margin: 0 14px 12px 58px;
-  }
-
-  /* The phone keeps Settings as cards of lines, each led by its icon. */
-  html.remote .settings-list {
-    padding: 0;
-  }
-
-  html.remote .setting-icon {
-    display: grid;
-    width: 32px;
-    height: 32px;
-  }
-
-  html.remote .setting-icon svg {
-    width: 18px;
-    height: 18px;
-  }
-
-  html.remote .setting-name {
-    font-size: 16px;
-  }
-
-  html.remote .setting-status {
-    font-size: 14px;
-  }
-
-  html.remote .setting-sub,
-  html.remote .setting-detail .provider-row {
-    min-height: 56px;
-  }
-
-  html.remote .setting-sub-name,
-  html.remote .setting-detail .provider-row-name {
-    font-size: 15px;
-  }
-
-  html.remote .setting-sub-note,
-  html.remote .setting-detail .provider-row-detail {
-    font-size: 13px;
-  }
-
   html.remote .settings-dialog-body {
     gap: 14px;
     padding: 8px 18px 22px;
@@ -1474,21 +1380,11 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 13px;
   }
 
-  html.remote .settings-row {
-    gap: 10px;
-  }
-
-  html.remote .settings-row input,
   html.remote .code-branch-new input,
   html.remote .new-skill input {
     height: 44px;
     padding: 0 14px;
     border-radius: var(--radius-pill);
-  }
-
-  /* 16px, or Safari zooms in on the field it focuses. */
-  html.remote .settings .settings-row input {
-    font-size: 16px;
   }
 
   html.remote .settings-instructions textarea {
@@ -1525,26 +1421,6 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .switch[aria-checked='true']:active > span {
     left: 14px;
-  }
-
-  html.remote .provider-form {
-    gap: 12px;
-    padding: 14px;
-  }
-
-  html.remote .provider-field > span {
-    font-size: 13.5px;
-  }
-
-  html.remote .provider-field > input,
-  html.remote .provider-field > textarea,
-  html.remote .provider-field .settings-row input {
-    padding: 11px 14px;
-    font-size: 16px;
-  }
-
-  html.remote .provider-field > textarea {
-    font-size: 14px;
   }
 
   /* Skills: readable rows, and the editor at 14px of monospace. */
@@ -1923,7 +1799,7 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .sidebar-brand {
     padding-left: 6px;
     font-size: 20px;
-    font-weight: 700;
+    font-weight: var(--weight-strong);
     letter-spacing: -0.025em;
     color: var(--text);
   }
@@ -2063,16 +1939,12 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   /*
-   * The model picker as a sheet: a row of thumb-sized logos over the models,
-   * with the providers of an agent that has several under it.
+   * All the models, in Chat settings' place: the search, where they come
+   * from as a row of logos, with the providers of an agent that has several
+   * under it, and the models two to a row.
    */
   html.remote .model-menu {
     container-type: normal;
-    display: flex;
-    flex-direction: column;
-    height: auto;
-    max-height: calc(var(--page-height) * 0.75);
-    overflow: hidden;
   }
 
   html.remote .model-browse {
@@ -2081,129 +1953,167 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .model-pane {
-    flex: 1;
+    display: contents;
   }
 
-  html.remote .model-provider-strip {
-    flex-shrink: 0;
+  html.remote .model-find {
+    order: -1;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 10px 10px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    border-bottom: 0.5px solid var(--border);
+    gap: 4px;
+    padding: 6px 0 12px;
   }
 
-  html.remote .model-provider-strip::-webkit-scrollbar {
-    display: none;
+  html.remote .model-find .icon-btn {
+    width: 44px;
+    height: 44px;
+    margin-left: -8px;
+    color: var(--text);
+  }
+
+  html.remote .model-search {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    padding: 0 16px;
+    border: 0;
+    background: var(--fill);
+    border-radius: 23px;
+  }
+
+  html.remote .model-search input {
+    height: 46px;
+    font-size: 16.5px;
+  }
+
+  html.remote :is(.model-provider-strip, .model-subsource-strip) {
+    flex-shrink: 0;
+    display: flex;
+    gap: 8px;
+    margin: 0 -16px;
+    padding: 0 16px 12px;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
   html.remote .model-provider-tile {
-    position: relative;
-    flex: 0 0 auto;
-    width: 56px;
-    height: 56px;
-    display: inline-grid;
+    flex: 1 0 48px;
+    height: 48px;
+    display: grid;
     place-items: center;
-    border-radius: 18px;
-    background: var(--cap);
+    background: var(--fill);
+    border-radius: 16px;
     transition:
-      transform 400ms cubic-bezier(0.3, 1.6, 0.5, 1),
-      background-color 150ms ease,
-      box-shadow 150ms ease,
-      opacity 150ms ease;
+      box-shadow 200ms,
+      scale 240ms var(--spring);
   }
 
-  html.remote .model-provider-tile .agent-logo {
-    width: 30px;
-    height: 30px;
-    border-radius: 8px;
-    box-shadow: none;
+  html.remote .model-provider-tile :is(.agent-logo, svg) {
+    width: 24px;
+    height: 24px;
   }
 
-  html.remote .model-provider-tile.selected {
-    background: var(--selected);
-    box-shadow: 0 0 0 2px var(--accent);
+  html.remote .model-provider-tile:active {
+    scale: 0.9;
+  }
+
+  html.remote :is(.model-provider-tile, .model-subsource-pill).selected {
+    box-shadow: inset 0 0 0 2px var(--text);
   }
 
   html.remote .model-provider-tile:disabled {
     opacity: 0.3;
   }
 
-  html.remote .model-provider-tile:active:not(:disabled) {
-    transform: scale(0.92);
-    transition-duration: 90ms;
-  }
-
-  html.remote .model-subsource-strip {
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px 4px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  html.remote .model-subsource-strip::-webkit-scrollbar {
-    display: none;
-  }
-
   html.remote .model-subsource-pill {
-    flex: 0 0 auto;
-    height: 44px;
-    padding: 0 12px;
-    border-radius: var(--radius-pill);
-    font-size: 13.5px;
-    font-weight: 500;
-    color: var(--text-soft);
-    background: var(--cap);
-  }
-
-  html.remote .model-subsource-pill.selected {
-    color: var(--text);
-    background: var(--selected);
-    box-shadow: 0 0 0 1px var(--accent);
-  }
-
-  html.remote .model-search {
     flex-shrink: 0;
-    min-height: 48px;
-    padding: 0 12px;
-  }
-
-  html.remote .model-search input {
-    height: 48px;
-    font-size: 16.5px;
+    height: 44px;
+    padding: 0 16px;
+    color: var(--text);
+    font-size: 14px;
+    font-weight: var(--weight);
+    background: var(--fill);
+    border-radius: var(--radius-pill);
   }
 
   html.remote .model-list {
-    flex: 1;
-    min-height: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
+    padding: 0 0 8px;
+    border-radius: 22px 22px 0 0;
     scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
-    padding: 6px 2px 8px;
   }
 
-  html.remote .model-list::-webkit-scrollbar {
-    display: none;
-  }
-
-  html.remote .model-row {
-    min-height: 50px;
-    padding: 6px 14px;
-    font-size: 16.5px;
+  html.remote .model-list [role='group'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   html.remote .model-section-title {
-    padding: 12px 14px 6px;
-    font-size: 12.5px;
+    grid-column: 1 / -1;
+    padding: 10px 4px 0;
+    font-size: 13px;
+  }
+
+  html.remote .model-row {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 12px;
+    background: var(--fill);
+    border-radius: 22px;
+    transition: scale 240ms var(--spring);
+  }
+
+  html.remote .model-row:active {
+    scale: 0.95;
+  }
+
+  html.remote .model-row[aria-selected='true'] {
+    color: var(--text);
+    box-shadow: inset 0 0 0 2px var(--text);
+  }
+
+  html.remote .model-row[aria-selected='true'] .agent-logo {
+    color-scheme: inherit;
+  }
+
+  html.remote .model-row .model-tile {
+    --behind: color-mix(in srgb, var(--sheet-bg), var(--text) 7%);
+    width: 46px;
+    height: 46px;
+    margin-bottom: 8px;
+    border-radius: 14px;
+  }
+
+  html.remote .model-row .model-logo {
+    font-size: 26px !important;
+  }
+
+  html.remote .model-row-text {
+    flex: none;
+    max-width: 100%;
+    font-size: 15px;
+  }
+
+  html.remote .model-row :is(small, .model-row-note) {
+    max-width: 100%;
+    color: var(--text-muted);
+    font-size: 13px;
+    text-align: left;
+    opacity: 1;
+  }
+
+  /* Who serves it says more here than what its maker says of it. */
+  html.remote .model-row:has(.model-row-note) small {
+    display: none;
+  }
+
+  html.remote .model-row > svg {
+    position: absolute;
+    top: 14px;
+    right: 14px;
   }
 
   /*
@@ -2239,9 +2149,9 @@ html.remote .remote-browser.wide .rb-notice {
     flex: 0 1 auto;
     /* Room for the 44px button on each side, also where the row wraps. */
     max-width: calc(100% - 96px);
-    gap: 6px;
+    gap: 9px;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: var(--weight);
   }
 
   html.remote .settings-summary:active {
@@ -2255,14 +2165,8 @@ html.remote .remote-browser.wide .rb-notice {
     min-height: 44px;
   }
 
-  html.remote .composer-settings .limits,
   html.remote .composer-trailing-end {
     margin-left: 0;
-  }
-
-  html.remote .limits-label,
-  html.remote .model-picker :is(.picker-label, .picker-group-name) {
-    display: none;
   }
 
   html.remote .composer-settings > .icon-btn svg,
@@ -2291,7 +2195,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .chat-empty:not(.bot-profile) h2 {
     font-size: 42px;
-    font-weight: 700;
+    font-weight: var(--weight-strong);
     line-height: 1.05;
     letter-spacing: -0.04em;
   }
@@ -2310,7 +2214,7 @@ html.remote .remote-browser.wide .rb-notice {
     border-radius: var(--radius-pill);
     color: var(--text);
     font-size: 14.5px;
-    font-weight: 600;
+    font-weight: var(--weight-strong);
     background: var(--menu);
     opacity: 0;
     transform: translate3d(24px, -50%, 0) scale(0.88);
@@ -2384,7 +2288,7 @@ html.remote .remote-browser.wide .rb-notice {
     box-shadow: inset 0 0 0 1px var(--border-strong);
     color: var(--text-soft);
     font-size: 12px;
-    font-weight: 500;
+    font-weight: var(--weight);
     letter-spacing: 0.02em;
     white-space: nowrap;
   }
@@ -2400,8 +2304,9 @@ html.remote .remote-browser.wide .rb-notice {
 
 /*
  * The chat's settings on a phone: the row under the composer is the chats,
- * one clean button naming the model, and New chat. The button opens a
- * sheet from the bottom with each setting on its row.
+ * the chat's model, and New chat. The model opens a sheet from the bottom:
+ * the model large, the ones the user uses a tap away, and under them how it
+ * thinks, what it may do, its agent and what is used of the plan.
  */
 .settings-summary {
   flex: 1;
@@ -2410,26 +2315,23 @@ html.remote .remote-browser.wide .rb-notice {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
-  border-radius: var(--radius);
 }
 
 .settings-summary-text {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  animation: name-in 300ms var(--spring) 60ms backwards;
 }
 
-.settings-summary > svg:last-child {
-  flex-shrink: 0;
-  color: var(--text-muted);
+/* The round button without its disc, a little smaller. */
+.settings-summary .model-face {
+  zoom: 0.88;
 }
 
-.settings-summary:active {
-  background: var(--hover);
+.settings-summary .model-ring {
+  inset: 1px;
 }
 
 .settings-sheet {
@@ -2438,127 +2340,39 @@ html.remote .remote-browser.wide .rb-notice {
   right: 0;
   bottom: 0;
   left: 0;
-  max-height: calc(var(--page-height) * 0.82);
+  max-height: calc(var(--page-height) * 0.88);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 4px 12px max(12px, var(--safe-bottom));
+  padding: 4px 16px max(12px, var(--safe-bottom));
   border-radius: var(--sheet-radius);
   background: var(--sheet-bg);
   /*
    * Fades in, with no transform: one would make the sheet the frame of the
-   * pickers' own sheets inside it, and clip them to it.
+   * lists' own sheets inside it, and clip them to it.
    */
   animation: fade-in var(--move) var(--ease);
 }
 
-.settings-sheet-head {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 44px;
-  padding: 0 4px 0 8px;
-  font-size: 17px;
-  font-weight: 600;
-}
-
+/* To the sheet's own edges, so the row of models runs to them. */
 .settings-sheet-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 18px;
+  margin: 0 -16px;
+  padding: 0 16px 4px;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
 }
 
-.settings-sheet-body::-webkit-scrollbar {
-  display: none;
+.settings-sheet-body > * {
+  flex-shrink: 0;
 }
 
-.settings-sheet-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 56px;
-  padding: 0 4px 0 8px;
-}
-
-.settings-sheet-name {
-  color: var(--text-soft);
-  font-size: 16px;
-}
-
-/* A row whose setting shows nothing (no usage to report) is left out. */
-.settings-sheet-row:not(:has(> :nth-child(2))) {
-  display: none;
-}
-
-/* In the sheet each picker names its value again, as the row has room; the whole row says it opens. */
-html.remote .settings-sheet .picker :is(.picker-label, .picker-group-name),
-html.remote .settings-sheet .limits-label {
-  display: inline;
-}
-
-html.remote .settings-sheet .picker-chevron {
-  display: none;
-}
-
-html.remote .settings-sheet .picker-button {
-  min-height: 44px;
-  padding: 0 12px;
-  font-size: 16px;
-}
-
-/* Every row's value is the same plain button; full access keeps only its warning color. */
-html.remote .settings-sheet .permission-mode[data-mode='full'] .picker-button {
-  background: transparent;
-}
-
-/*
- * Drilling in: a setting's list (models, levels, agents, permissions,
- * usage) opens in the sheet's place rather than as a sheet over it. While it
- * is open the other rows step aside and the list fills the sheet under its
- * head; tapping outside the list, the head included, steps back to them.
- */
-html.remote
-  .settings-sheet:has(.picker-menu:not(.leaving))
-  .settings-sheet-row:not(:has(.picker-menu:not(.leaving))) {
-  display: none;
-}
-
-html.remote .settings-sheet-body:has(.picker-menu:not(.leaving)) {
-  overflow: hidden;
-}
-
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-}
-
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) > .picker,
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) > .limits,
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) > .permission-mode,
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) > .permission-mode > .picker {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-}
-
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) > .settings-sheet-name,
-html.remote .settings-sheet-row:has(.picker-menu:not(.leaving)) :is(.picker-button, .limits-meter) {
-  display: none;
-}
-
-html.remote .settings-sheet .picker-menu .sheet-grabber {
+.settings-sheet .picker-menu .sheet-grabber {
   display: none;
 }
 
@@ -2571,8 +2385,9 @@ html.remote .settings-sheet .picker-menu[data-side='below'] {
   flex-direction: column;
   width: auto;
   height: auto;
-  max-height: calc(var(--page-height) * 0.68);
+  max-height: calc(var(--page-height) * 0.72);
   margin: 0;
+  padding: 0;
   background: none;
   box-shadow: none;
   border-radius: 0;
@@ -2582,7 +2397,23 @@ html.remote .settings-sheet .picker-menu[data-side='below'] {
 
 /* One height for every provider, however many models it has: the sheet does not jump between them. */
 html.remote .settings-sheet .picker-menu.model-menu {
-  min-height: calc(var(--page-height) * 0.68);
+  min-height: calc(var(--page-height) * 0.72);
+}
+
+/* The models' row of logos runs to the sheet's edges. */
+html.remote .settings-sheet .picker-menu.model-menu,
+.settings-sheet .model-browse {
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-sheet *,
+  .settings-sheet *::after,
+  .settings-summary * {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 /* The ends of the row under the composer: New chat at its far end. */
@@ -2659,7 +2490,7 @@ html.remote .settings-sheet .picker-menu.model-menu {
   }
 
   html.remote :is(.picker-menu, .menu.sheet, .settings-sheet).leaving,
-  html.remote .palette-backdrop.leaving :is(.palette, .settings-dialog) {
+  html.remote .palette-backdrop:not(.project-dropdown).leaving :is(.palette, .settings-dialog) {
     animation: sheet-down var(--sheet-time) var(--sheet-ease) forwards;
   }
 
@@ -2678,12 +2509,6 @@ html.remote .settings-sheet .picker-menu.model-menu {
   }
   to {
     transform: translateY(100%);
-  }
-}
-
-@keyframes fade-out {
-  to {
-    opacity: 0;
   }
 }
 

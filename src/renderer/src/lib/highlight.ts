@@ -375,3 +375,24 @@ export function useHighlight(text: string, path: string): Token[][] {
 export function lineTokens(line: DiffLine, oldLines: Token[][], newLines: Token[][]): Token[] {
   return (line.type === 'del' ? oldLines[(line.old ?? 0) - 1] : newLines[(line.new ?? 0) - 1]) ?? []
 }
+
+/** Color the code of an element outside React, in place, once its language is loaded. */
+export async function colorCode(code: HTMLElement, lang: string): Promise<void> {
+  const text = code.textContent ?? ''
+  const lines = await highlight(text, `code.${lang}`).catch(() => undefined)
+  // Written over since, or no colors for it.
+  if (!lines?.some((line) => line.some((token) => token.style)) || code.textContent !== text) return
+  const colored = document.createDocumentFragment()
+  lines.forEach((line, index) => {
+    if (index > 0) colored.append('\n')
+    for (const token of line) {
+      const span = document.createElement('span')
+      span.className = 'tok'
+      span.textContent = token.content
+      for (const [name, value] of Object.entries(token.style ?? {}))
+        if (value) span.style.setProperty(name, String(value))
+      colored.append(span)
+    }
+  })
+  code.replaceChildren(colored)
+}

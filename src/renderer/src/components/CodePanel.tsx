@@ -28,12 +28,12 @@ import { WalkthroughView } from './Walkthrough'
 import { WorkspaceList } from './Workspaces'
 import {
   BranchIcon,
-  CheckIcon,
   CloseIcon,
   ListIcon,
   MoreIcon,
   PlusIcon,
   ReloadIcon,
+  SelectedIcon,
   SyncIcon,
   TreeIcon
 } from './icons'
@@ -662,27 +662,23 @@ function BranchMenu({
   run: Run
 }): React.JSX.Element {
   const [at, setAt] = useState<React.CSSProperties>()
+  /** Where the menu is, kept while it goes away. */
+  const menu = useLeaving(at)
   const [branches, setBranches] = useState<GitBranch[]>()
   const [creating, setCreating] = useState<string>()
   const [failed, setFailed] = useState<string>()
   const buttonRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const asSheet = menusAsSheets()
-  useOverlay(menuRef, Boolean(at))
+  useOverlay(menuRef, Boolean(menu.shown))
   useSheetSwipe(menuRef, {
     enabled: Boolean(at) && asSheet,
-    onDismiss: () => {
-      setAt(undefined)
-      setCreating(undefined)
-    }
+    onDismiss: () => setAt(undefined)
   })
 
   useEffect(() => {
     if (!at) return
-    const close = (): void => {
-      setAt(undefined)
-      setCreating(undefined)
-    }
+    const close = (): void => setAt(undefined)
     const onPointer = (event: PointerEvent): void => {
       const target = event.target as Node
       if (!buttonRef.current?.contains(target) && !menuRef.current?.contains(target)) close()
@@ -717,6 +713,7 @@ function BranchMenu({
           }
     )
     setBranches(undefined)
+    setCreating(undefined)
     setFailed(undefined)
     window.api.git
       .branches(projectId)
@@ -726,7 +723,6 @@ function BranchMenu({
 
   const pick = (action: () => Promise<void>): void => {
     setAt(undefined)
-    setCreating(undefined)
     void run('branch', action)
   }
 
@@ -744,12 +740,13 @@ function BranchMenu({
         <BranchIcon width={14} height={14} />
         <span>{label}</span>
       </button>
-      {at &&
+      {menu.shown &&
         createPortal(
           <div
-            className={`menu code-branch-menu${asSheet ? ' sheet' : ''}`}
+            className={`menu code-branch-menu${asSheet ? ' sheet' : ''}${menu.leaving ? ' leaving' : ''}`}
             role="menu"
-            style={at}
+            inert={menu.leaving}
+            style={menu.shown}
             ref={menuRef}
           >
             {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
@@ -786,7 +783,7 @@ function BranchMenu({
                 onClick={() => pick(() => window.api.git.checkout(projectId, branch))}
               >
                 {branch.current ? (
-                  <CheckIcon width={14} height={14} />
+                  <SelectedIcon width={14} height={14} />
                 ) : (
                   <BranchIcon width={14} height={14} />
                 )}

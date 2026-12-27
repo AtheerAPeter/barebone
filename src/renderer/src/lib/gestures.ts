@@ -118,7 +118,7 @@ class VelocityTracker {
 function hasBlockingOverlay(): boolean {
   return Boolean(
     document.querySelector(
-      '.palette-backdrop:not(.leaving), .image-viewer, .settings-sheet:not(.leaving), .menu.sheet:not(.leaving), .picker-menu:not(.leaving), .settings-dialog-backdrop'
+      '.palette-backdrop:not(.leaving), .image-viewer:not(.leaving), .settings-sheet:not(.leaving), .menu.sheet:not(.leaving), .picker-menu:not(.leaving)'
     )
   )
 }

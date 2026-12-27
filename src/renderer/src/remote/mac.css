@@ -37,7 +37,7 @@
   min-height: 36px;
   padding: 0 8px;
   color: var(--danger);
-  font-weight: 600;
+  font-weight: var(--weight-strong);
 }
 .mac-console .mac-stop {
   margin-inline-start: auto;

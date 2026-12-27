@@ -1,87 +1,83 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { renderSVG } from 'uqr'
-import {
-  NAME_MAX,
-  type DownloadId,
-  type Profile,
-  type Downloads,
-  type DownloadStatus,
-  type MobileToolCheck,
-  type TelegramStatus
-} from '../../../shared/types'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { Downloads, DownloadStatus, Profile } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
+import { useLeaving } from '../lib/leaving'
+import { useLook } from '../lib/look'
 import { isMac, TALK_KEY } from '../lib/platform'
-import { touchScreen } from '../lib/touch'
 import { useRemoteStatus } from '../lib/remote'
 import { useTelegramStatus } from '../lib/telegram'
-import { useLook } from '../lib/look'
-import { useUpdateInstall } from '../lib/update'
-import {
-  ArrowLeftIcon,
-  CloseIcon,
-  DownloadIcon,
-  GlobeIcon,
-  MicIcon,
-  MusicIcon,
-  PaletteIcon,
-  PencilIcon,
-  PhoneIcon,
-  PlayIcon,
-  PlugIcon,
-  ProfileIcon,
-  RouteIcon,
-  SearchIcon,
-  ServerIcon,
-  SlidersIcon,
-  SparklesIcon,
-  SpeakerIcon,
-  TagIcon,
-  TelegramIcon,
-  TextIcon,
-  VideoIcon,
-  WaveformIcon,
-  WrenchIcon
-} from './icons'
+import { touchScreen } from '../lib/touch'
+import { useNewerRelease } from '../lib/update'
+import { BackIcon, CloseIcon, MicIcon, PlusIcon, SearchIcon } from './icons'
 import { ProfilesBody } from './ProfilesCard'
 import { ProvidersBody } from './ProvidersCard'
 import { RemoteLinkBody, SignedInBody } from './RemoteLinkCard'
-import { Setting, SubSetting, Switch } from './SettingsRow'
+import { SettingScene, type SceneId } from './SettingScene'
+import {
+  DownloadCard,
+  InstructionsForm,
+  KeySetup,
+  LookBody,
+  MobileChecks,
+  NameForm,
+  TelegramBody,
+  UpdatesBody,
+  VoiceBody
+} from './SettingSheets'
+import {
+  SettingCard,
+  SettingsDialog,
+  SettingSwitch,
+  SettingTile,
+  type SettingColor
+} from './SettingsRow'
 
-/** The sections of Settings, in the order the side lists them. */
-const GROUPS = ['General', 'Agents', 'Abilities', 'Voice', 'Connections'] as const
-type Group = (typeof GROUPS)[number]
-
-/** What the side and the page call each section. */
-const SECTION_NAMES: Record<Group, string> = {
-  General: 'General',
-  Agents: 'Agent configuration',
-  Abilities: 'Agent tools',
-  Voice: 'Voice & audio',
-  Connections: 'Connections'
+/** The settings' colors, bright on white and on black. */
+const COLORS = {
+  red: { fill: '#e8505b' },
+  blue: { fill: '#4f7cff' },
+  violet: { fill: '#8f62f5' },
+  teal: { fill: '#0f9a92' },
+  orange: { fill: '#ec6f1c' },
+  pink: { fill: '#e5559a' },
+  green: { fill: '#1fa05f' },
+  yellow: { fill: '#ffc53d', text: '#2e2200' }
 }
 
-const GROUP_ICONS: Record<Group, ReactNode> = {
-  General: <SlidersIcon />,
-  Agents: <SparklesIcon />,
-  Abilities: <WrenchIcon />,
-  Voice: <WaveformIcon />,
-  Connections: <PlugIcon />
-}
+/**
+ * Releases install on the Mac only (main/updates.ts): elsewhere, as in the
+ * app's window on a Linux server, a new build is installed in its place.
+ */
+const CHECKS_UPDATES = isMac || window.api.remote
 
-/** One setting, as the page needs it: what it is called, how the search finds it, and its controls. */
-interface RowDef {
-  id: string
+/** The questions the page answers, in order, each with its settings' pictures under it. */
+const GROUPS = {
+  can: 'What can it do?',
+  reach: 'Where can you talk to it?',
+  is: 'Who is it?'
+} as const
+type Group = keyof typeof GROUPS
+
+/** One setting, as the page needs it: its picture, its words, and what a click does. */
+interface SettingDef {
+  id: SceneId
   group: Group
+  color: SettingColor
   name: string
-  /** What it does in a line, for the search. */
-  summary: string
-  /** Words the search finds it by, beyond its name and summary. */
+  /** What it does, or how it stands, in plain words. */
+  line: string
+  /** Words the search finds it by, beyond its name and line. */
   keywords: string
-  icon: ReactNode
-  /** At the end of its line: a switch, a field, a button, or what it is now in words. */
-  control?: ReactNode
-  /** Under its line: a list, a text box, the lines of what it needs. */
+  /** Its picture is in color and moves. */
+  on: boolean
+  /** Turns it on or off; left out for what is not a switch. */
+  toggle?: (on: boolean) => Promise<unknown>
+  /** What the button that opens its sheet says, for what is not a switch. */
+  action?: string
+  /** What its sheet holds: a field, a list, a download. Without one it has no sheet. */
   detail?: ReactNode
+  /** Turning it on opens its sheet: there is more to do there first. */
+  needsMore?: boolean
 }
 
 /** The API keys main keeps, shown by their last four characters. */
@@ -92,10 +88,10 @@ interface KeyHints {
 }
 
 /**
- * Settings: every switch, key and link the app has, on one page, in sections
- * listed at the side. A line per setting, with its control at the end of the
- * line and anything longer under it. Voice & audio has a page of its own. The
- * search looks through every section at once.
+ * Settings: every switch, key and link the app has, each a tile with a picture
+ * of what it does, in color and moving while it is on. A click on the picture
+ * turns it on or off; what takes more than a click is in the tile's sheet. The
+ * search looks through them all.
  */
 export function SettingsView({
   name,
@@ -124,7 +120,9 @@ export function SettingsView({
   onBack?: () => void
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
-  const [section, setSection] = useState<Group>('General')
+  /** The setting whose sheet is open. */
+  const [open, setOpen] = useState<SceneId>()
+  const sheet = useLeaving(open)
   /** The lists a new entry's form is open under. */
   const [adding, setAdding] = useState<{ profiles?: boolean; providers?: boolean }>({})
   const [hints, setHints] = useState<KeyHints>({})
@@ -137,7 +135,9 @@ export function SettingsView({
   const look = useLook()
   /** A browser through the remote link: it signs itself out, it cannot link this Mac. */
   const remoteClient = Boolean(window.api.remote)
-  const pageRef = useRef<HTMLDivElement>(null)
+  const newer = useNewerRelease()
+  /** The name being typed in its sheet, which the badge over it shows. */
+  const [draftName, setDraftName] = useState<string>()
 
   useEffect(() => {
     window.api.exa.keyHint().then((hint) => setHints((h) => ({ ...h, exa: hint })))
@@ -162,839 +162,452 @@ export function SettingsView({
     }
   }
 
-  const onOff = (
-    id: string,
-    label: string,
-    on: boolean,
-    save: (on: boolean) => Promise<unknown>
-  ): React.JSX.Element => (
-    <Switch
-      label={label}
-      on={on}
-      onChange={(value) => {
-        void run(id, () => save(value))
-      }}
-    />
-  )
-
-  /** The button at the end of a list's line that opens the form for a new entry. */
+  /** The button under a list that opens the form for a new entry. */
   const addButton = (list: 'profiles' | 'providers', label: string): ReactNode =>
     !adding[list] && (
       <button
         type="button"
-        className="btn"
+        className="setting-add"
         onClick={() => setAdding((open) => ({ ...open, [list]: true }))}
       >
+        <PlusIcon />
         {label}
       </button>
     )
   const stopAdding = (list: 'profiles' | 'providers') => (): void =>
     setAdding((open) => ({ ...open, [list]: false }))
 
-  const rows: RowDef[] = [
-    {
-      id: 'name',
-      group: 'General',
-      name: 'Instance name',
-      summary: 'The name shown when you open Barebone from a remote link.',
-      keywords: 'name rename profile title home screen instance server',
-      icon: <TagIcon />,
-      control: <NameForm saved={name ?? ''} />
-    },
-    {
-      id: 'profiles',
-      group: 'General',
-      name: 'Profiles',
-      summary: 'Keep work and personal projects, chats, and browser logins separate.',
-      keywords: 'profile account switch work personal separate cookies logins sessions',
-      icon: <ProfileIcon />,
-      control: addButton('profiles', 'Add profile'),
-      detail: (
-        <ProfilesBody
-          profiles={profiles}
-          adding={adding.profiles === true}
-          onAdded={stopAdding('profiles')}
-        />
-      )
-    },
-    {
-      id: 'look',
-      group: 'General',
-      name: 'Custom appearance',
-      summary: 'Ask a chat to customize the app’s colors, fonts, and layout.',
-      keywords: 'look theme css style colors fonts layout appearance icons reset custom',
-      icon: <PaletteIcon />,
-      control: look?.files ? (
-        onOff('look', 'Custom appearance', look.on, (on) => window.api.look.setOn(on))
-      ) : (
-        <span className="setting-status">Default</span>
-      ),
-      detail: look?.files && (
-        <SubSetting name="Barebone’s own look" note="The custom look’s files go to the Trash">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void run('look', () => window.api.look.reset())}
-          >
-            Reset
-          </button>
-        </SubSetting>
-      )
-    },
-    {
-      id: 'updates',
-      group: 'General',
-      name: 'App updates',
-      summary: CHECKS_UPDATES
-        ? 'Barebone checks for new versions automatically.'
-        : 'Barebone is updated by installing its new build.',
-      keywords: 'version update release install newer',
-      icon: <DownloadIcon />,
-      control: <UpdatesBody version={version} />
-    },
-    {
-      id: 'providers',
-      group: 'Agents',
-      name: 'Model providers',
-      summary: 'The APIs chats can run on. Each one adds its models to the model picker.',
-      keywords: 'custom api key base url openai anthropic ollama openrouter models server',
-      icon: <ServerIcon />,
-      control: addButton('providers', 'Add provider'),
-      detail: (
-        <ProvidersBody
-          adding={adding.providers === true}
-          onAdded={stopAdding('providers')}
-          onChange={onProvidersChange}
-        />
-      )
-    },
-    {
-      id: 'instructions',
-      group: 'Agents',
-      name: 'Custom instructions',
-      summary: 'One block of text every new chat is told before it starts.',
-      keywords: 'prompt system agents claude codex rules language german',
-      icon: <TextIcon />,
-      detail: <InstructionsForm saved={instructions ?? ''} />
-    },
-    {
-      id: 'annotations',
-      group: 'Abilities',
-      name: 'Browser annotations',
-      summary: 'Agents can box, point and caption in the browser, then wait for your click.',
-      keywords: 'browser draw arrows labels pointer tutorial annotations',
-      icon: <PencilIcon />,
-      control: onOff('annotations', 'Browser annotations', annotations, window.api.setAnnotations)
-    },
-    {
-      id: 'recording',
-      group: 'Abilities',
-      name: 'Browser recording',
-      summary: 'Agents can record a browser tab as an MP4, with their voice.',
-      keywords: 'video mp4 demo walkthrough record screen tab thumbnails ffmpeg',
-      icon: <VideoIcon />,
-      control: onOff('recording', 'Browser recording', recording, window.api.setRecording),
-      detail: (
-        <SubSetting name="Video thumbnails" note={sized('Made with ffmpeg', downloads?.ffmpeg)}>
-          <DownloadBody id="ffmpeg" what="ffmpeg" status={downloads?.ffmpeg} />
-        </SubSetting>
-      )
-    },
-    {
-      id: 'codeTours',
-      group: 'Abilities',
-      name: 'Code walkthroughs',
-      summary: 'Agents can walk you through code, stop after stop, in the code panel.',
-      keywords: 'code tour route stops explain source panel narration',
-      icon: <RouteIcon />,
-      control: onOff('codeTours', 'Code walkthroughs', codeTours, window.api.setCodeTours)
-    },
-    {
-      id: 'mobile',
-      group: 'Abilities',
-      name: 'Mobile device control',
-      summary: 'Agents can read and tap screens on simulators and emulators.',
-      keywords: 'ios android simulator emulator device metro react native adb',
-      icon: <PhoneIcon />,
-      control: onOff('mobile', 'Mobile device control', mobile, window.api.setMobile),
-      detail: mobile && <MobileChecks />
-    },
+  const settings: SettingDef[] = [
     {
       id: 'voice',
-      group: 'Voice',
-      name: 'Dictation',
-      summary: `${touchScreen ? 'Tap' : `Hold ${TALK_KEY} or`} the mic to dictate; Whisper on Groq writes it out.`,
-      keywords: 'speech to text dictate microphone whisper groq language arabic',
-      icon: <MicIcon />,
-      control: (
-        <KeyForm
-          label="Groq API key"
-          hint={hints.voice}
-          save={window.api.voice.setKey}
-          onSaved={(hint) => setHint('voice', hint)}
-        />
+      group: 'can',
+      color: COLORS.red,
+      name: 'Listens to you',
+      line: 'Talk instead of typing.',
+      keywords: 'dictation speech to text dictate microphone whisper groq key language arabic',
+      on: Boolean(hints.voice),
+      action: hints.voice ? 'Change' : 'Set up',
+      detail: (
+        <>
+          <KeySetup
+            label="Groq API key"
+            hint={hints.voice}
+            get="Get a free key"
+            from={{ name: 'groq.com', url: 'https://console.groq.com/keys' }}
+            how="Groq is who writes down what you say."
+            save={window.api.voice.setKey}
+            onSaved={(hint) => setHint('voice', hint)}
+          />
+          {hints.voice && (
+            <SettingCard
+              mark={<MicIcon />}
+              name={touchScreen ? 'Tap the mic and talk' : `Hold ${TALK_KEY} and talk`}
+              note={
+                touchScreen ? 'Tap again when you are done' : 'Or click the mic by the send button'
+              }
+            />
+          )}
+        </>
       )
     },
     {
       id: 'speech',
-      group: 'Voice',
-      name: 'Spoken replies',
-      summary: 'Agents can say things out loud in a natural voice on this Mac.',
+      group: 'can',
+      color: COLORS.blue,
+      name: 'Talks to you',
+      line: downloadLine(speech, downloads?.supertonic) ?? 'Says it out loud when it needs you.',
       keywords:
-        'voice speak out loud supertonic audio language arabic german model download samples',
-      icon: <SpeakerIcon />,
-      control: onOff('speech', 'Spoken replies', speech, window.api.speech.set),
+        'spoken replies voice speak supertonic audio language arabic german model download samples',
+      on: speech,
+      toggle: window.api.speech.set,
+      needsMore: downloads?.supertonic.state !== 'ready',
       detail: <VoiceBody on={speech} status={downloads?.supertonic} />
     },
     {
       id: 'music',
-      group: 'Voice',
-      name: 'Music generation',
-      summary:
-        'Agents can make music on this Mac: a drum roll when a task is done, tracks for videos.',
+      group: 'can',
+      color: COLORS.violet,
+      name: 'Makes music',
+      line:
+        downloadLine(music, downloads?.music) ??
+        'A drum roll when a job is done, songs for videos.',
       keywords:
-        'music soundtrack background track stable audio video demo drum roll fanfare jingle',
-      icon: <MusicIcon />,
-      control: onOff('music', 'Music generation', music, window.api.setMusic),
+        'music generation soundtrack background track stable audio demo fanfare jingle download',
+      on: music,
+      toggle: window.api.setMusic,
+      needsMore: downloads?.music.state !== 'ready',
       detail: (
-        <SubSetting name="Stable Audio 3 Small" note={sized('Runs on this Mac', downloads?.music)}>
-          <DownloadBody id="music" what="the music model" status={downloads?.music} />
-        </SubSetting>
+        <DownloadCard
+          id="music"
+          name="The music maker"
+          made="Stable Audio 3 Small, runs on this Mac"
+          status={downloads?.music}
+        />
       )
     },
     {
       id: 'search',
-      group: 'Connections',
-      name: 'Web search',
-      summary: 'Chats look things up on the web through Exa.',
-      keywords: 'web lookup exa search key internet',
-      icon: <SearchIcon />,
-      control: (
-        <KeyForm
+      group: 'can',
+      color: COLORS.teal,
+      name: 'Looks things up',
+      line: 'Searches the web for you.',
+      keywords: 'web search lookup exa key internet',
+      on: Boolean(hints.exa),
+      action: hints.exa ? 'Change' : 'Set up',
+      detail: (
+        <KeySetup
           label="Exa API key"
           hint={hints.exa}
+          get="Get a key"
+          from={{ name: 'exa.ai', url: 'https://dashboard.exa.ai/api-keys' }}
+          how="Exa is who it asks to search."
           save={window.api.exa.setKey}
           onSaved={(hint) => setHint('exa', hint)}
         />
       )
     },
     {
-      id: 'telegram',
-      group: 'Connections',
-      name: 'Telegram bot',
-      summary: 'Guide a chat from your phone through your own bot.',
-      keywords: 'telegram bot phone remote chat botfather pair qr',
-      icon: <TelegramIcon />,
-      control: (
-        <KeyForm
-          label="Telegram bot token"
-          hint={hints.telegram}
-          save={window.api.telegram.setKey}
-          onSaved={(hint) => setHint('telegram', hint)}
+      id: 'annotations',
+      group: 'can',
+      color: COLORS.orange,
+      name: 'Points at things',
+      line: 'Draws arrows in the browser to show you where to click.',
+      keywords: 'browser annotations draw drawing on pages labels pointer tutorial box caption',
+      on: annotations,
+      toggle: window.api.setAnnotations
+    },
+    {
+      id: 'recording',
+      group: 'can',
+      color: COLORS.pink,
+      name: 'Films the browser',
+      line: 'Makes a video of what it does there.',
+      keywords: 'browser recording video mp4 demo record screen tab thumbnails ffmpeg download',
+      on: recording,
+      toggle: window.api.setRecording,
+      detail: (
+        <DownloadCard
+          id="ffmpeg"
+          name="Covers for the videos"
+          made="Made with ffmpeg"
+          status={downloads?.ffmpeg}
         />
-      ),
-      detail: <TelegramStatusBlock status={telegram} />
+      )
+    },
+    {
+      id: 'codeTours',
+      group: 'can',
+      color: COLORS.green,
+      name: 'Shows you around code',
+      line: 'Walks you through it, stop by stop.',
+      keywords: 'code walkthroughs tour route stops explain source panel narration',
+      on: codeTours,
+      toggle: window.api.setCodeTours
+    },
+    {
+      id: 'mobile',
+      group: 'can',
+      color: COLORS.yellow,
+      name: 'Taps phone apps',
+      line: 'Tries your apps on a phone, like a finger would.',
+      keywords:
+        'mobile device control ios android simulator emulator metro react native adb installed',
+      on: mobile,
+      toggle: window.api.setMobile,
+      detail: <MobileChecks />
     },
     {
       id: 'remote',
-      group: 'Connections',
-      name: 'Remote link',
-      summary: 'Use chats from a browser on your phone or another computer.',
+      group: 'reach',
+      color: COLORS.blue,
+      name: 'From your phone',
+      line:
+        remote || remoteClient
+          ? 'Open your chats anywhere. Scan once.'
+          : 'Not available on this computer.',
       keywords:
-        'remote zrok cloudflare tunnel phone browser pair qr link devices Mac control screen sharing',
-      icon: <GlobeIcon />,
-      // Through the link, its line under the name is this browser's, with Sign out.
-      control: remoteClient ? undefined : remote ? (
-        onOff('remote', 'Remote link', remote.on, window.api.remoteLink.setOn)
-      ) : (
-        <span className="setting-status">Unavailable</span>
-      ),
-      // Through the link it signs the browser out; on a server, where the link is set
-      // up from its paired devices (main/remote), the link's own body comes first.
-      detail: (
+        'remote link zrok cloudflare tunnel browser pair qr devices Mac control screen sharing sign out',
+      on: remoteClient || remote?.on === true,
+      // Through the link it cannot be turned off, only signed out of.
+      toggle: remoteClient || !remote ? undefined : window.api.remoteLink.setOn,
+      action: remoteClient ? 'Open' : undefined,
+      needsMore: !remote?.sessions.length,
+      // On a server, where the link is set up from its paired devices (main/remote), the
+      // link's own body comes before this browser's Sign out.
+      detail: (remote || remoteClient) && (
         <>
           {remote && <RemoteLinkBody status={remote} />}
           {remoteClient && <SignedInBody managedHere={Boolean(remote)} />}
         </>
       )
+    },
+    {
+      id: 'telegram',
+      group: 'reach',
+      color: COLORS.teal,
+      name: 'From Telegram',
+      line:
+        telegram?.state === 'pairing' ? 'One step left: scan the code.' : 'Text it like a friend.',
+      keywords: 'telegram bot phone remote chat botfather token pair qr control',
+      on: Boolean(hints.telegram),
+      action: hints.telegram ? 'Change' : 'Set up',
+      detail: (
+        <>
+          <TelegramBody status={telegram} />
+          <KeySetup
+            label="Telegram bot token"
+            hint={hints.telegram}
+            get="Make your bot"
+            from={{ name: 'BotFather', url: 'https://t.me/BotFather' }}
+            how={
+              <>
+                Send it <code>/newbot</code>. It gives you a long token.
+              </>
+            }
+            save={window.api.telegram.setKey}
+            onSaved={(hint) => setHint('telegram', hint)}
+          />
+        </>
+      )
+    },
+    {
+      id: 'name',
+      group: 'is',
+      color: COLORS.orange,
+      name: 'Its name',
+      line: 'What your phone calls it.',
+      keywords: 'instance name rename title home screen server',
+      on: true,
+      action: 'Change',
+      detail: (
+        <NameForm
+          saved={name ?? ''}
+          save={(next) => void run('name', () => window.api.setName(next))}
+          onDraft={setDraftName}
+        />
+      )
+    },
+    {
+      id: 'providers',
+      group: 'is',
+      color: COLORS.pink,
+      name: 'Its brains',
+      line: 'Add more AI services it can think with.',
+      keywords:
+        'model providers custom api key base url openai anthropic ollama openrouter models server',
+      on: true,
+      action: 'Change',
+      detail: (
+        <>
+          <ProvidersBody
+            adding={adding.providers === true}
+            onAdded={stopAdding('providers')}
+            onChange={onProvidersChange}
+          />
+          {addButton('providers', 'Add a brain')}
+        </>
+      )
+    },
+    {
+      id: 'instructions',
+      group: 'is',
+      color: COLORS.violet,
+      name: 'What it always remembers',
+      line: instructions ? `“${instructions}”` : 'Nothing yet. Tell it once, it always knows.',
+      keywords: 'custom instructions prompt system agents claude codex rules language german',
+      on: Boolean(instructions),
+      action: 'Change',
+      detail: (
+        <InstructionsForm
+          saved={instructions ?? ''}
+          save={(next) => void run('instructions', () => window.api.setInstructions(next))}
+        />
+      )
+    },
+    {
+      id: 'profiles',
+      group: 'is',
+      color: COLORS.green,
+      name: 'Separate worlds',
+      line: 'Each has its own projects, chats and browser logins.',
+      keywords: 'profiles account switch personal separate cookies logins sessions',
+      on: true,
+      action: 'Change',
+      detail: (
+        <>
+          <ProfilesBody
+            profiles={profiles}
+            adding={adding.profiles === true}
+            onAdded={stopAdding('profiles')}
+          />
+          {addButton('profiles', 'Add a world')}
+        </>
+      )
+    },
+    {
+      id: 'look',
+      group: 'is',
+      color: COLORS.red,
+      name: 'Its clothes',
+      line: look?.files
+        ? 'The look a chat made for you.'
+        : 'Ask any chat: “Give yourself a new look.”',
+      keywords: 'custom look appearance theme css style colors fonts layout icons reset default',
+      on: look?.files === true && look.on,
+      action: look?.files ? undefined : 'How',
+      toggle: look?.files ? (on) => window.api.look.setOn(on) : undefined,
+      detail: look && (
+        <LookBody
+          made={look.files}
+          onReset={() => void run('look', () => window.api.look.reset())}
+        />
+      )
+    },
+    {
+      id: 'updates',
+      group: 'is',
+      color: COLORS.blue,
+      name: newer.version
+        ? 'A new version is here'
+        : newer.version === null
+          ? 'Up to date'
+          : 'Its version',
+      line: newer.version ? `Version ${newer.version} is ready.` : `Version ${version ?? '…'}`,
+      keywords: 'app updates update release install newer check',
+      on: true,
+      action: !CHECKS_UPDATES ? undefined : newer.version ? 'Get it' : 'Check',
+      detail: CHECKS_UPDATES && <UpdatesBody version={version} newer={newer} />
     }
   ]
 
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean)
-  const searching = words.length > 0
-  const matches = (row: RowDef): boolean => {
-    const text =
-      `${row.name} ${row.summary} ${SECTION_NAMES[row.group]} ${row.keywords}`.toLowerCase()
+  const found = settings.filter((setting) => {
+    const text = `${setting.name} ${setting.line} ${setting.keywords}`.toLowerCase()
     return words.every((word) => text.includes(word))
-  }
-  // A search looks through every section. Voice & audio is a page of its own; the rest share one.
-  const groups: readonly Group[] = searching
-    ? GROUPS
-    : section === 'Voice'
-      ? ['Voice']
-      : GROUPS.filter((group) => group !== 'Voice')
-  const found = searching && rows.some(matches)
+  })
+  const opened = settings.find((setting) => setting.id === sheet.shown)
 
-  /** A section's tab: brings its heading to the top of the page (after a search is cleared). */
-  function showSection(group: Group): void {
-    setSection(group)
-    setQuery('')
-    requestAnimationFrame(() =>
-      pageRef.current
-        ?.querySelector<HTMLElement>(`[data-group="${group}"]`)
-        ?.scrollIntoView({ block: 'start' })
-    )
+  /** Turns a setting on or off, and opens its sheet when there is more to do once it is on. */
+  function flip(setting: SettingDef): void {
+    const { id, on, toggle, needsMore } = setting
+    if (!toggle) return
+    void run(id, () => toggle(!on))
+    if (!on && needsMore) setOpen(id)
   }
 
-  /** The tab of the section at the top of the page, as the page scrolls. */
-  function followScroll(): void {
-    const page = pageRef.current
-    if (!page || searching || section === 'Voice') return
-    const top =
-      page.getBoundingClientRect().top + parseFloat(getComputedStyle(page).scrollPaddingTop) + 1
-    const blocks = Array.from(page.querySelectorAll<HTMLElement>('.settings-block'))
-    const current = blocks.filter((block) => block.getBoundingClientRect().top <= top).pop()
-    setSection((current?.dataset.group ?? GROUPS[0]) as Group)
+  function closeSheet(): void {
+    // Leaving a field saves it, and closing its sheet leaves it.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    setOpen(undefined)
+    setAdding({})
+    setDraftName(undefined)
   }
 
   return (
     <div className="settings">
-      <div className="settings-body">
-        <nav className="settings-nav" aria-label="Settings sections">
-          {onBack && (
-            <button type="button" className="settings-back" onClick={onBack}>
-              <ArrowLeftIcon />
-              Back to app
-            </button>
-          )}
-          <label className="settings-search">
-            <SearchIcon />
-            <input
-              type="text"
-              aria-label="Search settings"
-              placeholder="Search settings"
-              value={query}
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                // A search being cleared keeps Settings open; an empty one leaves it.
-                if (e.key === 'Escape' && query) {
-                  e.preventDefault()
-                  setQuery('')
-                }
-              }}
-            />
-            {query && (
-              <button
-                type="button"
-                className="settings-search-clear"
-                aria-label="Clear the search"
-                onClick={() => setQuery('')}
-              >
-                <CloseIcon />
-              </button>
-            )}
-          </label>
-          <div className="settings-sections">
-            {GROUPS.map((group) => (
-              <button
-                key={group}
-                type="button"
-                className="settings-section"
-                aria-current={!searching && section === group ? 'page' : undefined}
-                onClick={() => showSection(group)}
-              >
-                {GROUP_ICONS[group]}
-                {SECTION_NAMES[group]}
-              </button>
-            ))}
-          </div>
-        </nav>
-        <div className="settings-page" ref={pageRef} onScroll={followScroll}>
-          {groups.map((group) => {
-            const list = rows.filter((row) => row.group === group && matches(row))
-            if (!list.length) return null
-            return (
-              <section className="settings-block" key={group} data-group={group}>
-                <h1 className="settings-group">{SECTION_NAMES[group]}</h1>
-                <div className="settings-list">
-                  {list.map((row) => (
-                    <Setting
-                      key={row.id}
-                      icon={row.icon}
-                      name={row.name}
-                      note={row.summary}
-                      control={row.control}
-                      detail={row.detail}
-                      error={errors[row.id]}
-                    />
-                  ))}
-                </div>
-              </section>
-            )
-          })}
-          {searching && !found && (
-            <div className="settings-empty">
-              <p>No setting matches &ldquo;{query.trim()}&rdquo;.</p>
-              <button type="button" className="btn" onClick={() => setQuery('')}>
-                Clear search
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/**
- * An API key the main process keeps, shown by its last four characters. Typing
- * one brings up the button that saves it; a saved one can be removed.
- */
-function KeyForm({
-  label,
-  hint,
-  save,
-  onSaved
-}: {
-  label: string
-  /** The saved key's last four characters; null when none is saved. */
-  hint: string | null | undefined
-  save: (key: string | null) => Promise<string | null>
-  onSaved: (hint: string | null) => void
-}): React.JSX.Element {
-  const [key, setKey] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string>()
-
-  async function store(value: string | null): Promise<void> {
-    setError(undefined)
-    setSaving(true)
-    try {
-      onSaved(await save(value))
-      setKey('')
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      <form
-        className="settings-row setting-field"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (key.trim()) void store(key)
-        }}
-      >
-        <input
-          type="password"
-          aria-label={label}
-          placeholder={hint ? `Saved, ends in ${hint}` : label}
-          value={key}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setKey(e.target.value)}
-        />
-        {key.trim() ? (
-          <button type="submit" className="btn primary" disabled={saving}>
-            {hint ? 'Replace' : 'Save'}
+      <header className="settings-bar">
+        {onBack && (
+          <button type="button" className="settings-back" onClick={onBack}>
+            <BackIcon />
+            Back
           </button>
-        ) : (
-          hint && (
+        )}
+        <label className="settings-search">
+          <SearchIcon />
+          <input
+            type="text"
+            aria-label="Search settings"
+            placeholder="Find something"
+            value={query}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              // A search being cleared keeps Settings open; an empty one leaves it.
+              if (e.key === 'Escape' && query) {
+                e.preventDefault()
+                setQuery('')
+              }
+            }}
+          />
+          {query && (
             <button
               type="button"
-              className="label-btn danger"
-              disabled={saving}
-              onClick={() => void store(null)}
+              className="settings-search-clear"
+              aria-label="Clear the search"
+              onClick={() => setQuery('')}
             >
-              Remove
+              <CloseIcon />
             </button>
+          )}
+        </label>
+      </header>
+      <div className="settings-page">
+        {(Object.keys(GROUPS) as Group[]).map((group) => {
+          const list = found.filter((setting) => setting.group === group)
+          if (!list.length) return null
+          return (
+            <section className="settings-block" key={group}>
+              <h1 className="settings-group">{GROUPS[group]}</h1>
+              <div className="setting-tiles">
+                {list.map((setting) => (
+                  <SettingTile
+                    key={setting.id}
+                    {...setting}
+                    sign={name || 'Barebone'}
+                    error={errors[setting.id]}
+                    onFlip={setting.toggle && (() => flip(setting))}
+                    onOpen={setting.detail ? () => setOpen(setting.id) : undefined}
+                  />
+                ))}
+              </div>
+            </section>
           )
-        )}
-      </form>
-      {error && <div className="msg-error">{error}</div>}
-    </>
-  )
-}
-
-/** What this Barebone is called; empty goes back to "Barebone". Save shows once it is changed. */
-function NameForm({ saved }: { saved: string }): React.JSX.Element {
-  const [text, setText] = useState(saved)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string>()
-
-  async function save(): Promise<void> {
-    setSaving(true)
-    setError(undefined)
-    try {
-      await window.api.setName(text)
-      setText(text.trim().replace(/\s+/g, ' '))
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      <form
-        className="settings-row setting-field"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <input
-          aria-label="Instance name"
-          placeholder="Barebone"
-          value={text}
-          maxLength={NAME_MAX}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setText(e.target.value)}
-        />
-        {text.trim() !== saved && (
-          <button type="submit" className="btn primary" disabled={saving}>
-            Save
-          </button>
-        )}
-      </form>
-      {error && <div className="msg-error">{error}</div>}
-    </>
-  )
-}
-
-/** The user's own instructions, given to every agent's new chats. Save shows once they are changed. */
-function InstructionsForm({ saved }: { saved: string }): React.JSX.Element {
-  const [text, setText] = useState(saved)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string>()
-
-  async function save(): Promise<void> {
-    setSaving(true)
-    setError(undefined)
-    try {
-      await window.api.setInstructions(text)
-      setText(text.trim())
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <>
-      <form
-        className="settings-instructions"
-        onSubmit={(e) => {
-          e.preventDefault()
-          void save()
-        }}
-      >
-        <textarea
-          aria-label="Custom instructions"
-          rows={4}
-          value={text}
-          placeholder="What every new chat should know. For example: answer in German."
-          onChange={(e) => setText(e.target.value)}
-        />
-        {text.trim() !== saved && (
-          <div className="new-skill-actions">
-            <button type="button" className="btn" disabled={saving} onClick={() => setText(saved)}>
-              Discard
-            </button>
-            <button type="submit" className="btn primary" disabled={saving}>
-              Save
+        })}
+        {!found.length && (
+          <div className="settings-empty">
+            <p>Nothing here is called &ldquo;{query.trim()}&rdquo;.</p>
+            <button type="button" className="setting-btn" onClick={() => setQuery('')}>
+              Show everything
             </button>
           </div>
         )}
-      </form>
-      {error && <div className="msg-error">{error}</div>}
-    </>
-  )
-}
-
-/** What the samples say. */
-const SAMPLES = [
-  {
-    language: 'en',
-    name: 'English',
-    text: "Hi, I'm the voice your agents speak with. I'll tell you when something needs you."
-  },
-  {
-    language: 'de',
-    name: 'German',
-    text: 'Hallo, ich bin die Stimme deiner Agenten. Ich sage dir Bescheid, wenn etwas dich braucht.'
-  }
-]
-
-const megabytes = (bytes: number): string =>
-  bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`
-
-/** A line about a download, with how big it is once that is known. */
-const sized = (text: string, status: DownloadStatus | undefined): string =>
-  status ? `${text} · ${megabytes(status.total)}` : text
-
-/** Runs an action, keeping what went wrong to show under it. */
-function useAction(): [string | undefined, (action: () => Promise<unknown>) => Promise<void>] {
-  const [error, setError] = useState<string>()
-  const run = async (action: () => Promise<unknown>): Promise<void> => {
-    setError(undefined)
-    try {
-      await action()
-    } catch (e) {
-      setError(errorMessage(e))
-    }
-  }
-  return [error, run]
-}
-
-/**
- * Something the app downloads (a voice, the music model, ffmpeg), as the
- * controls of its line: the button that starts it, a bar with Cancel while it
- * comes, and Remove once it is here. `ready` is what shows before Remove then.
- */
-function DownloadBody({
-  id,
-  what,
-  status,
-  ready
-}: {
-  id: DownloadId
-  what: string
-  status: DownloadStatus | undefined
-  ready?: ReactNode
-}): React.JSX.Element | null {
-  const [error, run] = useAction()
-  if (!status) return null
-  const fetch = (): void => void run(() => window.api.downloads.fetch(id))
-  return (
-    <>
-      {status.state === 'downloading' && (
-        <>
-          <div className="speech-progress">
-            <div style={{ width: `${(100 * status.received) / status.total}%` }} />
-          </div>
-          <span className="setting-status">
-            {megabytes(status.received)} of {megabytes(status.total)}
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void run(() => window.api.downloads.cancel(id))}
-          >
-            Cancel
-          </button>
-        </>
-      )}
-      {status.state === 'missing' && (
-        <button type="button" className="btn" aria-label={`Download ${what}`} onClick={fetch}>
-          <DownloadIcon />
-          Download
-        </button>
-      )}
-      {status.state === 'failed' && (
-        <button type="button" className="btn" onClick={fetch}>
-          Try again
-        </button>
-      )}
-      {status.state === 'ready' && (
-        <>
-          {ready}
-          <button
-            type="button"
-            className="label-btn danger"
-            aria-label={`Remove ${what}`}
-            onClick={() => void run(() => window.api.downloads.remove(id))}
-          >
-            Remove
-          </button>
-        </>
-      )}
-      {status.state === 'failed' && <div className="msg-error">{status.message}</div>}
-      {error && <div className="msg-error">{error}</div>}
-    </>
-  )
-}
-
-/** The voice under Spoken replies: its download, and its samples once it can speak. */
-function VoiceBody({
-  on,
-  status
-}: {
-  on: boolean
-  status: DownloadStatus | undefined
-}): React.JSX.Element {
-  const [error, run] = useAction()
-  return (
-    <>
-      <SubSetting name="Supertonic 3" note={sized('Runs on this Mac', status)}>
-        <DownloadBody
-          id="supertonic"
-          what="the voice"
-          status={status}
-          ready={
-            on &&
-            SAMPLES.map((sample) => (
-              <button
-                key={sample.language}
-                type="button"
-                className="label-btn"
-                aria-label={`Hear the voice in ${sample.name}`}
-                onClick={() =>
-                  void run(() => window.api.speech.sample(sample.text, sample.language))
-                }
-              >
-                <PlayIcon />
-                {sample.name}
-              </button>
-            ))
+      </div>
+      {opened && (
+        <SettingsDialog
+          title={opened.name}
+          onClose={closeSheet}
+          leaving={sheet.leaving}
+          picture={
+            <SettingScene
+              id={opened.id}
+              on={opened.on}
+              sign={(draftName ?? name)?.trim() || 'Barebone'}
+            />
           }
-        />
-      </SubSetting>
-      {error && <div className="msg-error">{error}</div>}
-    </>
-  )
-}
-
-/** Whether the tools the device tools need are on this Mac, under the Mobile device control row. */
-function MobileChecks(): React.JSX.Element | null {
-  const [checks, setChecks] = useState<MobileToolCheck[]>()
-
-  useEffect(() => {
-    window.api.devices.checks().then(setChecks)
-  }, [])
-
-  if (!checks) return null
-  return (
-    <>
-      {checks.map((check) => (
-        <SubSetting
-          key={check.name}
-          name={check.name}
-          note={check.found ? `For ${check.use}` : <code>{check.install}</code>}
+          color={opened.color}
         >
-          <span className={`setting-status ${check.found ? 'ok' : 'warn'}`}>
-            {check.found ? 'Installed' : 'Missing'}
-          </span>
-        </SubSetting>
-      ))}
-    </>
-  )
-}
-
-/**
- * Pairing with the bot: a QR code of its start link for the phone's camera,
- * and the same link for Telegram on this Mac. Opening it sends the bot the code.
- */
-function TelegramPairing({ bot, code }: { bot: string; code: string }): React.JSX.Element {
-  const link = `https://t.me/${bot}?start=${code}`
-  const qr = useMemo(
-    () => `data:image/svg+xml;utf8,${encodeURIComponent(renderSVG(link, { ecc: 'M', border: 2 }))}`,
-    [link]
-  )
-  return (
-    <div className="telegram-pair">
-      <img src={qr} alt="QR code of the pairing link" width={132} height={132} />
-      <p>
-        Scan this with your phone&apos;s camera and press Start in @{bot}. With Telegram on this
-        Mac,{' '}
-        <a href={`tg://resolve?domain=${bot}&start=${code}`} target="_blank" rel="noreferrer">
-          open it here
-        </a>{' '}
-        instead.
-      </p>
+          <h2 className="setting-sheet-name">{opened.name}</h2>
+          <p className="setting-sheet-line">{opened.line}</p>
+          {opened.toggle && (
+            <SettingSwitch large label={opened.name} on={opened.on} onChange={() => flip(opened)} />
+          )}
+          {errors[opened.id] && (
+            <div className="msg-error" role="alert">
+              {errors[opened.id]}
+            </div>
+          )}
+          <div className="setting-detail">{opened.detail}</div>
+        </SettingsDialog>
+      )}
     </div>
   )
 }
 
-/** Where the Telegram bot stands: pairing, paired, or what went wrong. */
-function TelegramStatusBlock({
-  status
-}: {
-  status: TelegramStatus | undefined
-}): React.JSX.Element | null {
-  if (!status) return null
-  return (
-    <>
-      {status.state === 'pairing' && status.bot && status.code && (
-        <TelegramPairing bot={status.bot} code={status.code} />
-      )}
-      {status.state === 'ready' && (
-        <SubSetting
-          name={status.bot ? `@${status.bot}` : 'Your bot'}
-          note={status.linkedTitle ? `Controls ${status.linkedTitle}` : 'No chat is linked yet'}
-        >
-          <span className="setting-status ok">Paired</span>
-        </SubSetting>
-      )}
-      {status.error && <div className="msg-error">{status.error}</div>}
-    </>
-  )
-}
-
-/**
- * Releases install on the Mac only (main/updates.ts): elsewhere, as in the
- * app's window on a Linux server, a new build is installed in its place.
- */
-const CHECKS_UPDATES = isMac || window.api.remote
-
-/** The app's version and a check for a newer release, which it can install from here. */
-function UpdatesBody({ version }: { version: string | undefined }): React.JSX.Element {
-  /** The newer release found; null once a check finds none; undefined before any. */
-  const [newer, setNewer] = useState<string | null>()
-  const [checking, setChecking] = useState(false)
-  const [error, setError] = useState<string>()
-  const update = useUpdateInstall()
-
-  useEffect(() => {
-    // The app checks on its own every few hours; a release it found shows at once.
-    window.api.update.available().then((found) => found && setNewer(found))
-    return window.api.update.onAvailable(setNewer)
-  }, [])
-
-  async function check(): Promise<void> {
-    setChecking(true)
-    setError(undefined)
-    try {
-      setNewer(await window.api.update.check())
-    } catch (e) {
-      setError(errorMessage(e))
-    } finally {
-      setChecking(false)
-    }
-  }
-
-  const current = `v${version ?? '…'}`
-  if (!CHECKS_UPDATES) return <span className="setting-status">{current}</span>
-
-  return (
-    <>
-      <span className="setting-status">
-        {newer ? `v${newer} is out` : newer === null ? `${current} is the latest` : current}
-      </span>
-      {newer ? (
-        <button
-          type="button"
-          className="btn primary"
-          title="Quits Barebone, installs the update and opens it again"
-          disabled={update.installing}
-          onClick={update.install}
-        >
-          {update.installing ? 'Updating…' : 'Update'}
-        </button>
-      ) : (
-        <button type="button" className="btn" disabled={checking} onClick={() => void check()}>
-          {checking ? 'Checking…' : 'Check for updates'}
-        </button>
-      )}
-      {(error ?? update.error) && <div className="msg-error">{error ?? update.error}</div>}
-    </>
-  )
+/** What a tile says while the download its setting needs is not here; undefined once it is, or while off. */
+function downloadLine(on: boolean, status: DownloadStatus | undefined): string | undefined {
+  if (!on || !status || status.state === 'ready') return undefined
+  return status.state === 'downloading'
+    ? `Downloading, ${Math.floor((100 * status.received) / status.total)}%`
+    : 'Needs a download first.'
 }

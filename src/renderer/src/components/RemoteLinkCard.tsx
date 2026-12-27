@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { renderSVG } from 'uqr'
+import { useEffect, useState } from 'react'
 import { errorMessage } from '../lib/errors'
 import { leave } from '../remote/forget'
-import { CopyIcon } from './icons'
-import { SubSetting, Switch } from './SettingsRow'
+import { CheckIcon, CopyIcon, DesktopIcon, GlobeIcon, PhoneIcon, SyncIcon } from './icons'
+import { SettingCard, SettingSwitch, Step, Steps } from './SettingsRow'
+import { QrCode } from './SettingSheets'
 import type { RemotePairing, RemoteStatus } from '../../../shared/types'
 
 /**
  * The remote link (main/remote): this app in a browser on the user's phone or
- * another computer, through a tunnel. These are the body and the status of its
- * Settings row: set up on the Mac only, while a browser through the link signs
+ * another computer, through a tunnel. These are what its sheet in Settings
+ * holds: set up on the Mac only, while a browser through the link signs
  * that browser out.
  */
 export function SignedInBody({
@@ -19,13 +19,14 @@ export function SignedInBody({
   managedHere: boolean
 }): React.JSX.Element {
   return (
-    <SubSetting
-      name="This browser"
-      note={managedHere ? undefined : 'The paired devices are listed in Settings on your Mac'}
+    <SettingCard
+      mark={<PhoneIcon />}
+      name="You are on it now"
+      note={managedHere ? undefined : 'Your other devices are in Settings on your Mac'}
     >
       <button
         type="button"
-        className="btn"
+        className="setting-btn danger"
         onClick={async () => {
           await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' })
           await leave()
@@ -33,31 +34,27 @@ export function SignedInBody({
       >
         Sign out
       </button>
-    </SubSetting>
+    </SettingCard>
   )
 }
 
 /**
- * The Mac's side of the row: the tunnel, the pairing QR code and the paired devices.
- * Its switch is the row's, which saves through main and passes what went wrong.
+ * The Mac's side: the tunnel, the pairing QR code and the paired devices. Its
+ * switch is the setting's, over it in the sheet.
  */
-export function RemoteLinkBody({
-  status,
-  error
-}: {
-  status: RemoteStatus
-  error?: string
-}): React.JSX.Element {
+export function RemoteLinkBody({ status }: { status: RemoteStatus }): React.JSX.Element {
   return (
     <>
       {status.tunnel === 'zrok' && !status.ready && <JoinZrok />}
+      {status.on && status.link === 'starting' && (
+        <SettingCard mark={<SyncIcon />} name="Opening the way in…" note="This takes a moment" />
+      )}
       {status.on && status.link === 'online' && status.url && (
         <Pairing url={status.url} paired={status.sessions.length} zrok={status.tunnel === 'zrok'} />
       )}
       {status.link === 'error' && status.error && (
         <div className="msg-error">The link is down: {status.error} It is tried again.</div>
       )}
-      {error && <div className="msg-error">{error}</div>}
       {status.ready && <BrowserAccess on={status.browser} />}
       <Sessions status={status} />
     </>
@@ -71,39 +68,51 @@ function JoinZrok(): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   return (
     <>
-      <p>
-        First, make a free account at <code>myzrok.io</code>. Its console shows your account token
-        under &quot;Enable your environment&quot;. Paste it here.
-      </p>
-      <form
-        className="settings-row"
-        onSubmit={async (e) => {
-          e.preventDefault()
-          setBusy(true)
-          setError(undefined)
-          try {
-            await window.api.remoteLink.enableZrok(token)
-            setToken('')
-          } catch (err) {
-            setError(errorMessage(err))
-          } finally {
-            setBusy(false)
-          }
-        }}
-      >
-        <input
-          type="password"
-          aria-label="zrok account token"
-          placeholder="zrok account token"
-          value={token}
-          spellCheck={false}
-          autoComplete="off"
-          onChange={(e) => setToken(e.target.value)}
+      <Steps>
+        <Step
+          title="Make a free account"
+          note="zrok is the road between your phone and this computer."
+        >
+          <a className="setting-btn" href="https://myzrok.io" target="_blank" rel="noreferrer">
+            Open myzrok.io
+          </a>
+        </Step>
+        <Step
+          title="Copy your account token"
+          note={<>It is under &ldquo;Enable your environment&rdquo;.</>}
         />
-        <button type="submit" className="btn primary" disabled={!token.trim() || busy}>
-          {busy ? 'Joining…' : 'Join'}
-        </button>
-      </form>
+        <Step title="Paste it here">
+          <form
+            className="setting-form"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              setBusy(true)
+              setError(undefined)
+              try {
+                await window.api.remoteLink.enableZrok(token)
+                setToken('')
+              } catch (err) {
+                setError(errorMessage(err))
+              } finally {
+                setBusy(false)
+              }
+            }}
+          >
+            <input
+              type="password"
+              aria-label="zrok account token"
+              placeholder="zrok account token"
+              value={token}
+              spellCheck={false}
+              autoComplete="off"
+              onChange={(e) => setToken(e.target.value)}
+            />
+            <button type="submit" className="setting-btn go" disabled={!token.trim() || busy}>
+              {busy ? 'Joining…' : 'Join'}
+            </button>
+          </form>
+        </Step>
+      </Steps>
       {error && <div className="msg-error">{error}</div>}
     </>
   )
@@ -128,12 +137,6 @@ function Pairing({
   const [now, setNow] = useState(Date.now)
   const [copied, setCopied] = useState(false)
   const [error, setError] = useState<string>()
-  const qr = useMemo(
-    () =>
-      pairing &&
-      `data:image/svg+xml;utf8,${encodeURIComponent(renderSVG(pairing.url, { ecc: 'M', border: 2 }))}`,
-    [pairing]
-  )
 
   // Used: a device more is paired than when the code was shown.
   if (pairing && paired > pairedBefore) setPairing(undefined)
@@ -145,7 +148,7 @@ function Pairing({
   }, [pairing])
 
   /** The code is on screen: made, and not yet run out. */
-  const showing = pairing && qr && left > 0
+  const showing = pairing && left > 0
 
   async function show(): Promise<void> {
     setError(undefined)
@@ -160,42 +163,41 @@ function Pairing({
 
   return (
     <>
-      <SubSetting name={<code className="remote-url">{url}</code>}>
-        {!showing && (
-          <button type="button" className="btn" onClick={() => void show()}>
-            {pairing ? 'New QR code' : 'Pair a device'}
-          </button>
-        )}
-      </SubSetting>
-      {showing && (
-        <div className="telegram-pair">
-          <img src={qr} alt="QR code that pairs a device" width={148} height={148} />
-          <div className="remote-pair-text">
-            <p>
-              Scan it with your phone&apos;s camera. It works once, for{' '}
-              {left >= 60 ? `${Math.ceil(left / 60)} more minutes` : `${left} more seconds`}. On
-              another computer, copy the pairing link and open it there.
-              {zrok && ' zrok shows a notice page the first time: press Visit Share.'}
-            </p>
-            <div className="settings-row">
-              <button
-                type="button"
-                className="btn remote-copy"
-                onClick={async () => {
-                  await navigator.clipboard.writeText(pairing.url)
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 1500)
-                }}
-              >
-                <CopyIcon />
-                {copied ? 'Copied' : 'Copy pairing link'}
-              </button>
-              <button type="button" className="label-btn" onClick={() => setPairing(undefined)}>
-                Done
-              </button>
-            </div>
+      {showing ? (
+        <QrCode link={pairing.url} label="QR code that pairs a device">
+          <p>
+            It works once, for{' '}
+            {left >= 60 ? `${Math.ceil(left / 60)} more minutes` : `${left} more seconds`}.
+            {zrok && ' zrok shows a notice page the first time: press Visit Share.'}
+          </p>
+          <div className="setting-ideas">
+            <button
+              type="button"
+              className="setting-btn"
+              onClick={async () => {
+                await navigator.clipboard.writeText(pairing.url)
+                setCopied(true)
+                setTimeout(() => setCopied(false), 1500)
+              }}
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
+              {copied ? 'Copied' : 'Copy it for another computer'}
+            </button>
+            <button type="button" className="setting-btn" onClick={() => setPairing(undefined)}>
+              Hide
+            </button>
           </div>
-        </div>
+        </QrCode>
+      ) : (
+        <SettingCard
+          mark={<PhoneIcon />}
+          name="Add a phone or a computer"
+          note={<code>{url.replace(/^https?:\/\//, '')}</code>}
+        >
+          <button type="button" className="setting-btn go" onClick={() => void show()}>
+            {pairing ? 'New code' : 'Show the code'}
+          </button>
+        </SettingCard>
       )}
       {error && <div className="msg-error">{error}</div>}
     </>
@@ -218,22 +220,26 @@ function BrowserAccess({ on }: { on: boolean }): React.JSX.Element {
   const [error, setError] = useState<string>()
   return (
     <>
-      <SubSetting name="Phones can use the browser" note="Its tabs are signed in to your accounts">
-        <Switch
+      <SettingCard
+        mark={<GlobeIcon />}
+        name="Phones can use the browser"
+        note="Its tabs are signed in to your accounts"
+      >
+        <SettingSwitch
           label="Phones can use the browser"
           on={on}
-          onChange={(next) => {
+          onChange={() => {
             setError(undefined)
-            window.api.remoteLink.setBrowser(next).catch((e) => setError(errorMessage(e)))
+            window.api.remoteLink.setBrowser(!on).catch((e) => setError(errorMessage(e)))
           }}
         />
-      </SubSetting>
+      </SettingCard>
       {error && <div className="msg-error">{error}</div>}
     </>
   )
 }
 
-/** The paired devices, a line each. */
+/** The paired devices, a card each. */
 function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
   const [error, setError] = useState<string>()
   const [access, setAccess] = useState<{ input: boolean; screen: boolean }>()
@@ -277,7 +283,8 @@ function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
         </p>
       )}
       {showMac && access && (
-        <SubSetting
+        <SettingCard
+          mark={<DesktopIcon />}
           name="Mac permissions"
           note={
             status.mac?.device
@@ -285,10 +292,15 @@ function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
               : `Device control ${access.input ? 'ready' : 'unavailable'} · Screen recording ${access.screen ? 'ready' : 'not confirmed'}`
           }
         >
-          <button type="button" className="btn" disabled={checking} onClick={refreshPermissions}>
+          <button
+            type="button"
+            className="setting-btn"
+            disabled={checking}
+            onClick={refreshPermissions}
+          >
             Check again
           </button>
-        </SubSetting>
+        </SettingCard>
       )}
       {error && (
         <div className="msg-error" role="alert">
@@ -296,15 +308,16 @@ function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
         </div>
       )}
       {status.sessions.map((session) => (
-        <SubSetting
+        <SettingCard
           key={session.id}
+          mark={/iPhone|iPad|Android/.test(session.device) ? <PhoneIcon /> : <DesktopIcon />}
           name={session.device}
-          note={`Paired ${when(session.createdAt)} · last used ${when(session.lastSeenAt)}`}
+          note={`Last here ${when(session.lastSeenAt)}, added ${when(session.createdAt)}`}
         >
           {status.mac && status.on && (
             <button
               type="button"
-              className="btn"
+              className="setting-btn"
               aria-pressed={status.mac.device === session.id}
               disabled={checking && status.mac.device !== session.id}
               onClick={() => void allow(status.mac?.device === session.id ? null : session.id)}
@@ -314,12 +327,12 @@ function Sessions({ status }: { status: RemoteStatus }): React.JSX.Element {
           )}
           <button
             type="button"
-            className="label-btn danger"
+            className="setting-btn danger"
             onClick={() => void window.api.remoteLink.signOut(session.id)}
           >
             Sign out
           </button>
-        </SubSetting>
+        </SettingCard>
       ))}
     </>
   )

@@ -20,8 +20,8 @@ import {
   ChevronIcon,
   CloudDownIcon,
   PullIcon,
-  PushIcon,
   ReloadIcon,
+  SendIcon,
   TagIcon
 } from './icons'
 
@@ -136,7 +136,7 @@ export function GitGraph({
             void run('push', () => window.api.git.push(projectId))
           }}
         >
-          <PushIcon width={14} height={14} />
+          <SendIcon width={14} height={14} />
         </button>
       )}
       <button

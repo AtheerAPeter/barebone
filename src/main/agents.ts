@@ -88,6 +88,7 @@ import {
   type ApprovalOptions
 } from './approvals'
 import { chatPreview } from './preview'
+import { PREVIEW_GUIDANCE } from './chat-html'
 import * as background from './background'
 import type { Finished, Running } from './background'
 import { HarnessAgent } from './harness/agent'
@@ -582,9 +583,13 @@ function chatIdNote(chatId: string): string {
   return `Your Barebone chat ID is "${browserId(chatId)}". Pass it as the "browser" argument in every ${BROWSER_SERVER} tool call. For anything done in a browser, use the ${BROWSER_SERVER} tools, the browser panel in the app: never start Chrome, Safari or a headless browser yourself, or drive one with Playwright or Puppeteer, unless the user names that browser.${devices} Pass your private key "${chatKey(chatId)}" as "chat" in every ${CHATS_SERVER} tool call, and never put it in a message.`
 }
 
-/** What a chat's ACP agent is told about Barebone: where chats are saved, and its ID. */
+/** What a chat's agent is told once: where chats are saved, and that its replies can show HTML. */
+const onceNote = (chatId: string): string =>
+  `${store.savedChatsNote(chatId)}\n\n${PREVIEW_GUIDANCE}`
+
+/** What a chat's ACP agent is told about Barebone: the above, and its ID. */
 function chatNotes(chatId: string): string {
-  return `${store.savedChatsNote(chatId)}\n\n${chatIdNote(chatId)}`
+  return `${onceNote(chatId)}\n\n${chatIdNote(chatId)}`
 }
 
 /** What the manager needs from an agent: a CLI's ACP process, or the built-in harness. */
@@ -2918,14 +2923,14 @@ export class AgentManager implements ChatsApi {
       prompt = `${prompt}\n\n(The user switched this chat to you from ${label}, so you do not have the conversation so far. Before you answer, read it in ${store.chatFile(chatId)}: the user's messages, the answers and the tool calls, up to this message. Continue from where it left off.)`
     }
     // What ACP agents are told about Barebone (see chatNotes): where chats are
-    // saved, at the start and after a handoff, and the chat's ID, every time
+    // saved and how to show HTML, at the start and after a handoff, and the chat's ID, every time
     // (it would be lost when the agent compacts the conversation). An agent
     // with them in its system prompt is not told again (see prompt). The
     // harness has both already: where chats are saved in its system prompt,
     // and it passes the chat's ID to the tools itself.
     const notes = isHarnessAgent(agent)
       ? []
-      : [...(first || handoff ? [store.savedChatsNote(chatId)] : []), chatIdNote(chatId)]
+      : [...(first || handoff ? [onceNote(chatId)] : []), chatIdNote(chatId)]
     let blocks = [...this.fileLinks(chatId, text), ...(await attachmentBlocks(attachments))]
     if (TEXT_ONLY_PROMPTS.has(agent)) {
       prompt = await withFilePaths(prompt, attachments)

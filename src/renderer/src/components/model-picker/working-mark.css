@@ -1,0 +1,238 @@
+/* The model's logo while it works (WorkingMark.tsx). Transforms only, so it stays smooth while the chat is busy. */
+
+.working-mark {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+
+.working-mark > * {
+  animation: mark-breathe 2s ease-in-out infinite;
+}
+
+.mark-flare > * {
+  animation: mark-flare 2.4s infinite;
+}
+
+.mark-turn > * {
+  animation: mark-turn 2.4s cubic-bezier(0.5, 0, 0.1, 1) infinite;
+}
+
+.mark-twinkle > * {
+  animation: mark-twinkle 2.2s infinite;
+}
+
+.mark-swim > * {
+  animation: mark-swim 2.4s ease-in-out infinite;
+}
+
+.mark-roll > * {
+  animation: mark-roll 2.2s ease-in-out infinite;
+}
+
+.mark-step > * {
+  animation: mark-step 1.8s infinite;
+}
+
+.mark-stretch > * {
+  transform-origin: bottom;
+  animation: mark-stretch 2.2s infinite;
+}
+
+.mark-blink > * {
+  animation: mark-blink 2.6s infinite;
+}
+
+.mark-whip > * {
+  animation: mark-whip 2.2s infinite;
+}
+
+.mark-hop > * {
+  transform-origin: bottom;
+  animation: mark-hop 1.5s infinite;
+}
+
+@keyframes mark-breathe {
+  50% {
+    transform: scale(0.82);
+  }
+}
+
+/* The rays draw in, burst past their size and settle. */
+@keyframes mark-flare {
+  0%,
+  84%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  28% {
+    transform: rotate(-32deg) scale(0.6);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  52% {
+    transform: rotate(16deg) scale(1.18);
+    animation-timing-function: ease-in-out;
+  }
+  68% {
+    transform: rotate(-4deg) scale(0.95);
+    animation-timing-function: ease-in-out;
+  }
+}
+
+@keyframes mark-turn {
+  50% {
+    transform: rotate(60deg) scale(0.88);
+  }
+  100% {
+    transform: rotate(120deg);
+  }
+}
+
+@keyframes mark-twinkle {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-in;
+  }
+  30% {
+    transform: rotate(45deg) scale(0.35);
+    animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+  55% {
+    transform: rotate(90deg) scale(1.16);
+    animation-timing-function: ease-in-out;
+  }
+  75% {
+    transform: rotate(90deg);
+  }
+  99.9% {
+    transform: rotate(90deg);
+  }
+}
+
+@keyframes mark-swim {
+  0%,
+  100% {
+    transform: translate(-1px, 1px) rotate(7deg);
+  }
+  50% {
+    transform: translate(1px, -2px) rotate(-9deg);
+  }
+}
+
+@keyframes mark-roll {
+  0%,
+  100% {
+    transform: translateX(-2px) rotate(-10deg) scale(1.04, 0.92);
+  }
+  50% {
+    transform: translateX(2px) rotate(10deg) scale(0.92, 1.06);
+  }
+}
+
+/* Up a stair, along, and down, a block at a time. */
+@keyframes mark-step {
+  0%,
+  100% {
+    transform: translate(-2px, 2px);
+    animation-timing-function: steps(1);
+  }
+  25% {
+    transform: translate(-2px, -2px);
+    animation-timing-function: steps(1);
+  }
+  50% {
+    transform: translate(2px, -2px);
+    animation-timing-function: steps(1);
+  }
+  75% {
+    transform: translate(2px, 2px);
+    animation-timing-function: steps(1);
+  }
+}
+
+@keyframes mark-stretch {
+  0%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  22% {
+    transform: scale(1.16, 0.74);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  48% {
+    transform: scale(0.8, 1.3);
+    animation-timing-function: ease-in-out;
+  }
+  66% {
+    transform: scale(1.06, 0.94);
+    animation-timing-function: ease-in-out;
+  }
+  80% {
+    transform: none;
+  }
+}
+
+@keyframes mark-blink {
+  0%,
+  44%,
+  56%,
+  64%,
+  100% {
+    transform: none;
+  }
+  50%,
+  60% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes mark-whip {
+  0% {
+    transform: none;
+    animation-timing-function: ease-in-out;
+  }
+  20% {
+    transform: rotate(-24deg);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.1, 1);
+  }
+  60% {
+    transform: rotate(372deg);
+    animation-timing-function: ease-in-out;
+  }
+  75%,
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mark-hop {
+  0%,
+  70%,
+  100% {
+    transform: none;
+    animation-timing-function: ease-out;
+  }
+  14% {
+    transform: scale(1.18, 0.78);
+    animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
+  }
+  34% {
+    transform: translateY(-6px) scale(0.92, 1.1);
+    animation-timing-function: cubic-bezier(0.6, 0, 0.8, 0.4);
+  }
+  50% {
+    transform: scale(1.14, 0.84);
+    animation-timing-function: ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-mark > * {
+    animation: none;
+  }
+}

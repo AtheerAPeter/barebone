@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLeaving } from '../lib/leaving'
+import { menuGone, useLeaving } from '../lib/leaving'
 import type { FileEntry, FilePreview, FolderListing } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
 import { uploadInto } from '../lib/file-upload'
@@ -13,13 +13,14 @@ import { PopupMenu } from './PopupMenu'
 import {
   BackIcon,
   CloseIcon,
+  DesktopIcon,
+  DotsIcon,
   DownloadIcon,
   FolderIcon,
   FolderPlusIcon,
   ForwardIcon,
   GridIcon,
   ListIcon,
-  DotsIcon,
   SearchIcon,
   UploadIcon
 } from './icons'
@@ -200,9 +201,10 @@ export function FilesView({
     if (folder && files.length) void change(() => uploadInto(files, folder))
   }
 
-  const remove = (entry: FileEntry): void => {
+  const remove = async (entry: FileEntry): Promise<void> => {
     if (!folder) return
     const where = window.api.remote ? 'It is deleted for good.' : 'It goes to the Trash.'
+    await menuGone()
     if (!confirm(`Delete ${entry.name}? ${where}`)) return
     const path = join(folder, entry.name)
     if (opened?.path === path) setOpened(undefined)
@@ -614,38 +616,18 @@ function Place({
     <button className={`finder-place${path === current ? ' on' : ''}`} onClick={() => onGo(path)}>
       <span className="finder-place-icon">
         {path === '/' ? (
-          <ComputerGlyph />
+          <DesktopIcon width={18} height={18} />
         ) : (
           <FolderGlyph
             name={path.split('/').pop() ?? ''}
             home={path === home}
             size={18}
-            stroke={1.7}
             fallback={<FolderIcon width={18} height={18} />}
           />
         )}
       </span>
       {name}
     </button>
-  )
-}
-
-function ComputerGlyph(): React.JSX.Element {
-  return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <rect x="3" y="4" width="18" height="12" rx="2" />
-      <path d="M8 20h8M12 16v4" />
-    </svg>
   )
 }
 
@@ -668,7 +650,7 @@ function PathBar({
   return (
     <div className="finder-pathbar" ref={scroller}>
       <button className="crumb-btn" onClick={() => onGo('/')}>
-        <ComputerGlyph />
+        <DesktopIcon width={18} height={18} />
         {placeName('/', home)}
       </button>
       {parts.map((part, i) => {

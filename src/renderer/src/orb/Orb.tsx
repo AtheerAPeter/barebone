@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { OrbCorner, OrbLine, OrbState } from '../../../shared/types'
+import { Live } from '../components/Live'
 import { ChatIcon, SendIcon, StopIcon } from '../components/icons'
 
 /**
@@ -169,7 +170,7 @@ export function Orb(): React.JSX.Element | null {
                   <span>Listening…</span>
                 </>
               ) : (
-                <span className="shimmer">Writing out what you said…</span>
+                <Live dots>Writing out what you said</Live>
               )}
             </div>
           )}
@@ -237,7 +238,11 @@ function Subtitle({ line, age }: { line: OrbLine; age: number }): React.JSX.Elem
       {line.kind === 'call' ? (
         <>
           {line.live && <span className="sub-spinner" />}
-          <span className={`sub-verb${line.live ? ' shimmer' : ''}`}>{line.verb}</span>
+          {line.live ? (
+            <Live className="sub-verb">{line.verb ?? ''}</Live>
+          ) : (
+            <span className="sub-verb">{line.verb}</span>
+          )}
           <span className="sub-target">{line.text}</span>
         </>
       ) : line.kind === 'thought' ? (

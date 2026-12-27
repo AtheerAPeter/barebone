@@ -28,12 +28,12 @@ export function RowMenu({
   items: RowMenuItem[]
 }): React.JSX.Element {
   const [at, setAt] = useState<React.CSSProperties>()
-  /** Where the menu is, kept while it sinks away as a phone's sheet. */
+  /** Where the menu is, kept while it goes away. */
   const menu = useLeaving(at)
   const rootRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const asSheet = menusAsSheets()
-  useOverlay(menuRef, Boolean(at))
+  useOverlay(menuRef, Boolean(menu.shown))
   useSheetSwipe(menuRef, { enabled: Boolean(at) && asSheet, onDismiss: () => setAt(undefined) })
 
   useEffect(() => {
@@ -67,8 +67,16 @@ export function RowMenu({
     const roomBelow = window.innerHeight - rect.bottom
     setAt(
       roomBelow > MENU_ROOM
-        ? { top: rect.bottom + 4, right }
-        : { bottom: window.innerHeight - rect.top + 4, right }
+        ? {
+            top: rect.bottom + 4,
+            right,
+            transformOrigin: `calc(100% - ${rect.width / 2}px) -${rect.height / 2}px`
+          }
+        : {
+            bottom: window.innerHeight - rect.top + 4,
+            right,
+            transformOrigin: `calc(100% - ${rect.width / 2}px) calc(100% + ${rect.height / 2}px)`
+          }
     )
   }
 
@@ -92,6 +100,7 @@ export function RowMenu({
           <div
             className={`menu${asSheet ? ' sheet' : ''}${menu.leaving ? ' leaving' : ''}`}
             role="menu"
+            inert={menu.leaving}
             style={menu.shown}
             ref={menuRef}
           >
@@ -103,7 +112,7 @@ export function RowMenu({
                 className={item.danger ? 'danger' : undefined}
                 autoFocus={item === items[0] && !menusAsSheets()}
                 onClick={() => {
-                  // Gone before the item runs: one that asks first (confirm) stops the page.
+                  // Closed before the item runs, which may open something of its own.
                   flushSync(() => setAt(undefined))
                   item.onSelect()
                 }}

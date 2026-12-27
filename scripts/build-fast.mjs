@@ -15,9 +15,9 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import esbuild from 'esbuild'
 
@@ -211,33 +211,27 @@ function buildMacInput(mainOutDir) {
   copyFileSync(output, cached)
 }
 
-/** Rewrite @tabler/icons-react barrel imports to per-icon ESM files. */
-function rewriteTablerImports(code) {
-  return code.replace(/import\s*\{([^}]+)\}\s*from\s*['"]@tabler\/icons-react['"]/g, (_, names) =>
-    names
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .map((spec) => {
-        const [orig, alias] = spec.split(/\s+as\s+/).map((x) => x.trim())
-        return `import ${alias || orig} from '@tabler/icons-react/dist/esm/icons/${orig}.mjs'`
-      })
-      .join(';\n')
-  )
-}
-
 async function buildMain(mainOutDir) {
   const assetPlugin = {
     name: 'barebone-electron-asset',
     setup(build) {
-      build.onResolve({ filter: /\?asset(&asarUnpack)?$/ }, (args) => {
+      build.onResolve({ filter: /\?asset(&asarUnpack)?$/ }, async (args) => {
         const [rel, query] = args.path.split('?')
-        const abs = resolve(args.resolveDir, rel)
-        return {
-          path: abs,
-          namespace: 'electron-asset',
-          pluginData: { unpack: query.includes('asarUnpack') }
+        const pluginData = { unpack: query.includes('asarUnpack') }
+        if (rel.startsWith('.')) {
+          return { path: resolve(args.resolveDir, rel), namespace: 'electron-asset', pluginData }
         }
+        // A package's file: the app does not ship the package, so the file goes with the bundle.
+        const found = await build.resolve(rel, {
+          kind: 'import-statement',
+          resolveDir: args.resolveDir,
+          importer: args.importer
+        })
+        if (found.errors.length > 0) return { errors: found.errors }
+        const copy = join(mainOutDir, 'assets', basename(found.path))
+        await mkdir(dirname(copy), { recursive: true })
+        await copyFile(found.path, copy)
+        return { path: copy, namespace: 'electron-asset', pluginData }
       })
       build.onLoad({ filter: /.*/, namespace: 'electron-asset' }, (args) => {
         const relFromOut = relative(mainOutDir, args.path).split(sep).join('/')
@@ -374,16 +368,6 @@ async function buildRenderer(rendererOutDir) {
     }
   }
 
-  const tablerPlugin = {
-    name: 'barebone-tabler-direct',
-    setup(build) {
-      build.onLoad({ filter: /(?:^|\/)(?:icons|finder-icons)\.tsx$/ }, async (args) => {
-        const code = await readFile(args.path, 'utf8')
-        return { contents: rewriteTablerImports(code), loader: 'tsx' }
-      })
-    }
-  }
-
   const result = await esbuild.build({
     absWorkingDir: ROOT,
     entryPoints,
@@ -416,7 +400,7 @@ async function buildRenderer(rendererOutDir) {
       '.jpeg': 'dataurl',
       '.webp': 'dataurl'
     },
-    plugins: [rawPlugin, tablerPlugin],
+    plugins: [rawPlugin],
     logLevel: 'warning'
   })
 

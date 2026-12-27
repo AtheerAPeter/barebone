@@ -32,7 +32,6 @@ import { PHONE, useMedia } from '../lib/touch'
 import { useRowPress } from '../lib/gestures'
 import {
   BookIcon,
-  CheckIcon,
   ChevronIcon,
   CloseIcon,
   ComposeIcon,
@@ -42,12 +41,13 @@ import {
   GlobeIcon,
   ListIcon,
   MoonIcon,
-  SearchIcon,
-  SunIcon,
   PhoneIcon,
   ProfileIcon,
+  SearchIcon,
+  SelectedIcon,
   SettingsIcon,
   SidebarIcon,
+  SunIcon,
   TerminalIcon,
   TreeIcon,
   UploadIcon
@@ -759,7 +759,7 @@ export const Sidebar = memo(function Sidebar({
               ? [
                   ...state.profiles.map((profile) => ({
                     name: profile.name,
-                    icon: profile.id === shownProfile.id ? <CheckIcon /> : <ProfileIcon />,
+                    icon: profile.id === shownProfile.id ? <SelectedIcon /> : <ProfileIcon />,
                     onSelect: () => shownProfile.pick(profile.id)
                   })),
                   null

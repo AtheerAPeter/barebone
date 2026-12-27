@@ -16,7 +16,7 @@ const SPEAK_TOOL = /^(?:mcp(?:__|\.))?harness_chats(?:_{1,2}|\.)speak$/
 
 /** The app's own MCP servers (devices-mcp.ts, browser-mcp.ts, chats-mcp.ts). */
 export type Harness = 'devices' | 'browser' | 'chats'
-const HARNESS_TOOL = /^(?:mcp(?:__|\.))?harness_(devices|browser|chats)(?:_{1,2}|\.)(\w+)/
+const HARNESS_TOOL = /^(?:mcp(?:__|\.))?harness_(devices|browser|chats)(?:_{1,2}|\.|: )(\w+)/
 
 /** Codex's MCP calls: "mcp.server.tool", with the call's arguments under `arguments`. */
 const CODEX_MCP_TOOL = /^mcp\.([^.\s]+)\.(\S+)$/
@@ -418,9 +418,9 @@ const WITH_SUBCOMMAND = new Set([
 ])
 
 /** Programs that print files, list folders and search, which Codex words as reading, listing and searching. */
-const READERS = new Set(['cat', 'head', 'tail', 'nl', 'sed', 'less', 'bat'])
-const LISTERS = new Set(['ls', 'find', 'tree', 'fd'])
-const SEARCHERS = new Set(['rg', 'grep', 'ag', 'ack'])
+export const READERS = new Set(['cat', 'head', 'tail', 'nl', 'sed', 'less', 'bat'])
+export const LISTERS = new Set(['ls', 'find', 'tree', 'fd'])
+export const SEARCHERS = new Set(['rg', 'grep', 'ag', 'ack'])
 /** A searcher's options followed by a value that is not the pattern. */
 const SEARCH_VALUED = new Set([
   '-g',
@@ -466,23 +466,41 @@ function commandWords(tool: ToolItem): CommandWords {
   return describeCommand(commandText(tool))
 }
 
-/** A command the agent did not describe, in words from what it runs. */
-function describeCommand(command: string): CommandWords {
-  // Its words, then its steps between && || ; | and new lines outside quotes.
+/**
+ * A command's steps between && || ; | and new lines outside quotes, each as its
+ * words without the variables set before it. What a here-document holds is left
+ * out: it is text, not steps.
+ */
+export function commandSteps(command: string): string[][] {
+  const text = command.replace(
+    /(<<-?\s*['"]?(\w+)['"]?[^\n]*)\n[\s\S]*?(?:\n\s*\2(?=\n|$)|$)/g,
+    '$1'
+  )
   // A quote may run to the end: agents cut long titles short.
-  const tokens = command.match(/"[^"]*"?|'[^']*'?|&&|\|\||[;|\n]|[^\s;|&"']+|&/g) ?? []
+  const tokens = text.match(/"[^"]*"?|'[^']*'?|&&|\|\||[;|\n]|[^\s;|&"']+|&/g) ?? []
   const steps: string[][] = [[]]
   for (const token of tokens) {
     if (/^(&&|\|\||[;|\n])$/.test(token)) steps.push([])
     else steps.at(-1)!.push(token)
   }
-  const step = steps.find((s) => s.length > 0 && s[0] !== 'cd') ?? []
-  const words = step
-    .filter((word) => !/^\w+=/.test(word))
-    .map((word) => word.replace(/^(["'])([\s\S]*?)\1?$/, '$2'))
+  return steps
+    .map((step) =>
+      step
+        .filter((word) => !/^\w+=/.test(word))
+        .map((word) => word.replace(/^(["'])([\s\S]*?)\1?$/, '$2'))
+    )
+    .filter((step) => step.length > 0)
+}
+
+/** A command the agent did not describe, in words from what it runs. */
+function describeCommand(command: string): CommandWords {
+  const words = commandSteps(command).find((step) => step[0] !== 'cd') ?? []
   const program = words[0]?.split('/').at(-1) ?? ''
   const args = words.slice(1)
-  if (READERS.has(program)) {
+  const into = args[args.findIndex((arg) => /^>>?$/.test(arg)) + 1]
+  if (program === 'cat' && args.some((arg) => /^>>?$/.test(arg)) && into)
+    return { verbs: ['Wrote', 'Writing'], target: fileName(into) ?? into }
+  if (READERS.has(program) && !(program === 'sed' && args.some((arg) => arg.startsWith('-i')))) {
     const file = args.filter((arg) => !arg.startsWith('-') && /[./]/.test(arg)).at(-1)
     if (file) return { verbs: ['Read', 'Reading'], target: fileName(file) ?? file, looks: 'read' }
   }

@@ -7,6 +7,7 @@ import type * as acp from '@agentclientprotocol/sdk'
 import type { AgentCommand, AgentOption, Chat, ChatItem, ModelSource } from '../../shared/types'
 import * as store from '../store'
 import { BROWSER_GUIDANCE, CHATS_GUIDANCE, DEVICES_GUIDANCE } from '../mcp-hub'
+import { PREVIEW_GUIDANCE } from '../chat-html'
 import { listSkillsAsync } from '../skills'
 import { formatRaw, limitOutput } from '../tool-output'
 import { saveImages } from '../images'
@@ -302,6 +303,7 @@ How to communicate:
 - End the turn with one final answer: what you did or found, and anything the user must know or decide. Write it like a short note from a teammate, at most about ten lines unless the task needs more detail. Refer to code as path:line, and do not paste back files you read or code you wrote.`,
           `<browser>\nThe other tools (navigate, snapshot, click and the rest) drive the browser panel in the app. ${BROWSER_GUIDANCE}\n</browser>`,
           `<chats>\nstart_chat, send_message and list_chats work with the other chats of this project; start_chat can also start one in another project. ${CHATS_GUIDANCE}\n</chats>`,
+          `<previews>\n${PREVIEW_GUIDANCE}\n</previews>`,
           `<saved_chats>\n${store.savedChatsNote(chatId)}\n</saved_chats>`
         ]
     // The device tools only while Settings has them on.

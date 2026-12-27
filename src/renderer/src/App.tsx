@@ -129,8 +129,8 @@ export default function App(): React.JSX.Element {
   /** The header opens a dropdown. Other entry points keep the full project picker. */
   const [picking, setPicking] = useState<'header' | 'palette'>()
   const projectButton = useRef<HTMLButtonElement>(null)
-  /** New chat's projects stay while they sink away as a phone's sheet. */
-  const picker = useLeaving(picking === 'palette')
+  /** The projects stay while they go away. */
+  const picker = useLeaving(picking)
   /** The last project used that is not a bot, which New chat's projects mark as the current one from a bot or view. */
   const [lastProjectId, setLastProjectId] = useState<string | undefined>(() =>
     readPref('lastProject', undefined)
@@ -831,11 +831,11 @@ export default function App(): React.JSX.Element {
             </div>
           )}
         </main>
-        {(picker.shown || picking === 'header') && (
+        {picker.shown && (
           <Suspense fallback={null}>
             <ProjectPicker
-              dropdown={picking === 'header'}
-              leaving={picker.leaving && !picking}
+              dropdown={picker.shown === 'header'}
+              leaving={picker.leaving}
               currentProjectId={activeProject?.id}
               // A bot has its one conversation, opened from Bots in the sidebar.
               projects={nonBotProjects}

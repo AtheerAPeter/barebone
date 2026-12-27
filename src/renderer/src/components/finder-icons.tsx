@@ -1,15 +1,15 @@
-import { useId, type ComponentType } from 'react'
+import { useId } from 'react'
 import {
-  IconApps,
-  IconDeviceDesktop,
-  IconDownload,
-  IconFileText,
-  IconHome,
-  IconMovie,
-  IconMusic,
-  IconPhoto,
-  IconUsers
-} from '@tabler/icons-react'
+  DesktopIcon,
+  DownloadIcon,
+  FileIcon,
+  GridIcon,
+  HomeIcon,
+  MovieIcon,
+  MusicIcon,
+  PhotoIcon,
+  UsersIcon
+} from './icons'
 
 /**
  * The file manager's icons, in Finder's manner (drawn here): a folder is a
@@ -17,19 +17,17 @@ import {
  * a page with a folded corner that shows its extension.
  */
 
-type Glyph = ComponentType<{ size?: number; stroke?: number; color?: string }>
-
 /** Folders whose glyph shows on them, by name, as in a home folder. */
-const FOLDER_GLYPHS: Record<string, Glyph> = {
-  Desktop: IconDeviceDesktop,
-  Documents: IconFileText,
-  Downloads: IconDownload,
-  Pictures: IconPhoto,
-  Movies: IconMovie,
-  Videos: IconMovie,
-  Music: IconMusic,
-  Applications: IconApps,
-  Public: IconUsers
+const FOLDER_GLYPHS: Record<string, typeof HomeIcon> = {
+  Desktop: DesktopIcon,
+  Documents: FileIcon,
+  Downloads: DownloadIcon,
+  Pictures: PhotoIcon,
+  Movies: MovieIcon,
+  Videos: MovieIcon,
+  Music: MusicIcon,
+  Applications: GridIcon,
+  Public: UsersIcon
 }
 
 /** A well-known folder's glyph (the home folder's for home), or `fallback` for any other. */
@@ -37,19 +35,17 @@ export function FolderGlyph({
   name,
   home = false,
   size,
-  stroke,
   color,
   fallback = null
 }: {
   name: string
   home?: boolean
   size: number
-  stroke: number
   color?: string
   fallback?: React.ReactNode
 }): React.ReactNode {
-  const Glyph = home ? IconHome : FOLDER_GLYPHS[name]
-  return Glyph ? <Glyph size={size} stroke={stroke} color={color} /> : fallback
+  const Glyph = home ? HomeIcon : FOLDER_GLYPHS[name]
+  return Glyph ? <Glyph width={size} height={size} color={color} /> : fallback
 }
 
 export function FolderArt({
@@ -81,13 +77,7 @@ export function FolderArt({
       {(home || name in FOLDER_GLYPHS) && (
         <foreignObject x="21" y="20" width="22" height="22">
           <span className="folder-glyph">
-            <FolderGlyph
-              name={name}
-              home={home}
-              size={22}
-              stroke={1.6}
-              color="var(--folder-glyph)"
-            />
+            <FolderGlyph name={name} home={home} size={22} color="var(--folder-glyph)" />
           </span>
         </foreignObject>
       )}

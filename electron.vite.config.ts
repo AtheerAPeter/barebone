@@ -4,31 +4,6 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
-import type { Plugin } from 'vite'
-
-/** Rewrite barrel imports from @tabler/icons-react to per-icon ESM files (avoids parsing 6,258 icons). */
-function tablerDirectImports(): Plugin {
-  return {
-    name: 'barebone-tabler-direct',
-    enforce: 'pre',
-    transform(code, id) {
-      if (!code.includes('@tabler/icons-react') || id.includes('node_modules')) return null
-      return code.replace(
-        /import\s*\{([^}]+)\}\s*from\s*['"]@tabler\/icons-react['"]/g,
-        (_, names: string) =>
-          names
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .map((spec) => {
-              const [orig, alias] = spec.split(/\s+as\s+/).map((x) => x.trim())
-              return `import ${alias || orig} from '@tabler/icons-react/dist/esm/icons/${orig}.mjs'`
-            })
-            .join(';\n')
-      )
-    }
-  }
-}
 
 function compileMacInput(source: string, output: string): void {
   const hash = createHash('sha256')
@@ -170,7 +145,7 @@ export default defineConfig(({ command }) => ({
       }
     },
     // In production builds, esbuild's automatic JSX transform is ~2.5s faster than Babel.
-    plugins: command === 'serve' ? [tablerDirectImports(), react()] : [tablerDirectImports()],
+    plugins: command === 'serve' ? [react()] : [],
     esbuild: command === 'build' ? { jsx: 'automatic' } : undefined,
     build: {
       // electron-vite leaves output unminified by default; the renderer loads faster minified.

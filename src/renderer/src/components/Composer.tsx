@@ -21,10 +21,10 @@ import {
   type Skill,
   type Attachment
 } from '../../../shared/types'
-import { Picker } from './Picker'
-import { EffortLevel, EffortLevels, EffortPicker } from './EffortPicker'
+import { EffortLevels } from './EffortPicker'
 import { ModelPicker } from './model-picker/ModelPicker'
-import { AgentLogo } from './model-picker/AgentLogo'
+import { ModelFace } from './model-picker/ModelFace'
+import { chatModelOf } from './model-picker/catalog'
 import { CompletionMenu, type CompletionItem } from './CompletionMenu'
 import { uploadFile } from '../remote/upload'
 import { touchScreen } from '../lib/touch'
@@ -33,20 +33,23 @@ import { useSheetSwipe } from '../lib/gestures'
 import { addPrompt } from '../../../shared/prompt-history'
 import { getCachedHistory, setCachedHistory } from '../lib/chat-cache'
 import { LevelMeter } from './LevelMeter'
-import { LimitsMeter, LimitsSetup, LimitsWarning } from './LimitsMeter'
+import { Live } from './Live'
+import { LimitsMeter, LimitsWarning } from './LimitsMeter'
 import { sendKept, useUnsent } from '../lib/outbox'
 import { writePref } from '../lib/prefs'
 import { TALK_KEY } from '../lib/platform'
 import { useVoiceInput, type VoiceState } from '../lib/voice'
 import {
-  ChevronDownIcon,
   CloseIcon,
   FileIcon,
+  FolderIcon,
+  HandIcon,
   MicIcon,
   PersonaIcon,
-  PlusIcon,
+  PaperclipIcon,
   SendIcon,
   ShieldIcon,
+  SparklesIcon,
   StopIcon
 } from './icons'
 import { WaitingStrip } from './WaitingStrip'
@@ -117,6 +120,14 @@ const CLAUDE_PERMISSION_MODES = [PERMISSION_MODES[0], AUTO_MODE, ...PERMISSION_M
 
 function permissionModes(agent: AgentId): typeof PERMISSION_MODES {
   return agent === 'claude' ? CLAUDE_PERMISSION_MODES : PERMISSION_MODES
+}
+
+/** The permission modes as the chat's setup shows them: a picture and a word. */
+const ACCESS: Record<string, { name: string; Icon: typeof HandIcon }> = {
+  ask: { name: 'Ask', Icon: HandIcon },
+  auto: { name: 'Auto', Icon: SparklesIcon },
+  project: { name: 'In project', Icon: FolderIcon },
+  full: { name: 'Full', Icon: ShieldIcon }
 }
 
 function permissionMode(chat: Chat): string {
@@ -559,9 +570,11 @@ export const Composer = memo(function Composer({
       ),
     [persona]
   )
-  /** Who the message goes to: the agent, or for the custom providers the chat's provider. */
-  const { source, model: modelOption } = useMemo(() => modelOptions(options ?? []), [options])
+  /** Who the message goes to: the model, or until it is known the agent or the chat's own provider. */
+  const { source } = useMemo(() => modelOptions(options ?? []), [options])
+  const model = useMemo(() => chatModelOf(chat.agent, options), [chat.agent, options])
   const addressee =
+    model?.name ||
     (chat.agent === 'custom-api' &&
       source?.values.find((v) => v.value === source.currentValue)?.name) ||
     AGENTS.find((a) => a.id === chat.agent)?.label
@@ -600,81 +613,63 @@ export const Composer = memo(function Composer({
   )
   const limitsSource = options?.find((o) => o.id === 'source')?.currentValue
 
-  /**
-   * The chat's settings are all in the model's menu, or each on its row in a
-   * phone's settings sheet. What must not go unseen is on the model's button
-   * too: full access, and a plan that is running out.
-   */
   const starting = !options && !error
-  const modelBadge = useMemo(
-    () =>
-      settingsSheet ? undefined : (
-        <>
-          {starting
-            ? 'Starting…'
-            : effort && (
-                <span
-                  className="effort-signal"
-                  title={`Thinking: ${effort.values.find((v) => v.value === effort.currentValue)?.name}`}
-                >
-                  <EffortLevel option={effort} />
-                </span>
-              )}
-          {access === 'full' && (
-            <span className="full-access" title="Full access: runs every request without asking">
-              <ShieldIcon width={16} height={16} />
-            </span>
-          )}
-          <LimitsWarning chatId={chat.id} agent={chat.agent} source={limitsSource} />
-        </>
-      ),
-    [settingsSheet, starting, effort, access, chat.id, chat.agent, limitsSource]
+  /** A plan that is running out must not go unseen: it is on the model's button too. */
+  const limitsWarning = useMemo(
+    () => <LimitsWarning chatId={chat.id} agent={chat.agent} source={limitsSource} />,
+    [chat.id, chat.agent, limitsSource]
   )
-  const modelFooter = useMemo(
-    () =>
-      settingsSheet ? undefined : (
-        <>
-          <EffortLevels option={effort} switches={switches} onChange={onOptionChange} />
-          <div className="setup-row">
-            <span>Access</span>
-            <div className="segments" role="group" aria-label="Permissions">
-              {permissionModes(chat.agent).map((mode) => (
-                <button
-                  key={mode.value}
-                  type="button"
-                  title={mode.description}
-                  aria-pressed={mode.value === access}
-                  data-mode={mode.value}
-                  onClick={() => setAccess(mode.value)}
-                >
-                  {mode.name}
-                </button>
-              ))}
-            </div>
-          </div>
+  /** The chat's setup under its model: in the model's menu, or on a phone in the settings sheet. */
+  const setup = useMemo(
+    () => (
+      <>
+        <EffortLevels option={effort} switches={switches} onChange={onOptionChange} />
+        <div className="access-modes" role="group" aria-label="Permissions">
+          {permissionModes(chat.agent).map((mode) => {
+            const { name, Icon } = ACCESS[mode.value]
+            return (
+              <button
+                key={mode.value}
+                type="button"
+                aria-label={mode.name}
+                title={mode.description}
+                aria-pressed={mode.value === access}
+                onClick={() => setAccess(mode.value)}
+              >
+                <Icon width={24} height={24} />
+                {name}
+              </button>
+            )
+          })}
+        </div>
+        <div className="settings-cards">
           {persona && personaValues && (
-            <label className="setup-row">
-              <span>{persona.name}</span>
-              <span className="setup-select">
-                <select
-                  value={persona.currentValue}
-                  onChange={(e) => void onOptionChange(persona.id, e.target.value)}
-                >
-                  {personaValues.map((v) => (
-                    <option key={v.value} value={v.value}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDownIcon width={14} height={14} />
+            <label className="persona-card">
+              <PersonaIcon width={26} height={26} />
+              <span>
+                <b>
+                  {persona.values.find((v) => v.value === persona.currentValue)?.name ??
+                    persona.currentValue}
+                </b>
+                <small>{persona.name}</small>
               </span>
+              <select
+                value={persona.currentValue}
+                onChange={(e) => void onOptionChange(persona.id, e.target.value)}
+              >
+                {personaValues.map((v) => (
+                  <option key={v.value} value={v.value}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
             </label>
           )}
-          <LimitsSetup chatId={chat.id} agent={chat.agent} source={limitsSource} />
-        </>
-      ),
+          <LimitsMeter chatId={chat.id} agent={chat.agent} source={limitsSource} />
+        </div>
+      </>
+    ),
     [
-      settingsSheet,
       effort,
       switches,
       onOptionChange,
@@ -695,41 +690,12 @@ export const Composer = memo(function Composer({
       options={options}
       agentFixed={chat.running}
       onChange={pickModel}
-      badge={modelBadge}
-      footer={modelFooter}
+      effort={effort}
+      warning={limitsWarning}
+      large={settingsSheet}
+      setup={settingsSheet ? undefined : setup}
     />
   )
-  const effortPicker = (effort || switches.length > 0) && (
-    <EffortPicker option={effort} switches={switches} onChange={onOptionChange} />
-  )
-  const personaPicker = persona && personaValues && (
-    <Picker
-      title={persona.name}
-      icon={<PersonaIcon width={15} height={15} />}
-      value={persona.currentValue}
-      // Claude Code's "Default" says nothing on its own beside the other pickers.
-      values={personaValues}
-      onChange={(value) => void onOptionChange(persona.id, value)}
-    />
-  )
-  const permissionPicker = (
-    <div className="permission-mode" data-mode={access}>
-      <Picker
-        title="Permissions"
-        icon={<ShieldIcon width={15} height={15} />}
-        value={access}
-        values={permissionModes(chat.agent)}
-        onChange={setAccess}
-      />
-    </div>
-  )
-  const limitsMeter = <LimitsMeter chatId={chat.id} agent={chat.agent} source={limitsSource} />
-  /** The model's name on the settings button, else the agent's. */
-  const modelName =
-    modelOption?.values.find((v) => v.value === modelOption.currentValue)?.name ??
-    AGENTS.find((a) => a.id === chat.agent)?.label ??
-    chat.agent
-
   return (
     <>
       {(chat.waitingMessages || sending.length > 0) && (
@@ -777,7 +743,7 @@ export const Composer = memo(function Composer({
               input.click()
             }}
           >
-            <PlusIcon width={20} height={20} />
+            <PaperclipIcon width={20} height={20} />
           </button>
           {window.api.remote && (
             <input
@@ -830,7 +796,9 @@ export const Composer = memo(function Composer({
                   <span className="voice-word">Listening</span>
                 </>
               ) : (
-                <span className="voice-word shimmer">Writing out…</span>
+                <Live className="voice-word" dots>
+                  Writing out
+                </Live>
               )}
             </div>
           )}
@@ -993,10 +961,13 @@ export const Composer = memo(function Composer({
             aria-expanded={sheetOpen}
             onClick={() => setSheetOpen(true)}
           >
-            <AgentLogo agent={chat.agent} size={18} />
-            <span className="settings-summary-text">{modelName}</span>
-            {effort && <EffortLevel option={effort} />}
-            <ChevronDownIcon width={14} height={14} />
+            <ModelFace
+              model={{ agent: chat.agent, value: model?.value, name: model?.name }}
+              effort={effort}
+            />
+            <span className="settings-summary-text" key={addressee}>
+              {addressee}
+            </span>
           </button>
         )}
         {voice.error && (
@@ -1031,23 +1002,9 @@ export const Composer = memo(function Composer({
             aria-label="Chat settings"
           >
             <div className="sheet-grabber" aria-hidden="true" />
-            <div className="settings-sheet-head">
-              <span>Chat settings</span>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Close"
-                onClick={() => setSheetOpen(false)}
-              >
-                <CloseIcon />
-              </button>
-            </div>
-            <div className="settings-sheet-body">
-              <SheetRow name="Model">{modelPicker}</SheetRow>
-              {effortPicker && <SheetRow name="Thinking">{effortPicker}</SheetRow>}
-              {personaPicker && <SheetRow name="Agent">{personaPicker}</SheetRow>}
-              <SheetRow name="Permissions">{permissionPicker}</SheetRow>
-              <SheetRow name="Usage">{limitsMeter}</SheetRow>
+            <div className="settings-sheet-body chat-setup">
+              <div>{modelPicker}</div>
+              {setup}
             </div>
           </div>
         </>
@@ -1055,28 +1012,6 @@ export const Composer = memo(function Composer({
     </>
   )
 })
-
-/** One of the settings sheet's rows: its name, and the setting's own picker. Tapping anywhere on the row opens it. */
-function SheetRow({
-  name,
-  children
-}: {
-  name: string
-  children: React.ReactNode
-}): React.JSX.Element {
-  return (
-    <div
-      className="settings-sheet-row"
-      onClick={(e) => {
-        if ((e.target as HTMLElement).closest('button, input, .picker-menu')) return
-        e.currentTarget.querySelector<HTMLButtonElement>('.picker-button')?.click()
-      }}
-    >
-      <span className="settings-sheet-name">{name}</span>
-      {children}
-    </div>
-  )
-}
 
 /** How often the orb is told the microphone's level while dictating. */
 const LEVEL_MS = 50

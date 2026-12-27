@@ -1,5 +1,5 @@
-import { CheckIcon } from '../icons'
-import { AgentLogo } from './AgentLogo'
+import { SelectedIcon } from '../icons'
+import { ModelTile } from './ModelLogo'
 import type { ModelRow } from './catalog'
 
 /** Models under one heading; a section without a title shows its rows alone. */
@@ -16,7 +16,7 @@ interface ModelListProps {
   emptyText: string
   listRef: React.RefObject<HTMLDivElement | null>
   isCurrent: (row: ModelRow) => boolean
-  /** Where a row's model comes from, for a list of several sources' models: its logo, and this beside it. */
+  /** Who serves a row's model, for a list of several sources' models: its logo on the tile, and this beside it. */
   noteOf?: (row: ModelRow) => string
   onHover: (index: number) => void
   onChoose: (row: ModelRow) => void
@@ -53,13 +53,17 @@ export function ModelList({
                 onMouseEnter={() => onHover(i)}
                 onClick={() => onChoose(row)}
               >
-                {noteOf && <AgentLogo agent={row.source.agent} size={22} />}
+                <ModelTile
+                  model={{ agent: row.source.agent, value: row.value, name: row.name }}
+                  size={20}
+                  served={Boolean(noteOf)}
+                />
                 <span className="model-row-text">
                   <span>{row.name}</span>
                   {row.description && <small>{row.description}</small>}
                 </span>
                 {note && <span className="model-row-note">{note}</span>}
-                {isCurrent(row) && <CheckIcon width={16} height={16} />}
+                {isCurrent(row) && <SelectedIcon width={18} height={18} />}
               </button>
             )
           })}

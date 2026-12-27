@@ -10,6 +10,7 @@ import {
   toolKindAndTarget,
   type Category
 } from '../../shared/tool-calls'
+import { previewTitle } from '../../shared/chat-html'
 import { formatDuration } from '../mcp-hub'
 
 /**
@@ -92,6 +93,16 @@ function inlineToken(token: Token, rich: boolean): string {
     default:
       return escapeHtml('text' in token && typeof token.text === 'string' ? token.text : token.raw)
   }
+}
+
+/** An agent's Markdown, taken apart. Telegram cannot draw the HTML in it, so a line stands in for that. */
+function tokensOf(markdown: string): Token[] {
+  return marked.lexer(markdown).map((token) => {
+    const title = previewTitle(token)
+    if (title === undefined) return token
+    const text = `Preview${title && `: ${title}`} (open the chat in Barebone to see it)`
+    return { type: 'paragraph', raw: text, text, tokens: [{ type: 'text', raw: text, text }] }
+  })
 }
 
 function block(token: Token, indent = ''): string {
@@ -195,7 +206,7 @@ export function markdownMessages(markdown: string): OutText[] {
     html = ''
     plain = ''
   }
-  for (const token of marked.lexer(markdown)) {
+  for (const token of tokensOf(markdown)) {
     const part = block(token)
     if (!part) continue
     if (part.length > MAX_MESSAGE) {
@@ -324,7 +335,7 @@ function richBlock(token: Token): RichPart | undefined {
 /** Markdown as rich HTML blocks; one too long for a message (a long log) is split. */
 function richParts(markdown: string): RichPart[] {
   const parts: RichPart[] = []
-  for (const token of marked.lexer(markdown)) {
+  for (const token of tokensOf(markdown)) {
     const part = richBlock(token)
     if (!part) continue
     if (part.html.length <= RICH_MAX / 2) {

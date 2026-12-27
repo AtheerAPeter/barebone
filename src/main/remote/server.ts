@@ -11,6 +11,8 @@ import { gzipSync } from 'node:zlib'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { chatPage, slimItem, type PageAnswer, type PageRequest } from '../../shared/chat-page'
 import type { AppState, ChatItem, SpokenAudio } from '../../shared/types'
+import { REMOTE_PREVIEW } from '../../shared/chat-html'
+import { PREVIEW_HEADERS, previewPage } from '../chat-html'
 import { appName, REMOTE_BOTS, REMOTE_IMAGES } from '../../shared/types'
 import {
   decode,
@@ -492,6 +494,10 @@ export class RemoteServer {
     if (path.startsWith('/assets/') && method === 'GET') {
       return this.file(req, res, path.slice(1), 'immutable')
     }
+    if (path === REMOTE_PREVIEW && method === 'GET') {
+      res.writeHead(200, PREVIEW_HEADERS)
+      return void res.end(previewPage())
+    }
     if (path.startsWith(`${REMOTE_IMAGES}/`) && method === 'GET') {
       const [, , chatId, file] = path.split('/')
       const image = await requestedImage(chatId ?? '', file ?? '')
@@ -520,7 +526,7 @@ export class RemoteServer {
     if (!paired) {
       return this.json(res, 401, {
         error:
-          'This pairing link was used already or has expired. Make a new one in Settings → Remote link.'
+          'This pairing link was used already or has expired. Make a new one in Settings → From your phone.'
       })
     }
     // The browser may keep it as long as it allows; the Mac ends a session unused for 30 days.

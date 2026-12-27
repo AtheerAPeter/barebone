@@ -1,5 +1,6 @@
 import {
   AGENTS,
+  modelOptions,
   type AgentId,
   type AgentOption,
   type Chat,
@@ -20,6 +21,8 @@ export interface ModelRow {
   name: string
   /** Who serves or makes the model, from its name or id; empty when neither says. */
   provider: string
+  /** Who the model runs on, for people: the provider it is named with, else its source. */
+  servedBy: string
   description?: string
 }
 
@@ -57,6 +60,7 @@ function rowOf(source: Source, option: AgentOption, v: AgentOption['values'][num
     value: v.value,
     name: named[named.length - 1],
     provider,
+    servedBy: named.length > 1 ? provider : sourceName(source),
     description: v.description
   }
 }
@@ -70,6 +74,15 @@ export function currentRowOf(
   if (!source || !option || currentValue === undefined) return undefined
   const found = option.values.find((v) => v.value === currentValue)
   return found ? rowOf(source, option, found) : undefined
+}
+
+/** The model a chat is set to, by its agent's options. */
+export function chatModelOf(agent: AgentId, options: AgentOption[] = []): ModelRow | undefined {
+  const { source, model } = modelOptions(options)
+  return currentRowOf(
+    { key: '', agent, option: model, setting: settingOf(source) },
+    model?.currentValue
+  )
 }
 
 /** A source's models by provider, providers in alphabetical order. */

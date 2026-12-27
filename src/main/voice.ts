@@ -61,7 +61,7 @@ export async function microphoneAccess(): Promise<boolean> {
 
 /** The text spoken in a recording, in the language it was spoken in. */
 export async function transcribe(audio: Uint8Array, mimeType: string): Promise<string> {
-  if (!key) throw new Error('Add a Groq API key under Voice input in Settings (⌘,).')
+  if (!key) throw new Error('Add a Groq API key under Listens to you in Settings (⌘,).')
   const { default: Client, APIError, toFile } = await import('openai')
   const client = new Client({
     apiKey: key,
@@ -82,7 +82,9 @@ export async function transcribe(audio: Uint8Array, mimeType: string): Promise<s
     return text.trim()
   } catch (error) {
     if (error instanceof APIError && error.status === 401) {
-      throw new Error('Groq did not accept the key. Check it under Voice input in Settings (⌘,).')
+      throw new Error(
+        'Groq did not accept the key. Check it under Listens to you in Settings (⌘,).'
+      )
     }
     throw new Error(`Groq could not write out the recording: ${(error as Error).message}`)
   }

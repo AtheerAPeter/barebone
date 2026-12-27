@@ -73,7 +73,7 @@ export function useVoiceInput(onText: (text: string) => void): {
     let stopMeasuring: (() => void) | undefined
     try {
       if (!(await window.api.voice.keyHint())) {
-        throw new Error(`Add a Groq API key under Voice input in Settings (${shortcut(',')}).`)
+        throw new Error(`Add a Groq API key under Listens to you in Settings (${shortcut(',')}).`)
       }
       // A browser through the remote link asks for the microphone itself, below.
       if (!window.api.remote && !(await window.api.voice.microphone())) {

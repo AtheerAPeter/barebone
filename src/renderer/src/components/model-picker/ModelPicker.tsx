@@ -19,8 +19,7 @@ import {
   placementProps,
   type MenuPlacement
 } from '../../lib/menuPlacement'
-import { SearchIcon } from '../icons'
-import { AgentLogo } from './AgentLogo'
+import { BackIcon, SearchIcon } from '../icons'
 import {
   currentRowOf,
   groupsOf,
@@ -33,15 +32,22 @@ import {
   type ModelRow,
   type Source
 } from './catalog'
+import { ModelCard, ModelFace } from './ModelFace'
 import { ModelList, type ModelSection } from './ModelList'
+import { QuickModels } from './QuickModels'
 import { SourceRail } from './SourceRail'
 import { SourceStrip } from './SourceStrip'
 
 /** Shown instead of a source's models: the ones the user's chats are on, of every source. */
 const USED = 'used'
 
-/** The menu's height in the composer, in px, where the window has the room. */
+/** The menu's heights in the composer, in px, where the window has the room: the chat's setup, and all the models. */
+const SETUP_HEIGHT = 680
 const HEIGHT = 740
+
+/** How many of the user's models are a tap away: a phone's row scrolls, the menu's fits. */
+const QUICK_PHONE = 8
+const QUICK = 7
 
 interface ModelPickerProps {
   agent: AgentId
@@ -53,16 +59,23 @@ interface ModelPickerProps {
   agentFixed: boolean
   /** The settings that pick the model, in the order to apply them (provider first). */
   onChange: (agent: AgentId, settings: [optionId: string, value: string][]) => void
-  /** Shown on the button after the model's name: the thinking level, and what must not go unseen. */
-  badge?: React.ReactNode
-  /** Under the models in the menu: the chat's other settings. */
-  footer?: React.ReactNode
+  /** The chat's thinking level, as the ring around the model's logo. */
+  effort?: AgentOption
+  /** On the button's corner: what must not go unseen. */
+  warning?: React.ReactNode
+  /** On a phone's settings sheet: the model large with its name, and the ones the user uses under it. */
+  large?: boolean
+  /** Under the model in the menu: the rest of the chat's setup. A phone's sheet has it itself. */
+  setup?: React.ReactNode
 }
 
 /**
- * Picks the agent and its model in one menu: where models come from (an agent,
- * or one of its providers) beside the models of the open one. It opens on the
- * models the user's chats are on. The search looks through every source.
+ * The chat's model as a round button (ModelFace), whose menu is the chat's
+ * setup: the model large, the ones the user uses, and the rest under them.
+ * From there, or by typing, the menu goes on to all the models: where they come
+ * from (an agent, or one of its providers) beside the models of the open one.
+ * It opens on the models the user's chats are on. The search looks through
+ * every source.
  */
 export const ModelPicker = memo(function ModelPicker({
   agent,
@@ -71,11 +84,16 @@ export const ModelPicker = memo(function ModelPicker({
   options,
   agentFixed,
   onChange,
-  badge,
-  footer
+  effort,
+  warning,
+  large = false,
+  setup
 }: ModelPickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  /** The menu stays while it sinks away as a phone's sheet. */
+  /** The menu is on all the models. On a phone's sheet that is all the menu has. */
+  const [browse, setBrowse] = useState(false)
+  const browsing = large || browse
+  /** The menu stays while it goes away. */
   const menu = useLeaving(open)
   const [placement, setPlacement] = useState<MenuPlacement>()
   const [query, setQuery] = useState('')
@@ -90,6 +108,7 @@ export const ModelPicker = memo(function ModelPicker({
   const menuRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
 
   const live = useMemo(() => modelOptions(options ?? []), [options])
   const label = (id: AgentId): string => AGENTS.find((a) => a.id === id)?.label ?? id
@@ -139,7 +158,7 @@ export const ModelPicker = memo(function ModelPicker({
 
   // Skip expensive provider grouping, sorting, and filtering completely while the menu is closed.
   const menuData = useMemo(() => {
-    if (!menu.shown) return { listed: [] as Source[], used: [] as ModelRow[] }
+    if (!menu.shown && !large) return { listed: [] as Source[], used: [] as ModelRow[] }
     const usable = (s: Source): boolean => !disabledReason(s.agent)
     const uses = new Map(sources.map((s) => [s, chats.filter((c) => isFrom(c, s)).length]))
     // What can be picked first, and of that the most used.
@@ -147,7 +166,7 @@ export const ModelPicker = memo(function ModelPicker({
       (a, b) => Number(usable(b)) - Number(usable(a)) || uses.get(b)! - uses.get(a)!
     )
     return { listed, used: usedRows(listed.filter(usable), chats) }
-  }, [menu.shown, disabledReason, sources, chats])
+  }, [menu.shown, large, disabledReason, sources, chats])
   const { listed, used } = menuData
 
   const usedShown = !q && shownKey === USED && used.length > 0
@@ -184,7 +203,7 @@ export const ModelPicker = memo(function ModelPicker({
 
   const activeRow = active ?? Math.max(0, rows.findIndex(isCurrent))
 
-  useOverlay(menuRef, open)
+  useOverlay(menuRef, Boolean(menu.shown))
   const asSheet = menusAsSheets()
   useSheetSwipe(menuRef, { enabled: open && asSheet, onDismiss: () => setOpen(false) })
 
@@ -209,18 +228,8 @@ export const ModelPicker = memo(function ModelPicker({
       ?.scrollIntoView({ block: 'nearest' })
   }, [open, activeRow])
 
-  function toggle(): void {
-    if (open) {
-      setOpen(false)
-      return
-    }
-    const composer = rootRef.current?.closest<HTMLElement>('.composer')
-    if (composer) setPlacement(largeMenuPlacement(composer, HEIGHT))
-    else if (rootRef.current) setPlacement(menuPlacement(rootRef.current))
-    setQuery('')
-    setShownKey(USED)
-    setActive(undefined)
-    setOpen(true)
+  /** Read what can be picked, and what the user's chats are on. */
+  const load = useCallback((): void => {
     void window.api.getState().then((state) => {
       const profileOf = (id: string): string | undefined =>
         state.projects.find((p) => p.id === id)?.profileId
@@ -233,6 +242,50 @@ export const ModelPicker = memo(function ModelPicker({
         setLists((loaded) => ({ ...loaded, [id]: models }))
       })
     }
+  }, [disabledReason, projectId])
+  // The large one shows the user's models at once, not only in its menu.
+  useEffect(() => {
+    if (large) load()
+  }, [large, load])
+
+  function place(height: number): void {
+    const composer = rootRef.current?.closest<HTMLElement>('.composer')
+    if (composer) setPlacement(largeMenuPlacement(composer, height))
+    else if (rootRef.current) setPlacement(menuPlacement(rootRef.current))
+  }
+
+  function toggle(): void {
+    if (open) {
+      setOpen(false)
+      return
+    }
+    place(SETUP_HEIGHT)
+    setBrowse(false)
+    setOpen(true)
+    load()
+  }
+
+  /** On to all the models, searching for what was typed. */
+  function browseAll(typed = ''): void {
+    place(HEIGHT)
+    setQuery(typed)
+    setShownKey(USED)
+    setActive(typed ? 0 : undefined)
+    setBrowse(true)
+    setOpen(true)
+    if (large) load()
+  }
+
+  /** Back from all the models to the chat's setup. */
+  function goBack(): void {
+    if (large) {
+      setOpen(false)
+      return
+    }
+    place(SETUP_HEIGHT)
+    setBrowse(false)
+    // What had the focus goes away: without it, Escape and typing would miss the menu.
+    if (!touchScreen) triggerRef.current?.focus()
   }
 
   function show(key: string): void {
@@ -249,7 +302,7 @@ export const ModelPicker = memo(function ModelPicker({
       ...(setting ? [[setting.optionId, setting.value] as [string, string]] : []),
       [row.option.id, row.value]
     ])
-    setOpen(false)
+    if (browsing) goBack()
   }
 
   function onKeyDown(event: React.KeyboardEvent): void {
@@ -257,8 +310,15 @@ export const ModelPicker = memo(function ModelPicker({
       // Handled: closing the list must not also stop the agent.
       event.preventDefault()
       setOpen(false)
+    } else if (!browsing) {
+      // Typing is looking for a model.
+      const letter = /^[\p{L}\p{N}]$/u.test(event.key)
+      if (letter && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        event.preventDefault()
+        browseAll(event.key)
+      }
     } else if (event.target !== searchRef.current) {
-      // The providers and what is under the models take their own keys.
+      // The providers take their own keys.
       return
     } else if (event.key === 'ArrowDown') {
       event.preventDefault()
@@ -282,10 +342,19 @@ export const ModelPicker = memo(function ModelPicker({
     return `${label(from)} offers no model choice`
   }
 
-  /** Which source a row is from, where the list does not say. */
-  function noteOf(row: ModelRow): string {
-    return [!q && sourceName(row.source), row.provider].filter(Boolean).join(', ')
-  }
+  /** Who serves a row's model, where the list does not say. */
+  const noteOf = (row: ModelRow): string => (q ? row.provider : row.servedBy)
+
+  const model = { agent, value: current?.value, name: current?.name }
+  const name = current?.name ?? label(agent)
+  const servedBy = current?.servedBy ?? label(agent)
+  /** The models a tap away: the chat's own is always among them. */
+  const quickCount = large ? QUICK_PHONE : QUICK
+  const mostUsed = used.slice(0, quickCount)
+  const quick =
+    current && !mostUsed.some(isCurrent)
+      ? [current, ...mostUsed.slice(0, quickCount - 1)]
+      : mostUsed
 
   const sourcePicks = {
     sources: listed,
@@ -297,64 +366,100 @@ export const ModelPicker = memo(function ModelPicker({
     onShowUsed: () => show(USED)
   }
 
-  return (
-    <div className="picker model-picker" ref={rootRef} onKeyDown={open ? onKeyDown : undefined}>
+  /** The chat's model large, and the ones the user uses. */
+  const home = (
+    <>
       <button
         type="button"
-        className="picker-button"
-        title={[currentSource ? sourceName(currentSource) : label(agent), current?.name]
-          .filter(Boolean)
-          .join(': ')}
-        onClick={toggle}
+        className="model-hero"
+        aria-label={`Model: ${name}, ${servedBy}`}
+        onClick={() => browseAll()}
       >
-        <AgentLogo agent={agent} />
-        {/* The provider stays on the button: the same model can come from a free and a paid one. */}
-        {current?.provider && <span className="picker-group-name">{current.provider}</span>}
-        <span className="picker-label">{current?.name ?? label(agent)}</span>
-        {badge && <span className="model-picker-badge">{badge}</span>}
+        <ModelFace model={model} effort={effort} />
+        <span className="model-hero-names" key={`${agent}:${current?.value}`}>
+          <b>{name}</b>
+          <span>{servedBy}</span>
+        </span>
       </button>
+      <QuickModels rows={quick} isCurrent={isCurrent} onChoose={choose} onAll={() => browseAll()} />
+    </>
+  )
+
+  return (
+    <div className="picker model-picker" ref={rootRef} onKeyDown={open ? onKeyDown : undefined}>
+      {large ? (
+        home
+      ) : (
+        <span className="model-trigger">
+          <button
+            ref={triggerRef}
+            type="button"
+            className="picker-button"
+            aria-label={`Model: ${name}, ${servedBy}`}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            onClick={toggle}
+          >
+            <ModelFace model={model} effort={effort} />
+            {warning}
+          </button>
+          {!open && <ModelCard model={model} name={name} servedBy={servedBy} effort={effort} />}
+        </span>
+      )}
       {menu.shown && (
         <div
-          className={`picker-menu model-menu${asSheet ? ' model-sheet' : ''}${menu.leaving ? ' leaving' : ''}`}
+          className={`picker-menu model-menu${browsing ? ' browsing' : ''}${asSheet ? ' model-sheet' : ''}${menu.leaving ? ' leaving' : ''}`}
           role="dialog"
+          inert={menu.leaving}
           aria-label="Model"
           ref={menuRef}
           {...(placement && placementProps(placement))}
         >
           {asSheet && <div className="sheet-grabber" aria-hidden="true" />}
-          <div className="model-browse">
-            {asSheet ? (
-              <SourceStrip {...sourcePicks} currentKey={currentKey} />
-            ) : (
-              <SourceRail {...sourcePicks} />
-            )}
-            <div className="model-pane">
-              <label className="model-search">
-                <SearchIcon width={18} height={18} />
-                <input
-                  ref={searchRef}
-                  autoFocus={!touchScreen}
-                  placeholder="Find a model"
-                  value={query}
-                  onChange={(e) => {
-                    setQuery(e.target.value)
-                    setActive(0)
-                  }}
+          {browsing ? (
+            <div className="model-browse">
+              {asSheet ? (
+                <SourceStrip {...sourcePicks} currentKey={currentKey} />
+              ) : (
+                <SourceRail {...sourcePicks} />
+              )}
+              <div className="model-pane">
+                <div className="model-find">
+                  <button type="button" className="icon-btn" title="Back" onClick={goBack}>
+                    <BackIcon width={22} height={22} />
+                  </button>
+                  <label className="model-search">
+                    <SearchIcon width={18} height={18} />
+                    <input
+                      ref={searchRef}
+                      autoFocus={!touchScreen}
+                      placeholder="Find a model"
+                      value={query}
+                      onChange={(e) => {
+                        setQuery(e.target.value)
+                        setActive(0)
+                      }}
+                    />
+                  </label>
+                </div>
+                <ModelList
+                  sections={sections}
+                  active={activeRow}
+                  emptyText={emptyText()}
+                  listRef={listRef}
+                  isCurrent={isCurrent}
+                  noteOf={shown ? undefined : noteOf}
+                  onHover={setActive}
+                  onChoose={choose}
                 />
-              </label>
-              <ModelList
-                sections={sections}
-                active={activeRow}
-                emptyText={emptyText()}
-                listRef={listRef}
-                isCurrent={isCurrent}
-                noteOf={shown ? undefined : noteOf}
-                onHover={setActive}
-                onChoose={choose}
-              />
+              </div>
             </div>
-          </div>
-          {footer && <div className="model-menu-footer">{footer}</div>}
+          ) : (
+            <div className="chat-setup">
+              <div>{home}</div>
+              {setup}
+            </div>
+          )}
         </div>
       )}
     </div>

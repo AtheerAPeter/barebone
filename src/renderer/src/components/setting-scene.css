@@ -1,0 +1,340 @@
+/*
+ * The settings' pictures (SettingScene.tsx). On, a picture is in the setting's
+ * color and its parts move, each in its own way; off, it is grey and holds still.
+ */
+.scene {
+  --scene-ink: #2b2b2b;
+  --scene-soft: color-mix(in srgb, var(--c) 9%, #e4e4e2);
+  --scene-bg: #f2f2f1;
+  display: block;
+  width: 100%;
+  overflow: visible;
+  transition:
+    filter 350ms ease,
+    opacity 350ms ease;
+}
+
+@media (prefers-color-scheme: dark) {
+  .scene {
+    --scene-ink: #ededed;
+    --scene-soft: color-mix(in srgb, var(--c) 9%, #404040);
+    --scene-bg: #1c1c1c;
+  }
+}
+
+.scene.off {
+  filter: grayscale(1);
+  opacity: 0.42;
+}
+
+.scene.off * {
+  animation-play-state: paused;
+}
+
+.scene.flipped.on {
+  animation: scene-on 550ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+.scene.flipped.off {
+  animation: scene-off 550ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+@keyframes scene-on {
+  30% {
+    transform: scale(0.88, 0.94);
+  }
+  62% {
+    transform: scale(1.09, 1.04);
+  }
+}
+
+@keyframes scene-off {
+  30% {
+    transform: scale(1.03, 0.9);
+  }
+  62% {
+    transform: scale(0.97, 1.02);
+  }
+}
+
+/* Turns and moves are in the picture's own units; what grows does so from its middle. */
+.scene * {
+  transform-box: view-box;
+}
+
+.scene :is(.bar, .ripple) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.scene .bar {
+  animation: scene-bar 1s ease-in-out infinite alternate;
+}
+
+.scene .bar-2 {
+  animation-delay: -0.35s;
+}
+
+.scene .bar-3 {
+  animation-delay: -0.7s;
+}
+
+@keyframes scene-bar {
+  from {
+    transform: scaleY(0.4);
+  }
+  to {
+    transform: scaleY(1.35);
+  }
+}
+
+.scene .hop {
+  animation: scene-hop 1.3s infinite;
+}
+
+.scene .hop-2 {
+  animation-delay: 0.15s;
+}
+
+.scene .hop-3 {
+  animation-delay: 0.3s;
+}
+
+@keyframes scene-hop {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  28% {
+    transform: translateY(-8px);
+  }
+}
+
+.scene .spin {
+  animation: scene-spin 3.2s linear infinite;
+}
+
+@keyframes scene-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.scene .note {
+  animation: scene-note 2.2s ease-in-out infinite;
+}
+
+.scene .note-2 {
+  animation-delay: -1.1s;
+}
+
+@keyframes scene-note {
+  0% {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-18px);
+    opacity: 0;
+  }
+}
+
+.scene .peer {
+  animation: scene-peer 3.4s ease-in-out infinite;
+}
+
+@keyframes scene-peer {
+  35% {
+    transform: translate(-42px, -16px);
+  }
+  65% {
+    transform: translate(-18px, 8px);
+  }
+}
+
+.scene .blink {
+  animation: scene-blink 1.5s ease-in-out infinite;
+}
+
+@keyframes scene-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.scene .nudge {
+  animation: scene-nudge 1.5s ease-in-out infinite;
+}
+
+@keyframes scene-nudge {
+  50% {
+    transform: translate(7px, 4px);
+  }
+}
+
+.scene .route {
+  stroke-dasharray: 100;
+  animation: scene-route 3s ease-in-out infinite;
+}
+
+@keyframes scene-route {
+  from {
+    stroke-dashoffset: 100;
+  }
+  65%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.scene .jump {
+  animation: scene-jump 3s infinite;
+}
+
+@keyframes scene-jump {
+  60%,
+  84% {
+    transform: none;
+  }
+  72% {
+    transform: translateY(-9px);
+  }
+}
+
+.scene .press {
+  animation: scene-press 1.7s ease-in-out infinite;
+}
+
+@keyframes scene-press {
+  0%,
+  100% {
+    transform: translate(12px, 10px);
+  }
+  45%,
+  58% {
+    transform: none;
+  }
+}
+
+.scene .ripple {
+  animation: scene-ripple 1.7s infinite;
+}
+
+@keyframes scene-ripple {
+  0%,
+  48% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.scene .fly {
+  animation: scene-fly 3s ease-in-out infinite;
+}
+
+@keyframes scene-fly {
+  50% {
+    transform: translate(8px, -9px) rotate(-4deg);
+  }
+}
+
+.scene .sway {
+  animation: scene-sway 3s ease-in-out infinite alternate;
+}
+
+@keyframes scene-sway {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(3deg);
+  }
+}
+
+/* Three lines written one after the other, then a rest. */
+.scene .write {
+  stroke-dasharray: 100;
+  animation: scene-write 4s infinite;
+}
+
+.scene .write-2 {
+  animation-name: scene-write-2;
+}
+
+.scene .write-3 {
+  animation-name: scene-write-3;
+}
+
+@keyframes scene-write {
+  from {
+    stroke-dashoffset: 100;
+  }
+  25%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scene-write-2 {
+  0%,
+  25% {
+    stroke-dashoffset: 100;
+  }
+  50%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes scene-write-3 {
+  0%,
+  50% {
+    stroke-dashoffset: 100;
+  }
+  70%,
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.scene .pen {
+  animation: scene-pen 1s ease-in-out infinite;
+}
+
+@keyframes scene-pen {
+  50% {
+    transform: translate(-5px, 3px);
+  }
+}
+
+.scene .bob {
+  animation: scene-bob 3s ease-in-out infinite;
+}
+
+.scene .bob-2 {
+  animation-delay: -1.5s;
+}
+
+@keyframes scene-bob {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene,
+  .scene * {
+    animation: none !important;
+  }
+}

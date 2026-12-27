@@ -6,33 +6,33 @@ import {
   type ProjectIconName
 } from '../../../shared/types'
 import { COLOR_VALUES, colorValue } from '../lib/project-colors'
-import { CloseIcon, PlusIcon } from './icons'
-import { BotAvatar } from './BotAvatar'
 import {
-  SolidBookIcon,
-  SolidChatIcon,
-  SolidFolderIcon,
-  SolidGaugeIcon,
-  SolidGlobeIcon,
-  SolidLockIcon,
-  SolidPencilIcon,
-  SolidShieldIcon,
-  SolidTerminalIcon,
-  SolidWrenchIcon
-} from './project-glyphs'
+  BookIcon,
+  ChatIcon,
+  CloseIcon,
+  FolderIcon,
+  GaugeIcon,
+  GlobeIcon,
+  LockIcon,
+  PencilIcon,
+  PlusIcon,
+  ShieldIcon,
+  TerminalIcon,
+  WrenchIcon
+} from './icons'
+import { BotAvatar } from './BotAvatar'
 
-/** Project icons are solid, so they read at a glance in the project's color. */
-const GLYPHS: Record<ProjectIconName, typeof SolidFolderIcon> = {
-  folder: SolidFolderIcon,
-  globe: SolidGlobeIcon,
-  terminal: SolidTerminalIcon,
-  book: SolidBookIcon,
-  chat: SolidChatIcon,
-  wrench: SolidWrenchIcon,
-  shield: SolidShieldIcon,
-  gauge: SolidGaugeIcon,
-  pencil: SolidPencilIcon,
-  lock: SolidLockIcon
+const GLYPHS: Record<ProjectIconName, typeof FolderIcon> = {
+  folder: FolderIcon,
+  globe: GlobeIcon,
+  terminal: TerminalIcon,
+  book: BookIcon,
+  chat: ChatIcon,
+  wrench: WrenchIcon,
+  shield: ShieldIcon,
+  gauge: GaugeIcon,
+  pencil: PencilIcon,
+  lock: LockIcon
 }
 
 /** Each project's own icon, asked for once per launch, and replaced when the user chooses one. */

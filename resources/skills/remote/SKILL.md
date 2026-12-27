@@ -39,7 +39,7 @@ Whenever there's something to look at, send it instead of describing it.
 - **A mobile app:** use the device tools to take screenshots of the simulator or emulator.
 - **An image, diagram or generated file:** open it with your file-reading tool so it reaches them as a photo. For HTML you made, open its `file://` URL in the browser and take a screenshot.
 
-Some of these tools only exist while their Settings switch is on: Recording videos, Spoken messages, Drawing on pages, and Mobile apps (the device tools). If you need one you don't have, say which switch turns it on. They can only change it on the Mac.
+Some of these tools only exist while their Settings switch is on: Films the browser (recording), Talks to you (speech), Makes music, Points at things (drawing on pages), Shows you around code (walkthroughs), and Taps phone apps (the device tools). If you need one you don't have, say which switch turns it on. They can only change it on the Mac.
 
 ## Replies
 

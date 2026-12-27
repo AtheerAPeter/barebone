@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react'
 import type { Prompt } from '../../../shared/types'
 import { errorMessage } from '../lib/errors'
+import { useLeaving } from '../lib/leaving'
 import { SettingsDialog } from './SettingsRow'
 import { BookmarkPlusIcon, CheckIcon, CloseIcon, PencilIcon } from './icons'
 
@@ -16,8 +17,9 @@ export const PinnedPrompts = memo(function PinnedPrompts({
   onSend: (text: string) => void
 }): React.JSX.Element {
   const [editing, setEditing] = useState(false)
-  /** The prompt open in the dialog: null for a new one. */
-  const [open, setOpen] = useState<Prompt | null>()
+  /** What the dialog is open on: a prompt, or none for a new one. */
+  const [open, setOpen] = useState<{ prompt?: Prompt }>()
+  const dialog = useLeaving(open)
   const [error, setError] = useState<string>()
   const listRef = useRef<HTMLDivElement>(null)
   /** Whether there are prompts past the list's start or end, scrolled out of sight: that edge fades. */
@@ -57,7 +59,7 @@ export const PinnedPrompts = memo(function PinnedPrompts({
         {prompts.map((prompt) =>
           editing ? (
             <span key={prompt.id} className="btn pinned-prompt editing">
-              <button type="button" title="Edit" onClick={() => setOpen(prompt)}>
+              <button type="button" title="Edit" onClick={() => setOpen({ prompt })}>
                 {prompt.name}
               </button>
               <button
@@ -86,7 +88,7 @@ export const PinnedPrompts = memo(function PinnedPrompts({
         type="button"
         className="btn prompt-circle"
         title="New prompt"
-        onClick={() => setOpen(null)}
+        onClick={() => setOpen({})}
       >
         <BookmarkPlusIcon width={16} height={16} />
       </button>
@@ -102,17 +104,25 @@ export const PinnedPrompts = memo(function PinnedPrompts({
         </button>
       )}
       {error && <span className="composer-error">{error}</span>}
-      {open !== undefined && <PromptDialog prompt={open} onClose={() => setOpen(undefined)} />}
+      {dialog.shown && (
+        <PromptDialog
+          prompt={dialog.shown.prompt}
+          leaving={dialog.leaving}
+          onClose={() => setOpen(undefined)}
+        />
+      )}
     </div>
   )
 })
 
 function PromptDialog({
   prompt,
-  onClose
+  onClose,
+  leaving
 }: {
-  prompt: Prompt | null
+  prompt?: Prompt
   onClose: () => void
+  leaving: boolean
 }): React.JSX.Element {
   const [name, setName] = useState(prompt?.name ?? '')
   const [text, setText] = useState(prompt?.text ?? '')
@@ -132,7 +142,11 @@ function PromptDialog({
   }
 
   return (
-    <SettingsDialog title={prompt ? 'Edit prompt' : 'New prompt'} onClose={onClose}>
+    <SettingsDialog
+      title={prompt ? 'Edit prompt' : 'New prompt'}
+      onClose={onClose}
+      leaving={leaving}
+    >
       <form
         className="settings-instructions prompt-form"
         onSubmit={(e) => {

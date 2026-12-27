@@ -9,11 +9,11 @@ import { useSheetSwipe } from '../lib/gestures'
 import { ProjectIcon, ProjectStyle } from './ProjectIcon'
 import {
   BackIcon,
-  CheckIcon,
   FolderIcon,
   FolderPlusIcon,
   PencilIcon,
   SearchIcon,
+  SelectedIcon,
   TrashIcon
 } from './icons'
 
@@ -57,7 +57,7 @@ export function ProjectPicker({
   onPick: (projectId: string) => void
   onClose: () => void
   dropdown?: boolean
-  /** Closed, and sinking away as a phone's sheet (lib/leaving.ts). */
+  /** Closed, and going away (lib/leaving.ts). */
   leaving?: boolean
 }): React.JSX.Element {
   const [query, setQuery] = useState('')
@@ -165,6 +165,7 @@ export function ProjectPicker({
     <div
       ref={backdropRef}
       className={`palette-backdrop${dropdown ? ' project-dropdown' : ''}${leaving ? ' leaving' : ''}`}
+      inert={leaving}
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="palette" role="dialog" aria-label="New chat in" ref={ref}>
@@ -197,12 +198,7 @@ export function ProjectPicker({
                 onClick={() => (row.kind === 'open' ? openFolder(row.path) : goInto(row.path))}
               >
                 {row.kind === 'open' ? (
-                  <FolderPlusIcon
-                    width={28}
-                    height={28}
-                    strokeWidth={2.2}
-                    className="project-icon"
-                  />
+                  <FolderPlusIcon width={28} height={28} className="project-icon" />
                 ) : row.kind === 'up' ? (
                   <BackIcon width={28} height={28} className="project-icon" />
                 ) : (
@@ -250,7 +246,7 @@ export function ProjectPicker({
                     <span className="palette-name">
                       {project.name}
                       {project.id === currentProjectId && (
-                        <CheckIcon width={14} height={14} className="palette-current-check" />
+                        <SelectedIcon width={16} height={16} className="palette-current-check" />
                       )}
                     </span>
                     <span className="palette-path">{project.path}</span>
@@ -297,7 +293,7 @@ export function ProjectPicker({
               onMouseMove={() => setActive(shown.length)}
               onClick={() => choose(shown.length)}
             >
-              <FolderPlusIcon width={28} height={28} strokeWidth={2.2} className="project-icon" />
+              <FolderPlusIcon width={28} height={28} className="project-icon" />
               <div className="palette-text">
                 <span className="palette-name">
                   {canOpen ? 'Open a folder…' : 'Browse folders…'}

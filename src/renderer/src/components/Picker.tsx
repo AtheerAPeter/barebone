@@ -4,7 +4,7 @@ import { useOverlay } from '../lib/overlays'
 import { menuPlacement, placementProps, type MenuPlacement } from '../lib/menuPlacement'
 import { menusAsSheets, touchScreen } from '../lib/touch'
 import { useSheetSwipe } from '../lib/gestures'
-import { CheckIcon, ChevronDownIcon } from './icons'
+import { ChevronDownIcon, SelectedIcon } from './icons'
 
 export interface PickerValue {
   value: string
@@ -22,8 +22,6 @@ interface PickerProps {
   placeholder?: string
   disabled?: boolean
   title?: string
-  /** Shown in place of the value when the composer is too narrow for it. */
-  icon?: React.ReactNode
 }
 
 export function Picker({
@@ -32,11 +30,10 @@ export function Picker({
   onChange,
   placeholder,
   disabled,
-  title,
-  icon
+  title
 }: PickerProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
-  /** The menu stays while it sinks away as a phone's sheet. */
+  /** The menu stays while it goes away. */
   const menu = useLeaving(open)
   const [placement, setPlacement] = useState<MenuPlacement>()
   const [query, setQuery] = useState('')
@@ -46,7 +43,7 @@ export function Picker({
   const listRef = useRef<HTMLDivElement>(null)
   const searchable = values.length > 8
   const current = values.find((v) => v.value === value)
-  useOverlay(menuRef, open)
+  useOverlay(menuRef, Boolean(menu.shown))
   const asSheet = menusAsSheets()
   useSheetSwipe(menuRef, { enabled: open && asSheet, onDismiss: () => setOpen(false) })
 
@@ -122,7 +119,6 @@ export function Picker({
         title={title && current ? `${title}: ${current.name}` : title}
         onClick={toggle}
       >
-        {icon && <span className="picker-icon">{icon}</span>}
         {/* The group stays on the button: the same model can come from a free and a paid provider. */}
         {current?.group && <span className="picker-group-name">{current.group}</span>}
         <span className="picker-label">{current?.name ?? placeholder ?? value}</span>
@@ -132,6 +128,7 @@ export function Picker({
         <div
           className={`picker-menu${menu.leaving ? ' leaving' : ''}`}
           role="listbox"
+          inert={menu.leaving}
           ref={menuRef}
           {...(placement && placementProps(placement))}
         >
@@ -174,7 +171,7 @@ export function Picker({
                     <span>{v.name}</span>
                     {v.description && <small>{v.description}</small>}
                   </span>
-                  {v.value === value && <CheckIcon width={13} height={13} />}
+                  {v.value === value && <SelectedIcon width={16} height={16} />}
                 </button>
               </Fragment>
             ))}
