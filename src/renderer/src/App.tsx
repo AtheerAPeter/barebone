@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AGENTS,
   appName,
@@ -22,7 +13,6 @@ import {
 } from '../../shared/types'
 import { Sidebar, type View } from './components/Sidebar'
 import { useMacControl } from './remote/MacControl'
-import { followChatColor } from './remote/theme'
 import { ChatView } from './components/ChatView'
 import { WorkspaceChip } from './components/Workspaces'
 import { BotAvatar } from './components/BotAvatar'
@@ -65,7 +55,6 @@ import {
   SidebarIcon
 } from './components/icons'
 import { ProjectIcon } from './components/ProjectIcon'
-import { ChatColorContext, useProjectColor } from './lib/project-images'
 import { readPref, writePref } from './lib/prefs'
 import { shortcut } from './lib/platform'
 import { usePageRecorder } from './lib/recording'
@@ -280,12 +269,6 @@ export default function App(): React.JSX.Element {
   const project = state.projects.find((p) => p.id === chat?.projectId) ?? state.projects[0]
   /** The open chat's bot, when it is a bot's one conversation; a chat a bot started is a chat like any other. */
   const bot = chat && project?.bot && !chat.startedBy ? project : undefined
-  /** The open chat takes its project's color; the other views have none. */
-  const chatColor = useProjectColor(view === 'chat' && chat ? project : undefined)
-  // A phone shows the page itself around the app, which has the chat's color too.
-  useLayoutEffect(() => {
-    if (REMOTE) followChatColor(chatColor)
-  }, [chatColor])
   const nonBotProjects = useMemo(() => state.projects.filter((p) => !p.bot), [state.projects])
   /** The project New chat's projects mark as the current one: the open chat's, else the last used. */
   const activeProject = useMemo(
@@ -508,8 +491,7 @@ export default function App(): React.JSX.Element {
   return (
     <ProfileContext.Provider value={profile}>
       <div
-        className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}${chatColor ? ' tinted' : ''}`}
-        style={chatColor ? ({ '--chat-color': chatColor } as React.CSSProperties) : undefined}
+        className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
       >
         {/* Stays mounted so hiding it can slide instead of cut. */}
         <Sidebar
@@ -775,40 +757,34 @@ export default function App(): React.JSX.Element {
           ) : chat && project ? (
             // The card a chat shows when it has made a bot opens it.
             <BotsContext.Provider value={bots}>
-              <ChatColorContext.Provider value={chatColor}>
-                <ChatView
-                  key={`${chat.id}:${chat.agent}`}
-                  chat={chat}
-                  statuses={statuses}
-                  projectPath={project.path}
-                  onAgentChange={changeAgent}
-                  onOptionChange={changeOption}
-                  folded={folded}
-                  speaking={speech.speaking?.chatId === chat.id}
-                  onOpenBrowser={openChatBrowser}
-                  hidden={pane !== 'chat'}
-                  composerLeading={
-                    thumbBar && (
-                      <button
-                        className="icon-btn"
-                        title="Chats"
-                        onClick={() => setSidebarOpen(true)}
-                      >
-                        <ChatsIcon />
-                      </button>
-                    )
-                  }
-                  composerSettingsSheet={thumbBar}
-                  prompts={state.prompts ?? NO_PROMPTS}
-                  composerTrailing={
-                    thumbBar && (
-                      <button className="icon-btn" title="New chat" onClick={openProjectPicker}>
-                        <ComposeIcon />
-                      </button>
-                    )
-                  }
-                />
-              </ChatColorContext.Provider>
+              <ChatView
+                key={`${chat.id}:${chat.agent}`}
+                chat={chat}
+                statuses={statuses}
+                projectPath={project.path}
+                onAgentChange={changeAgent}
+                onOptionChange={changeOption}
+                folded={folded}
+                speaking={speech.speaking?.chatId === chat.id}
+                onOpenBrowser={openChatBrowser}
+                hidden={pane !== 'chat'}
+                composerLeading={
+                  thumbBar && (
+                    <button className="icon-btn" title="Chats" onClick={() => setSidebarOpen(true)}>
+                      <ChatsIcon />
+                    </button>
+                  )
+                }
+                composerSettingsSheet={thumbBar}
+                prompts={state.prompts ?? NO_PROMPTS}
+                composerTrailing={
+                  thumbBar && (
+                    <button className="icon-btn" title="New chat" onClick={openProjectPicker}>
+                      <ComposeIcon />
+                    </button>
+                  )
+                }
+              />
             </BotsContext.Provider>
           ) : null}
           {view === 'chat' && chat && bot && pane === 'dashboard' && (

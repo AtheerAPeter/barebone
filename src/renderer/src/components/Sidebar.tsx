@@ -43,6 +43,7 @@ import {
   ListIcon,
   MoonIcon,
   PhoneIcon,
+  PlusIcon,
   ProfileIcon,
   SearchIcon,
   SelectedIcon,
@@ -683,16 +684,15 @@ export const Sidebar = memo(function Sidebar({
           </div>
         ) : (
           <>
+            <button
+              className="side-new"
+              title={`New chat (${shortcut('N')})`}
+              onClick={onPickProject}
+            >
+              <PlusIcon width={18} height={18} />
+              New chat
+            </button>
             <div className="side-nav">
-              <button
-                className="side-nav-row"
-                title={`New chat (${shortcut('N')})`}
-                onClick={onPickProject}
-              >
-                <ComposeIcon />
-                <span>New chat</span>
-                <kbd>{shortcut('N')}</kbd>
-              </button>
               <button
                 className="side-nav-row"
                 onClick={

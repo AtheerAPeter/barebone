@@ -24,7 +24,7 @@ Both live in Barebone's `look` folder, which is `~/Library/Application Support/B
 
 Every color, shadow, corner and the main sizes are CSS variables on `:root` (`see_app` with `tokens: true` lists all of them). Changing one changes every part that uses it, and that holds up best across Barebone updates. Some of the main ones:
 
-- Backgrounds: `--floor` (the sidebar, and behind the chat's round corners), `--panel` (the side panels), `--chat-canvas` (the chat, Files and Terminal), `--panel-main` (Settings). A chat whose project has a color takes that color: `.tinted` on `.app` sets `--chat-canvas` from `--chat-color`. To give every chat one color, set `--chat-canvas` on `.app` and `.tinted`. The colors inside the chat (`--surface`, `--composer`, `--bubble`, `--cap`, `--border`…) are steps off `--chat-canvas`, set on `.main`, so change one of them there.
+- Backgrounds: `--floor` (the sidebar, and behind the chat's round corners), `--panel` (the side panels), `--chat-canvas` (the chat, Files and Terminal), `--panel-main` (Settings). The colors inside the chat (`--surface`, `--composer`, `--bubble`, `--cap`, `--border`…) are steps off `--chat-canvas`, set on `.main`, so change one of them there.
 - Text: `--text`, `--text-soft`, `--text-muted`.
 - Accent: `--accent`, `--accent-hover`, `--accent-text`, `--accent-soft`.
 - Lines and fills: `--border`, `--border-strong`, `--fill`, `--hover`, `--selected`.
@@ -49,10 +49,6 @@ Light and dark: Barebone's dark values sit in `@media (prefers-color-scheme: dar
     --floor: #0b1220;
     --panel: #0b1220;
     --panel-main: #0f172a;
-  }
-
-  .app,
-  .tinted {
     --chat-canvas: #0f172a;
   }
 }

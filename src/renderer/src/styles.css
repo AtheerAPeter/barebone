@@ -203,7 +203,7 @@
     --canvas: #111111;
     --panel: #111111;
     --panel-main: #000000;
-    --chat-canvas: #1a1a1a;
+    --chat-canvas: #161616;
     --floor: #000000;
     --surface: #1c1c1c;
     --well: #262626;
@@ -238,17 +238,6 @@
     --key-pressed: #d9d9d9;
     --key-text: #000000;
     color-scheme: dark;
-  }
-}
-
-/* The open chat's color, where its project has one: --chat-color, set beside the class. */
-.tinted {
-  --chat-canvas: color-mix(in srgb, var(--chat-color) 17%, #ffffff);
-}
-
-@media (prefers-color-scheme: dark) {
-  .tinted {
-    --chat-canvas: color-mix(in srgb, var(--chat-color) 24%, #141414);
   }
 }
 
@@ -458,7 +447,7 @@ kbd {
 
 /*
  * Layout: the sidebar's rows lie on the window's floor, and the chat beside
- * them is one colored shape with round corners that reaches over to the open
+ * them is one shape with round corners that reaches over to the open
  * row (Reach.tsx). A side panel is flush with the chat.
  */
 
@@ -491,14 +480,14 @@ kbd {
 }
 
 /*
- * Everything on the chat's color is a step off it, whatever color that is.
+ * Everything on the chat is a step off its color, whatever a look makes that.
  * Settings keeps its own. Through the remote link the side panel, a phone's
  * whole screen, has the chat's color too.
  */
 :where(.app:not(.settings-open)) .main,
 :where(html.remote) .side-panel {
   --step: 0.8;
-  /* Quiet text that stays readable on every color, in the message box too. */
+  /* Quiet text that stays readable in the message box too. */
   --text-muted: color-mix(in srgb, var(--text) var(--quiet, 68%), var(--chat-canvas));
   --placeholder: var(--text-muted);
   --panel-main: var(--chat-canvas);
@@ -763,8 +752,49 @@ kbd {
   background: none;
 }
 
+/* New chat, the docked sidebar's one big button: a key in the send button's color. */
+.side-new {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 42px;
+  margin: 2px 0 8px;
+  background: var(--key);
+  color: var(--key-text);
+  font-size: 15px;
+  font-weight: var(--weight-strong);
+  border-radius: var(--radius-pill);
+}
+
+.side-new:is(:hover, :active) {
+  background: var(--key-pressed);
+}
+
+/* Its plus makes a quarter turn under the pointer. */
+.side-new > svg {
+  transition: rotate 500ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+/* One tone, as it lies on the bright key. */
+.side-new .icon-dim {
+  opacity: 1;
+}
+
+.side-new:is(:hover, :focus-visible) > svg {
+  rotate: 90deg;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-new > svg {
+    transition: none;
+  }
+}
+
 /*
- * What to do and where to go, each named in the docked sidebar: New chat,
+ * What to do and where to go, each named in the docked sidebar:
  * Open project, Files, Terminal, Browser, and Settings at the foot. A row's
  * key shows under the pointer; the open view is a raised tile.
  */
@@ -788,19 +818,6 @@ kbd {
   color: var(--text-soft);
   text-align: left;
   border-radius: var(--radius-sm);
-}
-
-.side-nav > .side-nav-row:first-child {
-  height: 34px;
-  margin-bottom: 5px;
-  background: var(--cap);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-weight: var(--weight);
-}
-
-.side-nav > .side-nav-row:first-child:hover {
-  background-color: var(--cap-hover);
 }
 
 .side-nav-row > svg {
@@ -9528,7 +9545,7 @@ button,
 }
 
 /* Under a press a button takes the tone of what is chosen. */
-:is(.btn:not(.primary), .side-nav > .side-nav-row:first-child):active:not(:disabled) {
+.btn:not(.primary):active:not(:disabled) {
   background-color: var(--latch);
 }
 

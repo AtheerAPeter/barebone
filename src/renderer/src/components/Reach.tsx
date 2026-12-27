@@ -7,29 +7,11 @@ const FILLET = 16
 /** How long the arm keeps watching its row after the last change: longer than any list animation. */
 const WATCH_MS = 600
 
-/** One springing number: the hand is quick, the shoulder follows a little behind. */
-class Spring {
-  value = 0
-  private speed = 0
-  constructor(
-    private readonly stiffness: number,
-    private readonly damping: number
-  ) {}
-
-  set(value: number): void {
-    this.value = value
-    this.speed = 0
-  }
-
-  /** One step toward the target; whether it has arrived. */
-  step(target: number, seconds: number): boolean {
-    this.speed += ((target - this.value) * this.stiffness - this.speed * this.damping) * seconds
-    this.value += this.speed * seconds
-    if (Math.abs(target - this.value) > 0.004 || Math.abs(this.speed) > 0.05) return false
-    this.set(target)
-    return true
-  }
-}
+/** How quickly an arm comes out, and goes back in: most of the way there in twice this. */
+const OUT_MS = 60
+const IN_MS = 38
+/** How far the last arm is still out when the next one starts to come. */
+const HANDOVER = 0.35
 
 interface Row {
   id: string
@@ -64,16 +46,19 @@ function openRow(nav: HTMLElement): Row | undefined {
   return undefined
 }
 
-/** The arm itself: it follows the open row for a while after each `watch`, then rests. */
-class Arm {
-  private readonly hand = new Spring(170, 17)
-  private readonly shoulder = new Spring(70, 14)
-  private readonly half = new Spring(170, 26)
-  private readonly left = new Spring(170, 26)
-  /** From 0, let go, to 1, stretched out to the row. */
-  private readonly out = new Spring(210, 29)
+/** One arm: the row it holds, and how far it is out, from 0, all in the chat, to 1, at the row. */
+interface Arm {
+  row: Row
+  out: number
+}
+
+/**
+ * The chat's arms: the one at the open row, and any still going back in from
+ * the row before. They move for a while after each `watch`, then rest.
+ */
+class Arms {
   private readonly still = matchMedia('(prefers-reduced-motion: reduce)')
-  private row?: Row
+  private arms: Arm[] = []
   private frame = 0
   private last = 0
   private until = 0
@@ -82,10 +67,9 @@ class Arm {
     private readonly nav: HTMLElement,
     private readonly path: SVGPathElement
   ) {
-    // There with the first paint, already holding its row.
+    // There with the first paint, already at its row.
     const row = openRow(nav)
-    if (row) this.hold(row)
-    this.out.set(row?.seen ? 1 : 0)
+    if (row) this.arms = [{ row, out: row.seen ? 1 : 0 }]
     this.draw()
   }
 
@@ -103,91 +87,83 @@ class Arm {
     this.frame = 0
   }
 
-  /** At the row at once, without a spring. */
-  private hold(row: Row): void {
-    this.row = row
-    this.hand.set(row.middle)
-    this.shoulder.set(row.middle)
-    this.half.set(row.half)
-    this.left.set(row.left)
-  }
-
   private step = (now: number): void => {
-    const row = openRow(this.nav)
-    const out = row?.seen ? 1 : 0
-    if (this.still.matches) this.out.set(out)
-    if (row) {
-      // With nothing held, the arm grows straight out to the row.
-      if (this.still.matches || this.out.value === 0) this.hold(row)
-      // The list moved under it: the hand stays on its row.
-      else if (this.row?.id === row.id) this.hand.value += row.middle - this.row.middle
-      this.row = row
-    }
-
-    const seconds = Math.min(0.033, Math.max(0, now - this.last) / 1000)
+    const passed = Math.min(40, Math.max(0, now - this.last))
     this.last = now
-    const arrived = [this.out.step(out, seconds)]
-    if (this.row) {
-      arrived.push(
-        this.hand.step(this.row.middle, seconds),
-        this.shoulder.step(this.row.middle, seconds),
-        this.half.step(this.row.half, seconds),
-        this.left.step(this.row.left, seconds)
-      )
+    const row = openRow(this.nav)
+    let held = this.arms.find((arm) => arm.row.id === row?.id)
+    if (row && held) held.row = row
+    else if (row) this.arms.push((held = { row, out: 0 }))
+
+    let moving = false
+    for (const arm of this.arms) {
+      const target = arm === held && arm.row.seen ? 1 : 0
+      // The last one goes in first, so the arm is never at two rows.
+      const waits = target === 1 && this.arms.some((other) => other !== arm && other.out > HANDOVER)
+      if (this.still.matches) arm.out = target
+      else if (!waits) arm.out = eased(arm.out, target, passed / (target ? OUT_MS : IN_MS))
+      moving ||= arm.out !== target
     }
+    this.arms = this.arms.filter((arm) => arm === held || arm.out > 0)
     this.draw()
-    this.frame = arrived.includes(false) || now < this.until ? requestAnimationFrame(this.step) : 0
+    this.frame = moving || now < this.until ? requestAnimationFrame(this.step) : 0
   }
 
-  /** Its outline: from the chat's edge along its top to the hand, around it, and back below. */
   private draw(): void {
     const { width, height } = this.nav.getBoundingClientRect()
-    const bend = Math.min(60, Math.abs(this.hand.value - this.shoulder.value))
-    // Stretched, it gets thinner, and rounder where it leaves the chat.
-    const length = (width - this.left.value - bend * 0.35) * Math.min(1, this.out.value)
-    if (length < 1) {
-      this.path.setAttribute('d', '')
-      return
-    }
-    const grown = Math.min(1, length / 60)
-    const half = (this.half.value - bend * 0.09) * grown
-    const fillet = (FILLET + bend * 0.4) * grown
-    const clear = CORNER + half + fillet
-    const from = Math.max(clear, Math.min(height - clear, this.shoulder.value))
-    const to = this.hand.value
-    const tip = width - length + half
-    const neck = Math.max(tip, width - fillet)
-    const turn = Math.max(tip, Math.min(neck, (tip + width) / 2 + 20))
-    const wrist = Math.max(tip, turn - 20)
-    // A pixel under the chat, so no line shows between the two.
-    const under = width + 1
-    this.path.setAttribute(
-      'd',
-      `M${under} ${from - half - fillet}H${width}` +
-        `Q${width} ${from - half} ${neck} ${from - half}` +
-        `C${turn} ${from - half} ${wrist} ${to - half} ${tip} ${to - half}` +
-        `A${half} ${half} 0 0 0 ${tip} ${to + half}` +
-        `C${wrist} ${to + half} ${turn} ${from + half} ${neck} ${from + half}` +
-        `Q${width} ${from + half} ${width} ${from + half + fillet}H${under}z`
-    )
+    this.path.setAttribute('d', this.arms.map((arm) => outline(arm, width, height)).join(''))
   }
 }
 
+/** Closer to the target, quickly at first and then slower, never past it. */
+function eased(from: number, to: number, time: number): number {
+  const value = to + (from - to) * Math.exp(-time)
+  return Math.abs(value - to) < 0.002 ? to : value
+}
+
+/** An arm's outline: from the chat's edge along its top to the row, around its end, and back below. */
+function outline({ row, out }: Arm, width: number, height: number): string {
+  const length = (width - row.left) * out
+  if (length < 1) return ''
+  // Short, as it comes out or goes in, it is slim too.
+  const grown = Math.min(1, length / 48)
+  const half = row.half * grown
+  const fillet = FILLET * grown
+  // It leaves the chat beside its row, but clear of the chat's round corners.
+  const clear = CORNER + half + fillet
+  const from = Math.max(clear, Math.min(height - clear, row.middle))
+  const to = row.middle
+  const tip = width - length + half
+  const neck = Math.max(tip, width - fillet)
+  const mid = (tip + neck) / 2
+  // A pixel under the chat, so no line shows between the two.
+  const under = width + 1
+  return (
+    `M${under} ${from - half - fillet}H${width}` +
+    `Q${width} ${from - half} ${neck} ${from - half}` +
+    `C${mid} ${from - half} ${mid} ${to - half} ${tip} ${to - half}` +
+    `A${half} ${half} 0 0 0 ${tip} ${to + half}` +
+    `C${mid} ${to + half} ${mid} ${from + half} ${neck} ${from + half}` +
+    `Q${width} ${from + half} ${width} ${from + half + fillet}H${under}z`
+  )
+}
+
 /**
- * The arm the chat stretches out over the sidebar to hold the open row, in
- * the chat's own color, so the two read as one shape. It springs to a newly
- * opened row, stays on its row as the list moves, and lets go of one that is
- * scrolled away. Drawn under the sidebar's rows, and only while it moves.
+ * The arm the chat reaches over the sidebar with to hold the open row, in the
+ * chat's own color, so the two read as one shape. When another row is opened
+ * it goes back into the chat and comes out there, never across the list. It
+ * stays on its row as the list moves, and lets go of one scrolled away. Drawn
+ * under the sidebar's rows, and only while it moves.
  */
 export function Reach(): React.JSX.Element {
   const path = useRef<SVGPathElement>(null)
-  const arm = useRef<Arm>(null)
+  const arms = useRef<Arms>(null)
 
   useLayoutEffect(() => {
     const nav = path.current?.closest('nav')
     if (!nav || !path.current) return
-    const made = new Arm(nav, path.current)
-    arm.current = made
+    const made = new Arms(nav, path.current)
+    arms.current = made
     const resized = new ResizeObserver(made.watch)
     resized.observe(nav)
     nav.addEventListener('scroll', made.watch, { passive: true, capture: true })
@@ -197,12 +173,12 @@ export function Reach(): React.JSX.Element {
       nav.removeEventListener('scroll', made.watch, true)
       nav.removeEventListener('transitionrun', made.watch)
       made.stop()
-      arm.current = null
+      arms.current = null
     }
   }, [])
 
   // The sidebar drew again: another row may be open, or the open one elsewhere.
-  useLayoutEffect(() => arm.current?.watch())
+  useLayoutEffect(() => arms.current?.watch())
 
   return (
     <svg className="reach" aria-hidden="true">
