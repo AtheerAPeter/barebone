@@ -183,7 +183,7 @@ html.remote .remote-browser.wide .rb-notice {
 .rb-address {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -214,7 +214,7 @@ html.remote .remote-browser.wide .rb-notice {
 .rb-address.editing input {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  height: 44px;
   padding: 0 14px;
   border: 0;
   outline: none;
@@ -373,7 +373,7 @@ html.remote .remote-browser.wide .rb-notice {
 
 .rb-bottom .icon-btn {
   width: 44px;
-  height: 40px;
+  height: 44px;
 }
 
 .rb-tabs span {
@@ -627,7 +627,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .crumb-btn {
-    height: 36px;
+    height: 44px;
   }
 
   /* The terminal's row of extra keys sits on the keyboard, or over the home indicator. */
@@ -649,7 +649,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .picker-button {
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 8px;
   }
 
@@ -742,7 +742,7 @@ html.remote .remote-browser.wide .rb-notice {
 /*
  * A phone, sized for a thumb. The desktop's 12–14px type and 28–36px controls
  * suit a pointer and a near screen; on a phone they read small and miss taps.
- * So every size steps up: the chat at 17px like Gemini's, controls at 40–48px
+ * So every size steps up: the chat at 17px like Gemini's, controls at 44–48px
  * (Apple's 44pt is the floor), icons from 16 to 20–22px, and the surfaces that
  * carry them — rows, cards, the composer, menus — grow with more room around
  * the same words. Small type that stays small is status and timestamps alone.
@@ -759,17 +759,11 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 16px;
   }
 
-  /* The top bar: 56px, a 18px title and 40px glyphs. */
+  /* The top bar: 56px, a 18px title and 44px buttons. */
   html.remote .topbar {
     height: calc(56px + env(safe-area-inset-top));
     gap: 8px;
     padding: 0 8px;
-  }
-
-  html.remote .topbar .icon-btn,
-  html.remote .sidebar-top .icon-btn {
-    width: 40px;
-    height: 40px;
   }
 
   html.remote .topbar .icon-btn svg,
@@ -823,6 +817,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .sidebar-search input {
+    height: 100%;
     font-size: 16px;
   }
 
@@ -872,12 +867,6 @@ html.remote .remote-browser.wide .rb-notice {
     opacity: 1;
   }
 
-  html.remote .row-menu .icon-btn,
-  html.remote .project-row .icon-btn {
-    width: 40px;
-    height: 40px;
-  }
-
   html.remote .project-empty,
   html.remote .chat-more button,
   html.remote .side-empty {
@@ -885,7 +874,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .chat:not(.empty) {
-    --under-composer: 108px;
+    --under-composer: 100px;
   }
 
   /* The chat: 17px at 1.65, as a page of prose. */
@@ -935,13 +924,13 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .act-line {
-    padding: 5px 4px;
+    padding: 10px 4px;
     font-size: 15px;
   }
 
   html.remote .call-line,
   html.remote .call.alone > .call-line {
-    padding: 4px 4px;
+    padding: 10px 4px;
     font-size: 15px;
   }
 
@@ -965,9 +954,17 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .attachment {
-    height: 34px;
+    height: 44px;
     padding: 0 12px;
     font-size: 14px;
+  }
+
+  html.remote .attachment button {
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+    align-items: center;
+    justify-content: center;
   }
 
   html.remote .attachment img {
@@ -979,7 +976,12 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 12.5px;
   }
 
-  /* Buttons: 44px for a full one, 34–36 for a quiet inline action. */
+  /* Whatever is tapped is 44px each way at least, Apple's floor, however small its glyph. */
+  html.remote .icon-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
   html.remote .btn {
     height: 44px;
     padding: 0 18px;
@@ -987,7 +989,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .label-btn {
-    height: 34px;
+    height: 44px;
     padding: 0 10px;
     font-size: 14px;
   }
@@ -997,18 +999,8 @@ html.remote .remote-browser.wide .rb-notice {
     height: 17px;
   }
 
-  html.remote .icon-btn.small {
-    width: 36px;
-    height: 36px;
-  }
-
-  html.remote .icon-btn.round {
-    width: 42px;
-    height: 42px;
-  }
-
   html.remote .segmented button {
-    height: 40px;
+    height: 44px;
     font-size: 15px;
   }
 
@@ -1118,41 +1110,66 @@ html.remote .remote-browser.wide .rb-notice {
 
   /* The todos' pill: thumb-high. */
   html.remote .todo-bar {
-    height: 40px;
+    height: 44px;
     font-size: 14px;
   }
 
   /* Thumb-sized ends on a waiting message's row. */
   html.remote .waiting-action {
-    height: 36px;
+    height: 44px;
     padding: 0 14px;
     font-size: 14px;
   }
 
-  /* The prompts over the composer, and their + and pencil: thumb-sized too. */
+  /*
+   * The prompts over the composer look slim and are still 44px to the finger:
+   * a clear border makes up the rest of each.
+   */
+  html.remote .pinned-prompts {
+    gap: 0;
+    margin-bottom: 0;
+  }
+
+  html.remote .pinned-prompts-list {
+    padding-block: 0;
+  }
+
   html.remote .btn.pinned-prompt {
-    height: 36px;
-    padding: 0 14px;
-    font-size: 14px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border: solid transparent;
+    border-width: 8px 0;
+    border-radius: 22px;
+    background-clip: padding-box;
+    font-size: 13.5px;
   }
 
   html.remote .btn.pinned-prompt.editing {
-    padding: 0 4px 0 14px;
+    padding: 0 0 0 12px;
+  }
+
+  html.remote .pinned-prompt.editing > button {
+    min-width: 44px;
+    height: 44px;
+    margin-block: -8px;
   }
 
   html.remote .pinned-prompt.editing > .pinned-prompt-remove {
-    width: 28px;
-    height: 28px;
+    width: 44px;
   }
 
   /* No padding: a phone's .btn padding would leave the icon no room, off its center. */
   html.remote .btn.prompt-circle {
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     padding: 0;
+    border: 8px solid transparent;
+    border-radius: 50%;
+    background-clip: padding-box;
   }
 
-  /* The composer: a 17px field in a taller pill, with 42–44px ends. */
+  /* The composer: 44px pills, the least Apple asks of anything tapped. */
   html.remote .composer-wrap {
     padding: 0 12px max(12px, var(--safe-bottom) - 16px);
   }
@@ -1163,28 +1180,26 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .composer {
-    padding: 10px;
+    --strip: 44px;
+  }
+
+  /* Text that wraps takes its own row, as in any narrow chat. */
+  html.remote .composer.tall {
+    grid-template-areas:
+      'primary primary primary primary'
+      'leading . trailing send';
   }
 
   html.remote .composer textarea,
   html.remote .composer-suggestion,
   html.remote .voice-live {
-    min-height: 44px;
-    padding: 8px;
-    font-size: 18px;
-    line-height: 28px;
+    font-size: 17px;
   }
 
   html.remote textarea,
   html.remote input,
   html.remote select {
     font-size: 17px;
-  }
-
-  html.remote .composer-leading .icon-btn,
-  html.remote .composer-trailing .icon-btn {
-    width: 42px;
-    height: 42px;
   }
 
   html.remote .composer-leading .icon-btn svg,
@@ -1209,7 +1224,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .picker-button {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 10px;
     gap: 6px;
     font-size: 14.5px;
@@ -1347,12 +1362,6 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 13px;
   }
 
-  html.remote .palette-row .icon-btn,
-  html.remote .palette-actions .icon-btn {
-    width: 40px;
-    height: 40px;
-  }
-
   /* Settings: the sections in a row over the page, 44px fields and 15px labels. */
   html.remote .settings-nav {
     padding: 22px 12px 6px;
@@ -1364,11 +1373,12 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .settings-search input {
+    height: 100%;
     font-size: 16px;
   }
 
   html.remote .settings-section {
-    height: 36px;
+    height: 44px;
     padding: 0 14px;
     border-radius: var(--radius-pill);
     font-size: 15px;
@@ -1490,6 +1500,13 @@ html.remote .remote-browser.wide .rb-notice {
     height: 28px;
   }
 
+  /* The switch keeps its shape; a finger's room around it is part of it. */
+  html.remote .switch::after {
+    content: '';
+    position: absolute;
+    inset: -8px 0;
+  }
+
   html.remote .switch > span {
     top: 2px;
     left: 2px;
@@ -1561,8 +1578,8 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .skills-back {
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
   }
 
   html.remote .skills-editor {
@@ -1585,7 +1602,7 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 16px;
   }
 
-  /* The code sheet: 40px rows and a 14px diff, still dense but not tiny. */
+  /* The code sheet: 44px rows and a 14px diff, still dense but not tiny. */
   html.remote .panel-tabs,
   html.remote .code-panel .panel-tabs {
     height: 60px;
@@ -1593,11 +1610,16 @@ html.remote .remote-browser.wide .rb-notice {
     gap: 6px;
   }
 
+  /* As tall as a tab, so level with it. */
+  html.remote .panel-tabs > .icon-btn {
+    margin-bottom: 0;
+  }
+
   html.remote .panel-tab {
-    height: 42px;
+    height: 44px;
     flex-basis: 200px;
     gap: 9px;
-    padding: 0 8px 0 12px;
+    padding: 0 0 0 12px;
     font-size: 15px;
   }
 
@@ -1608,19 +1630,14 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .panel-tab-close {
-    width: 26px;
-    height: 26px;
+    width: 44px;
+    height: 44px;
   }
 
   html.remote .panel-toolbar {
     height: 50px;
     padding: 0 8px;
     gap: 4px;
-  }
-
-  html.remote .panel-toolbar .icon-btn {
-    width: 40px;
-    height: 40px;
   }
 
   html.remote .panel-toolbar .icon-btn svg {
@@ -1634,7 +1651,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .code-branch {
-    height: 40px;
+    height: 44px;
     padding: 0 14px;
     gap: 8px;
     font-size: 15px;
@@ -1674,12 +1691,12 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .scm-row.group {
-    min-height: 38px;
+    min-height: 44px;
     font-size: 13px;
   }
 
   html.remote .scm-row:is(.file, .folder) {
-    min-height: 42px;
+    min-height: 44px;
     font-size: 15px;
   }
 
@@ -1690,12 +1707,6 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .scm-kind {
     width: 17px;
     font-size: 13.5px;
-  }
-
-  html.remote .scm-row .icon-btn,
-  html.remote .code-view-head .icon-btn {
-    width: 38px;
-    height: 38px;
   }
 
   html.remote .code-view {
@@ -1720,14 +1731,14 @@ html.remote .remote-browser.wide .rb-notice {
     height: 46px;
   }
 
-  /* A code tour: 40px stops and 14.5px notes. */
+  /* A code tour: 44px stops and 14.5px notes. */
   html.remote .walk-route {
     height: 56px;
     padding: 0 8px;
   }
 
   html.remote .walk-stop {
-    height: 38px;
+    height: 44px;
     font-size: 14.5px;
   }
 
@@ -1798,11 +1809,6 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .small {
     font-size: 13.5px;
-  }
-
-  html.remote .skills-header .icon-btn {
-    width: 40px;
-    height: 40px;
   }
 
   html.remote .skills-header .icon-btn svg {
@@ -2050,7 +2056,7 @@ html.remote .remote-browser.wide .rb-notice {
   }
 
   html.remote .btn.palette-open {
-    height: 40px;
+    height: 44px;
     padding: 0 18px;
     font-size: 15px;
   }
@@ -2147,7 +2153,7 @@ html.remote .remote-browser.wide .rb-notice {
 
   html.remote .model-subsource-pill {
     flex: 0 0 auto;
-    height: 32px;
+    height: 44px;
     padding: 0 12px;
     border-radius: var(--radius-pill);
     font-size: 13.5px;
@@ -2217,6 +2223,7 @@ html.remote .remote-browser.wide .rb-notice {
   html.remote .settings-summary {
     flex: 0 1 auto;
     padding: 0 18px;
+    background: var(--composer);
   }
 
   html.remote .settings-summary:active {
@@ -2310,8 +2317,8 @@ html.remote .remote-browser.wide .rb-notice {
   /* The scroll-to-latest button on a phone. */
   html.remote .scroll-bottom-btn {
     top: -54px;
-    width: 42px;
-    height: 42px;
+    width: 44px;
+    height: 44px;
     background: var(--menu);
   }
 

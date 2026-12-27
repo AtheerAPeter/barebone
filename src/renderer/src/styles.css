@@ -130,7 +130,7 @@
   --menu: #ffffff;
   --menu-title: #ffffff;
   --menu-shadow: 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.1);
-  --composer: var(--surface);
+  --composer: #ebebea;
   --sheet-bg: #ffffff;
   --strip: var(--surface);
   --ask-bg: var(--card);
@@ -223,7 +223,7 @@
     --menu-title: #1c1c1c;
     --menu-shadow: 0 0 0 1px #333333;
     --sheet-bg: #1c1c1c;
-    --composer: var(--surface);
+    --composer: #2b2b2b;
     --ask-edge: inset 0 0 0 1.5px var(--accent-text);
     --bubble: #262626;
     --bubble-text: #ffffff;
@@ -1530,7 +1530,7 @@ img.project-icon {
 /* Equal inset and overlap keep the last message clear. Let the moving
  * transcript diffuse underneath the composer, fading before the pickers. */
 .chat:not(.empty) {
-  --under-composer: 84px;
+  --under-composer: 64px;
 }
 
 .chat:not(.empty) .chat-scroll {
@@ -2954,18 +2954,30 @@ img.project-icon {
   font-variant-numeric: tabular-nums;
 }
 
+/* What is going on in the chat, in a box over the composer; several read as one. */
 .todo-strip,
 .background-strip,
 .waiting-strip {
   position: relative;
+  max-width: var(--chat-width);
+  margin: 0 auto 8px;
+  background: var(--strip);
+  border-radius: var(--radius-lg);
 }
 
-.todo-strip {
-  /* Inset from the composer's own width, so the tab clears its corners at any window size. */
-  width: calc(min(100%, var(--chat-width)) - 2 * var(--radius-xl));
-  margin: 0 auto;
-  background: var(--strip);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+:is(.todo-strip, .background-strip, .waiting-strip)
+  + :is(.todo-strip, .background-strip, .waiting-strip) {
+  border-top: var(--hairline) solid var(--border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+:is(.todo-strip, .background-strip, .waiting-strip):has(
+  + :is(.todo-strip, .background-strip, .waiting-strip)
+) {
+  margin-bottom: 0;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .todo-strip-list {
@@ -2999,20 +3011,9 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
-/* The chat's background commands and timer, one row each, docked like the todos. */
+/* The chat's background commands and timer, one row each, over the composer like the todos. */
 .background-strip {
-  /* Inset from the composer's own width, so the tab clears its corners at any window size. */
-  width: calc(min(100%, var(--chat-width)) - 2 * var(--radius-xl));
-  margin: 0 auto;
   padding: 2px 0;
-  background: var(--strip);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-}
-
-/* With the todos under it, the two read as one strip. */
-.background-strip + .todo-strip {
-  border-top: var(--hairline) solid var(--border);
-  border-radius: 0;
 }
 
 .background-row {
@@ -3050,10 +3051,11 @@ img.project-icon {
 }
 
 /*
- * Composer: ChatGPT's pill docked below the chat. The + button, the text and
- * send share one 52px row; once the text wraps it takes its own row above them
- * (expanded). Attachments and waiting messages sit on top, and the chat's
- * settings (model, effort, permissions) in their own row underneath.
+ * Composer: a row of pills under the chat, each on its own: +, the text, the
+ * model, the microphone and send. The text's pill grows upwards with what is
+ * written (and holds the attachments); the buttons never move. A narrow chat
+ * gives up the model's name first, then takes send into the text's pill, then
+ * lifts text that wraps (tall) over the buttons.
  */
 
 .composer-wrap {
@@ -3083,25 +3085,33 @@ img.project-icon {
 }
 
 .composer {
+  /* How tall the pills are. */
+  --strip: 40px;
+  --composer-hover: color-mix(in srgb, var(--composer) 90%, var(--text));
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  grid-template-areas:
-    'header header header'
-    'leading primary trailing';
-  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'leading primary trailing send';
+  align-items: end;
+  gap: 8px;
   max-width: var(--chat-width);
   margin: 0 auto;
-  min-height: 60px;
-  padding: 8px;
-  background: var(--composer);
-  transition:
-    box-shadow 0.2s,
-    transform var(--flex) var(--spring);
-  border-radius: var(--radius-xl);
 }
 
-.composer:focus-within {
+/* As tall as the text (Composer.tsx), under the attachments. */
+.composer-field {
+  grid-area: primary;
+  display: grid;
+  grid-template: 'header' auto 'text' var(--text-height, var(--strip)) / minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--composer);
+  border-radius: calc(var(--strip) / 2);
+  transition:
+    grid-template-rows 350ms var(--spring),
+    box-shadow 0.2s;
+}
+
+.composer-field:focus-within {
   box-shadow: 0 0 0 1px var(--border);
 }
 
@@ -3109,19 +3119,12 @@ img.project-icon {
   caret-color: var(--accent);
 }
 
-.composer.expanded {
-  grid-template-areas:
-    'header header header'
-    'primary primary primary'
-    'leading . trailing';
-}
-
 .composer-header {
   grid-area: header;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 4px 8px 8px;
+  padding: 8px 8px 0;
 }
 
 .composer-leading {
@@ -3134,25 +3137,40 @@ img.project-icon {
   color: var(--text);
 }
 
+.composer-leading .icon-btn,
+.composer-trailing .icon-btn {
+  width: var(--strip);
+  height: var(--strip);
+  background: var(--composer);
+  border-radius: 50%;
+}
+
+.composer-leading .icon-btn:hover:not(:disabled),
+.composer-trailing .icon-btn:hover:not(:disabled),
+.composer .model-picker .picker-button:hover:not(:disabled) {
+  background: var(--composer-hover);
+}
+
 .composer-trailing {
   grid-area: trailing;
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 8px;
   min-width: 0;
 }
 
 /* While the user dictates, this takes the text field's place: they see they are heard. */
 .voice-live {
-  grid-area: primary;
+  grid-area: text;
   z-index: 1;
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
-  padding: 0 8px;
+  padding: 0 17px;
   font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .composer.listening textarea {
@@ -3189,10 +3207,6 @@ img.project-icon {
   transition: transform 80ms linear;
 }
 
-.voice-live .level-meter {
-  color: var(--danger);
-}
-
 /* The agent is speaking: its voice's bars, and a click stops it. */
 .status-chip.speaking {
   gap: 8px;
@@ -3216,11 +3230,11 @@ img.project-icon {
   }
 }
 
-/* Red while it records, so a microphone left on is seen. */
+/* Lit while it records, its bars moving with the voice, so a microphone left on is seen. */
 .voice-button.recording,
 .voice-button.recording:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
-  color: var(--danger);
+  background: var(--key);
+  color: var(--key-text);
 }
 
 .composer-settings {
@@ -3236,7 +3250,7 @@ img.project-icon {
   display: none;
 }
 
-.composer.dragging {
+.composer.dragging .composer-field {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
@@ -3249,16 +3263,16 @@ img.project-icon {
 
 /*
  * The user's prompts, small buttons over the composer: a click sends one. Then
- * two circles: + adds a prompt, the pencil edits them (× on each deletes it).
+ * two bare icons: + adds a prompt, the pencil edits them (× on each deletes it).
  */
 .pinned-prompts {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 2px;
   max-width: var(--chat-width);
-  margin: 0 auto 4px;
-  padding: 0 4px;
+  margin: 0 auto 2px;
+  padding: 0 8px;
 }
 
 /*
@@ -3279,7 +3293,7 @@ img.project-icon {
 
 .pinned-prompts-list {
   display: flex;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   /* Room for the focus ring, which the scrolling row would clip. */
   padding: 4px;
@@ -3307,11 +3321,12 @@ img.project-icon {
 
 .btn.pinned-prompt {
   flex-shrink: 0;
-  height: 28px;
-  padding: 0 12px;
+  height: 22px;
+  padding: 0 9px;
   color: var(--text-soft);
-  font-size: 13px;
+  font-size: 12px;
   white-space: nowrap;
+  border-radius: var(--radius-pill);
 }
 
 .btn.pinned-prompt:hover {
@@ -3322,8 +3337,8 @@ img.project-icon {
 .btn.pinned-prompt.editing {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 4px 0 12px;
+  gap: 2px;
+  padding: 0 1px 0 9px;
 }
 
 .pinned-prompt.editing > button {
@@ -3348,11 +3363,12 @@ img.project-icon {
   flex-shrink: 0;
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 22px;
   padding: 0;
   color: var(--text-muted);
-  border-radius: var(--radius);
+  background: none;
+  border-radius: var(--radius-pill);
 }
 
 .btn.prompt-circle:hover,
@@ -3370,21 +3386,11 @@ img.project-icon {
 
 /*
  * The user's messages sent while the agent works, until they join the chat:
- * a strip docked on the composer's top edge like the background strip, one
+ * a strip over the composer like the background strip, one
  * row each, its text over what it waits for.
  */
 .waiting-strip {
-  width: calc(min(100%, var(--chat-width)) - 2 * var(--radius-xl));
-  margin: 0 auto;
   padding: 2px 0;
-  background: var(--strip);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-}
-
-/* Under the background strip or the todos, they read as one strip. */
-:is(.background-strip, .todo-strip) + .waiting-strip {
-  border-top: var(--hairline) solid var(--border);
-  border-radius: 0;
 }
 
 .waiting-row {
@@ -3640,24 +3646,27 @@ img.project-icon {
   font-variant-numeric: tabular-nums;
 }
 
-/* One line tall on the composer's row; grows up to a limit (Composer.tsx) once expanded. */
+/* One line tall; grows with the text up to a limit (Composer.tsx). */
 .composer textarea {
-  grid-area: primary;
   display: block;
   width: 100%;
-  min-height: 36px;
-  padding: 6px 8px;
   border: 0;
   outline: none;
   resize: none;
   background: transparent;
-  font-size: 17px;
-  line-height: 24px;
 }
 
 /* Each line in its own language's direction, as the message will show once sent. */
 .composer textarea,
 .composer-suggestion {
+  grid-area: text;
+  /* Not stretched to the row, whose height is measured from them (Composer.tsx). */
+  align-self: start;
+  height: var(--text-height, var(--strip));
+  padding: calc((var(--strip) - 24px) / 2) 17px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
   unicode-bidi: plaintext;
 }
 
@@ -3669,29 +3678,16 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
-.composer.expanded textarea {
-  padding-bottom: 8px;
-}
-
 /*
  * The rest of an earlier prompt, drawn under the textarea in the same box and
  * type so it wraps as the text does; the typed part is invisible here.
  */
 .composer-suggestion {
-  grid-area: primary;
-  min-height: 36px;
-  padding: 6px 8px;
   overflow: hidden;
   pointer-events: none;
   white-space: pre-wrap;
   overflow-wrap: break-word;
   color: var(--placeholder);
-  font-size: 17px;
-  line-height: 24px;
-}
-
-.composer.expanded .composer-suggestion {
-  padding-bottom: 8px;
 }
 
 .composer-suggestion-typed {
@@ -3841,8 +3837,8 @@ img.project-icon {
 
 /* The send key sinks when pressed. */
 .send-button {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
@@ -3865,6 +3861,25 @@ img.project-icon {
   background: var(--fill-strong);
   color: var(--text-muted);
   box-shadow: none;
+}
+
+.composer .send-button {
+  grid-area: send;
+}
+
+.composer .send-button:disabled {
+  background: var(--composer);
+}
+
+/* The agent is at work. */
+.send-button.stop svg {
+  animation: breathe 1.5s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  50% {
+    scale: 0.65;
+  }
 }
 
 .permission-mode[data-mode='project'] .picker-label {
@@ -3984,10 +3999,11 @@ img.project-icon {
 .composer .model-picker .picker-button {
   gap: 7px;
   max-width: 300px;
-  height: 40px;
-  padding: 0 12px;
+  height: var(--strip);
+  padding: 0 14px;
   color: var(--text);
   font-size: 15px;
+  background: var(--composer);
   border-radius: var(--radius-pill);
 }
 
@@ -3999,30 +4015,48 @@ img.project-icon {
   text-overflow: ellipsis;
 }
 
-/* A narrow chat, as beside the browser: the text field keeps its room. */
-@container composer (max-width: 560px) {
+/* A narrow chat, as beside the browser: a cut name says nothing, so the logo and the level stay. */
+@container composer (max-width: 592px) {
   .composer .model-picker .picker-button {
-    max-width: 210px;
+    padding: 0 12px;
   }
 
-  .composer .model-picker .picker-group-name {
+  .composer .model-picker :is(.picker-label, .picker-group-name) {
     display: none;
   }
 }
 
-/* Narrower still, the text takes its own row over the buttons, so both have room. */
-@container composer (max-width: 440px) {
+/* Narrower: send goes into the text's pill, there only when there is something to send or stop. */
+@container composer (max-width: 472px) {
   .composer {
-    grid-template-areas:
-      'header header header'
-      'primary primary primary'
-      'leading . trailing';
+    grid-template-areas: 'leading primary trailing trailing';
+  }
+
+  .composer .send-button {
+    grid-area: primary;
+    justify-self: end;
+    z-index: 1;
+    width: 32px;
+    height: 32px;
+    margin: 4px;
+    transition: scale 350ms var(--spring);
+  }
+
+  .composer .send-button:disabled {
+    scale: 0;
+  }
+
+  .composer textarea,
+  .composer-suggestion {
+    padding-right: 42px;
   }
 }
 
-@container composer (max-width: 270px) {
-  .composer .model-picker .picker-label {
-    display: none;
+@container composer (max-width: 412px) {
+  .composer.tall {
+    grid-template-areas:
+      'primary primary primary primary'
+      'leading . trailing trailing';
   }
 }
 
@@ -8632,11 +8666,11 @@ html .project-dropdown .palette {
   }
 }
 
-.main.bot-chat .composer {
+.main.bot-chat .composer-field {
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bot) 40%, transparent);
 }
 
-.main.bot-chat .composer:focus-within {
+.main.bot-chat .composer-field:focus-within {
   box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--bot) 55%, transparent);
 }
 

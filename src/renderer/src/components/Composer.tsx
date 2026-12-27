@@ -317,12 +317,6 @@ export const Composer = memo(function Composer({
     [chatId]
   )
 
-  /**
-   * Set once the text wraps: it then takes its own row above the buttons, as
-   * in ChatGPT, and keeps it until the composer is emptied.
-   */
-  const [expanded, setExpanded] = useState(false)
-
   /** The rest of an earlier prompt, shown after the caret for Tab to take. */
   const suggestion = useMemo(
     () =>
@@ -340,67 +334,6 @@ export const Composer = memo(function Composer({
     setCaret(next.length)
     requestAnimationFrame(() => textareaRef.current?.setSelectionRange(next.length, next.length))
   }
-
-  // Cache one-line height so resize() avoids calling getComputedStyle() on every keystroke.
-  const oneLineRef = useRef<number | null>(null)
-  const resize = useCallback(() => {
-    const el = textareaRef.current
-    if (!el) return
-    const shown = suggestionRef.current
-    if (!el.value && !shown) {
-      el.style.height = ''
-      setExpanded(false)
-      return
-    }
-    el.style.height = 'auto'
-    if (shown) shown.style.height = 'auto'
-    let oneLine = oneLineRef.current
-    if (oneLine === null) {
-      const style = getComputedStyle(el)
-      oneLine =
-        parseFloat(style.lineHeight) +
-        parseFloat(style.paddingTop) +
-        parseFloat(style.paddingBottom)
-      oneLineRef.current = oneLine
-    }
-    const content = Math.max(el.scrollHeight, shown?.scrollHeight ?? 0)
-    const wraps = content > oneLine + 1
-    setExpanded((was) => el.value !== '' && (was || wraps))
-    const height = `${Math.min(content, 240)}px`
-    el.style.height = height
-    if (shown) {
-      shown.style.height = height
-      shown.scrollTop = el.scrollTop
-    }
-  }, [])
-
-  useLayoutEffect(() => {
-    resize()
-  }, [text, expanded, suggestion, resize])
-
-  // Re-measure when the textarea's width or the phone breakpoint changes so an
-  // inline height from another viewport size cannot leave the placeholder off-center.
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    let width = el.clientWidth
-    const onResize = (): void => {
-      oneLineRef.current = null
-      resize()
-    }
-    const observer = new ResizeObserver(() => {
-      if (el.clientWidth === width) return
-      width = el.clientWidth
-      onResize()
-    })
-    observer.observe(el)
-    const media = window.matchMedia('(max-width: 700px)')
-    media.addEventListener('change', onResize)
-    return () => {
-      observer.disconnect()
-      media.removeEventListener('change', onResize)
-    }
-  }, [resize])
 
   const [attachments, setAttachments] = useState<Attachment[]>([])
   /** This chat's messages that the Mac has been slow to take, through the remote link. */
@@ -489,6 +422,55 @@ export const Composer = memo(function Composer({
   }
   const voice = useVoiceInput(insertSpoken)
   useEffect(() => onVoiceChange(voice.state), [onVoiceChange, voice.state])
+
+  /**
+   * Set once the text wraps, until it is emptied: in a narrow chat it then
+   * takes a row of its own over the buttons, which stay where they are.
+   */
+  const [wrapped, setWrapped] = useState(false)
+  if (wrapped && text === '') setWrapped(false)
+  const tall = wrapped || attachments.length > 0
+
+  const composerRef = useRef<HTMLDivElement>(null)
+  /** Make the field as tall as the text, and as the suggestion after it. */
+  const resize = useCallback(() => {
+    const el = textareaRef.current
+    if (!el) return
+    const shown = suggestionRef.current
+    el.style.height = 'auto'
+    if (shown) shown.style.height = 'auto'
+    // At its automatic height the textarea is one line tall (rows).
+    if (el.scrollHeight > el.offsetHeight) setWrapped(true)
+    const content = Math.max(el.scrollHeight, shown?.scrollHeight ?? 0)
+    el.style.height = ''
+    if (shown) shown.style.height = ''
+    composerRef.current?.style.setProperty('--text-height', `${Math.min(content, 240)}px`)
+    if (shown) shown.scrollTop = el.scrollTop
+  }, [])
+
+  useLayoutEffect(() => {
+    resize()
+  }, [text, tall, suggestion, resize])
+
+  // The text wraps anew when the textarea's width or its type (the phone breakpoint) changes.
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      resize()
+    })
+    observer.observe(el)
+    const media = window.matchMedia('(max-width: 700px)')
+    media.addEventListener('change', resize)
+    return () => {
+      observer.disconnect()
+      media.removeEventListener('change', resize)
+    }
+  }, [resize])
+
   // Talking over an agent that speaks: it stops, and does not end up in the recording.
   useEffect(() => {
     if (voice.state === 'recording') void window.api.speech.stop()
@@ -730,7 +712,8 @@ export const Composer = memo(function Composer({
         />
       )}
       <div
-        className={`composer${expanded ? ' expanded' : ''}${dragging ? ' dragging' : ''}${voice.state !== 'idle' ? ' listening' : ''}`}
+        ref={composerRef}
+        className={`composer${tall ? ' tall' : ''}${dragging ? ' dragging' : ''}${voice.state !== 'idle' ? ' listening' : ''}`}
         onDragOver={(e) => {
           if (!e.dataTransfer.types.includes('Files')) return
           e.preventDefault()
@@ -744,27 +727,6 @@ export const Composer = memo(function Composer({
           attachFiles(e.dataTransfer.files)
         }}
       >
-        {attachments.length > 0 && (
-          <div className="composer-header">
-            <div className="attachments">
-              {attachments.map((a, index) => (
-                <span className="attachment" key={`${a.path ?? a.name}-${index}`} title={a.path}>
-                  <AttachmentPicture attachment={a} />
-                  <span className="attachment-name">{a.name}</span>
-                  <button
-                    type="button"
-                    title="Remove"
-                    onClick={() =>
-                      setAttachments((current) => current.filter((_, i) => i !== index))
-                    }
-                  >
-                    <CloseIcon width={11} height={11} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
         {menuOpen && (
           <CompletionMenu
             items={menuItems}
@@ -790,110 +752,132 @@ export const Composer = memo(function Composer({
             <PlusIcon width={20} height={20} />
           </button>
         </div>
-        {voice.state !== 'idle' && (
-          <div className="voice-live" aria-live="polite">
-            {voice.state === 'recording' ? (
-              <>
-                <span className="voice-dot" />
-                <span className="voice-word">Listening</span>
-                <LevelMeter level={voice.level} />
-              </>
-            ) : (
-              <span className="voice-word shimmer">Writing out…</span>
-            )}
-          </div>
-        )}
-        {suggestion && (
-          <div className="composer-suggestion" ref={suggestionRef} aria-hidden="true">
-            <span className="composer-suggestion-typed">{text}</span>
-            {suggestion}
-          </div>
-        )}
-        <textarea
-          ref={textareaRef}
-          value={text}
-          rows={1}
-          aria-description={suggestion ? `Suggestion: ${suggestion}. Tab to accept.` : undefined}
-          onScroll={(e) => {
-            if (suggestionRef.current) suggestionRef.current.scrollTop = e.currentTarget.scrollTop
-          }}
-          placeholder={
-            chat.waiting
-              ? settingsSheet
-                ? 'Reply above'
-                : 'Waiting for your answer above'
-              : chat.running
-                ? touchScreen
-                  ? 'Steer the agent…'
-                  : 'Steer, or Tab to queue'
-                : `Ask ${addressee}…`
-          }
-          onChange={(e) => {
-            setText(e.target.value)
-            setCaret(e.target.selectionStart)
-            setMenuActive(0)
-          }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-          onPaste={(e) => {
-            // Files and images on the clipboard become attachments; text pastes normally.
-            if (e.clipboardData.files.length === 0) return
-            e.preventDefault()
-            attachFiles(e.clipboardData.files)
-          }}
-          onKeyDown={(e) => {
-            if (menuOpen && menuItems.length > 0) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                e.preventDefault()
-                const step = e.key === 'ArrowDown' ? 1 : -1
-                setMenuActive((i) => (i + step + menuItems.length) % menuItems.length)
-                return
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault()
-                choose(menuItems[Math.min(menuActive, menuItems.length - 1)])
-                return
-              }
+        <div className="composer-field">
+          {attachments.length > 0 && (
+            <div className="composer-header">
+              <div className="attachments">
+                {attachments.map((a, index) => (
+                  <span className="attachment" key={`${a.path ?? a.name}-${index}`} title={a.path}>
+                    <AttachmentPicture attachment={a} />
+                    <span className="attachment-name">{a.name}</span>
+                    <button
+                      type="button"
+                      title="Remove"
+                      onClick={() =>
+                        setAttachments((current) => current.filter((_, i) => i !== index))
+                      }
+                    >
+                      <CloseIcon width={11} height={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          {voice.state !== 'idle' && (
+            <div className="voice-live" aria-live="polite">
+              {voice.state === 'recording' ? (
+                <>
+                  <span className="voice-dot" />
+                  <span className="voice-word">Listening</span>
+                </>
+              ) : (
+                <span className="voice-word shimmer">Writing out…</span>
+              )}
+            </div>
+          )}
+          {suggestion && (
+            <div className="composer-suggestion" ref={suggestionRef} aria-hidden="true">
+              <span className="composer-suggestion-typed">{text}</span>
+              {suggestion}
+            </div>
+          )}
+          <textarea
+            ref={textareaRef}
+            value={text}
+            rows={1}
+            aria-description={suggestion ? `Suggestion: ${suggestion}. Tab to accept.` : undefined}
+            onScroll={(e) => {
+              if (suggestionRef.current) suggestionRef.current.scrollTop = e.currentTarget.scrollTop
+            }}
+            placeholder={
+              chat.waiting
+                ? settingsSheet
+                  ? 'Reply above'
+                  : 'Waiting for your answer above'
+                : chat.running
+                  ? touchScreen
+                    ? 'Steer the agent…'
+                    : 'Steer, or Tab to queue'
+                  : `Ask ${addressee}…`
             }
-            if (menuOpen && e.key === 'Escape') {
-              // Handled: closing the menu must not also stop the agent.
+            onChange={(e) => {
+              setText(e.target.value)
+              setCaret(e.target.selectionStart)
+              setMenuActive(0)
+            }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onPaste={(e) => {
+              // Files and images on the clipboard become attachments; text pastes normally.
+              if (e.clipboardData.files.length === 0) return
               e.preventDefault()
-              setMenuDismissed(`${caret}:${text}`)
-              return
-            }
-            if (suggestion && !e.nativeEvent.isComposing) {
+              attachFiles(e.clipboardData.files)
+            }}
+            onKeyDown={(e) => {
+              if (menuOpen && menuItems.length > 0) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  e.preventDefault()
+                  const step = e.key === 'ArrowDown' ? 1 : -1
+                  setMenuActive((i) => (i + step + menuItems.length) % menuItems.length)
+                  return
+                }
+                if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault()
+                  choose(menuItems[Math.min(menuActive, menuItems.length - 1)])
+                  return
+                }
+              }
+              if (menuOpen && e.key === 'Escape') {
+                // Handled: closing the menu must not also stop the agent.
+                e.preventDefault()
+                setMenuDismissed(`${caret}:${text}`)
+                return
+              }
+              if (suggestion && !e.nativeEvent.isComposing) {
+                const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
+                if (plain && (e.key === 'Tab' || e.key === 'ArrowRight')) {
+                  e.preventDefault()
+                  acceptSuggestion()
+                  return
+                }
+                if (e.key === 'Escape') {
+                  // As with the menu: hiding the suggestion must not also stop the agent.
+                  e.preventDefault()
+                  setSuggestionDismissed(text)
+                  return
+                }
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                submit()
+                return
+              }
               const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
-              if (plain && (e.key === 'Tab' || e.key === 'ArrowRight')) {
+              // While the agent works, Tab queues the message for after its turn.
+              if (plain && e.key === 'Tab' && chat.running && canSend) {
                 e.preventDefault()
-                acceptSuggestion()
+                submit(true)
                 return
               }
-              if (e.key === 'Escape') {
-                // As with the menu: hiding the suggestion must not also stop the agent.
+              // ↑ in an empty composer takes the last waiting message back to edit it.
+              const lastWaiting = chat.waitingMessages?.at(-1)
+              if (plain && e.key === 'ArrowUp' && !text && lastWaiting) {
                 e.preventDefault()
-                setSuggestionDismissed(text)
-                return
+                void editWaiting(lastWaiting.id)
               }
-            }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              submit()
-              return
-            }
-            const plain = !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey
-            // While the agent works, Tab queues the message for after its turn.
-            if (plain && e.key === 'Tab' && chat.running && canSend) {
-              e.preventDefault()
-              submit(true)
-              return
-            }
-            // ↑ in an empty composer takes the last waiting message back to edit it.
-            const lastWaiting = chat.waitingMessages?.at(-1)
-            if (plain && e.key === 'ArrowUp' && !text && lastWaiting) {
-              e.preventDefault()
-              void editWaiting(lastWaiting.id)
-            }
-          }}
-        />
+            }}
+          />
+        </div>
         <div className="composer-trailing">
           {!settingsSheet && modelPicker}
           <button
@@ -920,30 +904,30 @@ export const Composer = memo(function Composer({
             {voice.state === 'transcribing' ? (
               <span className="spinner" />
             ) : voice.state === 'recording' ? (
-              <StopIcon width={16} height={16} />
+              <LevelMeter level={voice.level} />
             ) : (
               <MicIcon width={18} height={18} />
             )}
           </button>
-          {chat.running && !canSend ? (
-            <button
-              className="send-button stop"
-              title="Stop (Esc)"
-              onClick={() => window.api.cancel(chat.id)}
-            >
-              <StopIcon width={16} height={16} />
-            </button>
-          ) : (
-            <button
-              className="send-button"
-              title="Send (Enter)"
-              disabled={!canSend}
-              onClick={() => submit()}
-            >
-              <SendIcon width={18} height={18} />
-            </button>
-          )}
         </div>
+        {chat.running && !canSend ? (
+          <button
+            className="send-button stop"
+            title="Stop (Esc)"
+            onClick={() => window.api.cancel(chat.id)}
+          >
+            <StopIcon width={16} height={16} />
+          </button>
+        ) : (
+          <button
+            className="send-button"
+            title="Send (Enter)"
+            disabled={!canSend}
+            onClick={() => submit()}
+          >
+            <SendIcon width={18} height={18} />
+          </button>
+        )}
       </div>
       {/* Under the composer: a phone's buttons, and what went wrong; otherwise nothing. */}
       <div className="composer-settings">

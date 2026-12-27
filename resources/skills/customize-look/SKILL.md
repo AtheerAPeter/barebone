@@ -84,7 +84,7 @@ Everything in the chat is a page element like the rest, so the same file restyle
 - `.activity`: a group of tool calls. `.act-line` is its summary line ("Read files, ran commands"), `.call` one tool call with `.call-verb` and `.call-target`, `.shell` a command's card once opened, and `.open` marks a group or call that is expanded. `.thinking-body` is the model's thinking. To hide tool calls, hide `.activity` and `.call`, never `.ask-card`: that would hide a prompt the agent is waiting on, and the chat would look stuck.
 - `.worked-for`: the "Worked for 1m 6s" line between a finished turn's work and its answer.
 - `.answer-actions`: the buttons under a reply.
-- `.composer`: the message field, a grid with the areas `header`, `leading`, `primary` and `trailing`. Its buttons sit in `.composer-leading` and `.composer-trailing`. `display: contents` on one of those lets each button be placed on its own with `grid-area` or `order`.
+- `.composer`: a grid with the areas `leading`, `primary`, `trailing` and `send`, each a pill of its own. `.composer-field` is the pill the message is written in, with the attachments on top; the other buttons sit in `.composer-leading` and `.composer-trailing`, and `.send-button` on its own. `display: contents` on `.composer-trailing` lets each button in it be placed with `grid-area` or `order`.
 
 Folded parts (a tool call's output, an edited file's diff) are only put in the page the first time they are opened, so a stylesheet can hide them or restyle them once open, but can't make them start open.
 
