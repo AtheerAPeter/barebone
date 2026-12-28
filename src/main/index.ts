@@ -451,6 +451,16 @@ function createWindow(): BuiltinBrowser {
   })
   // The user's look.json: where the window's buttons sit, and what is behind the window.
   look.applyTo(mainWindow)
+  // A server's own window is on a screen no one watches: what moves there without
+  // end (a sleeping bot, a spinner) moves once and rests, or it would keep the
+  // graphics busy day and night. The link's pages, on the devices, move as ever.
+  if (HEADLESS) {
+    mainWindow.webContents.on('did-finish-load', () => {
+      void mainWindow.webContents.insertCSS(
+        '*, ::before, ::after { animation-iteration-count: 1 !important }'
+      )
+    })
+  }
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
     mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
