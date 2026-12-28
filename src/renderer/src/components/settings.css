@@ -28,7 +28,7 @@
 
 /* On the Mac the bar is the window's title bar: it drags the window, beside the window buttons. */
 .app.settings-open .settings-bar {
-  padding: 8px 14px 8px 88px;
+  padding: 2px 14px 8px 88px;
   -webkit-app-region: drag;
 }
 

@@ -100,7 +100,6 @@ const FORCE = process.argv.includes('--force')
 
 const RENDERER_PAGES = [
   { html: 'index.html', entry: 'src/renderer/src/main.tsx', name: 'index' },
-  { html: 'orb.html', entry: 'src/renderer/src/orb/main.tsx', name: 'orb' },
   { html: 'web.html', entry: 'src/renderer/src/web.tsx', name: 'web' },
   { html: 'pair.html', entry: 'src/renderer/src/remote/pair.ts', name: 'pair' },
   { html: 'parked.html', entry: 'src/renderer/src/remote/parked.ts', name: 'parked' }
@@ -335,8 +334,7 @@ async function buildPreload(preloadOutDir) {
     absWorkingDir: ROOT,
     entryPoints: {
       index: 'src/preload/index.ts',
-      page: 'src/preload/page.ts',
-      orb: 'src/preload/orb.ts'
+      page: 'src/preload/page.ts'
     },
     outdir: preloadOutDir,
     outExtension: { '.js': '.cjs' },

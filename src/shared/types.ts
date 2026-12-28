@@ -969,33 +969,6 @@ export function formDefaults(fields: FormField[]): FormAnswers {
   return answers
 }
 
-/**
- * A subtitle next to the agent orb: something the agent said or thought, a
- * tool call (`verb` and what it acted on, `live` while it runs), a question
- * waiting for the user, or an error.
- */
-export interface OrbLine {
-  id: string
-  kind: 'say' | 'thought' | 'call' | 'ask' | 'error'
-  text: string
-  verb?: string
-  live?: boolean
-}
-
-/** What the agent orb shows for the selected chat while the chat is folded away. */
-export interface OrbState {
-  chatId: string
-  status: 'working' | 'waiting' | 'idle'
-  lines: OrbLine[]
-  /** The user is dictating (push to talk), or what they said is being written out. */
-  voice?: 'recording' | 'transcribing'
-  /** The agent is speaking (the speak tool). */
-  speaking?: boolean
-}
-
-/** The corner of the browser page the agent orb sits in. */
-export type OrbCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
-
 /** A chat's browser tabs as saved between launches: their pages and which one was active. */
 export interface SavedTabs {
   urls: string[]
@@ -1081,11 +1054,13 @@ export const BROWSER_SIZES: Record<BrowserSize, PageViewport | undefined> = {
   panel: undefined
 }
 
-export interface Rect {
+/** Where the browser panel's page goes, and how round its corners are. */
+export interface PageRect {
   x: number
   y: number
   width: number
   height: number
+  radius: number
 }
 
 /** 'builtin' skills come with the app and cannot be changed. */

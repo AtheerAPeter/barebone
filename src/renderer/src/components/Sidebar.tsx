@@ -75,8 +75,6 @@ interface SidebarProps {
   navRef?: RefObject<HTMLElement | null>
   /** Hidden, it slides out but stays mounted, keeping its scroll and search. */
   open: boolean
-  /** The chat is beside it, so its arm can hold the open row (Reach.tsx). */
-  besideChat: boolean
   /**
    * Shown for a keyboard switch (lib/chat-switch.ts) while it is hidden: over
    * the chat, springing out ('in') and back ('out'), without taking room.
@@ -111,7 +109,6 @@ interface SidebarProps {
 export const Sidebar = memo(function Sidebar({
   navRef: externalNavRef,
   open,
-  besideChat,
   peek,
   picked,
   state,
@@ -171,7 +168,7 @@ export const Sidebar = memo(function Sidebar({
   const [rowOptions, setRowOptions] = useState<{ id: string; at: MenuAt; entries: MenuEntries }>()
   const rowMenu = useLeaving(rowOptions)
   /** Shown over the chat, as a drawer or for a keyboard switch, it marks the open row with a tile. */
-  const joined = besideChat && !isDrawer && (open || !peek)
+  const joined = !isDrawer && (open || !peek)
   const rowPress = useRowPress()
   /** A newer release's version, once the app has found one. */
   const [update, setUpdate] = useState<string | null>(null)

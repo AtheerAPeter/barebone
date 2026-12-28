@@ -203,7 +203,7 @@
     --canvas: #111111;
     --panel: #111111;
     --panel-main: #000000;
-    --chat-canvas: #161616;
+    --chat-canvas: #1a1a1a;
     --floor: #000000;
     --surface: #1c1c1c;
     --well: #262626;
@@ -256,9 +256,8 @@ html.no-window-buttons .sidebar-hidden .topbar {
   padding-left: 12px;
 }
 
-html.no-window-buttons .sidebar-hidden.chat-folded .panel-tabs,
-html.no-window-buttons .sidebar-hidden .side-panel.full .panel-tabs {
-  padding-left: 8px;
+html.no-window-buttons .sidebar-hidden .browser-panel.full .panel-toolbar {
+  padding-left: 0;
 }
 
 /*
@@ -448,7 +447,8 @@ kbd {
 /*
  * Layout: the sidebar's rows lie on the window's floor, and the chat beside
  * them is one shape with round corners that reaches over to the open
- * row (Reach.tsx). A side panel is flush with the chat.
+ * row (Reach.tsx). The browser is another such sheet, joined to the chat at its
+ * open tab (Bridge.tsx); the code panel is flush with the chat.
  */
 
 .app {
@@ -481,11 +481,12 @@ kbd {
 
 /*
  * Everything on the chat is a step off its color, whatever a look makes that.
- * Settings keeps its own. Through the remote link the side panel, a phone's
+ * Settings keeps its own. The browser is a sheet of the same color. Through the remote link the side panel, a phone's
  * whole screen, has the chat's color too.
  */
 :where(.app:not(.settings-open)) .main,
-:where(html.remote) .side-panel {
+:where(html.remote) .side-panel,
+.browser-panel {
   --step: 0.8;
   /* Quiet text that stays readable in the message box too. */
   --text-muted: color-mix(in srgb, var(--text) var(--quiet, 68%), var(--chat-canvas));
@@ -510,7 +511,8 @@ kbd {
 
 @media (prefers-color-scheme: dark) {
   :where(.app:not(.settings-open)) .main,
-  :where(html.remote) .side-panel {
+  :where(html.remote) .side-panel,
+  .browser-panel {
     --step: 1;
     --quiet: 74%;
   }
@@ -518,7 +520,8 @@ kbd {
 
 @media (prefers-contrast: more) {
   :where(.app:not(.settings-open)) .main,
-  :where(html.remote) .side-panel {
+  :where(html.remote) .side-panel,
+  .browser-panel {
     --quiet: 85%;
     --border: color-mix(in srgb, var(--text) 24%, var(--chat-canvas));
     --border-strong: color-mix(in srgb, var(--text) 45%, var(--chat-canvas));
@@ -540,15 +543,16 @@ kbd {
   overflow: clip;
 }
 
-/* The browser's page is a view of the window's own, which ends square. */
-.app:not(.settings-open) .main:has(> .side-panel.full) {
-  border-bottom-left-radius: 0;
+/* Beside the browser, a sheet of its own, the corners there are round too. */
+.app:not(.settings-open) .main:has(~ .browser-panel) {
+  border-top-right-radius: 28px;
+  border-bottom-right-radius: 28px;
 }
 
 .topbar {
   /* Its parts adapt to its width (see the end of the status chips). */
   container: topbar / inline-size;
-  height: 48px;
+  height: 40px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -699,7 +703,7 @@ kbd {
 /* Sidebar */
 
 .sidebar {
-  --sidebar-header-height: 48px;
+  --sidebar-header-height: 40px;
   position: relative;
   width: var(--sidebar-width);
   min-width: min(200px, 22vw);
@@ -760,8 +764,8 @@ kbd {
   justify-content: center;
   gap: 8px;
   width: 100%;
-  height: 42px;
-  margin: 2px 0 8px;
+  height: 36px;
+  margin: 2px 0 6px;
   background: var(--key);
   color: var(--key-text);
   font-size: 15px;
@@ -803,8 +807,8 @@ kbd {
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 2px 0 10px;
+  gap: 0;
+  padding: 0 0 6px;
 }
 
 .side-nav-row {
@@ -813,7 +817,7 @@ kbd {
   align-items: center;
   gap: 9px;
   width: 100%;
-  height: 30px;
+  height: 28px;
   padding: 0 8px;
   color: var(--text-soft);
   text-align: left;
@@ -932,7 +936,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 9px;
-  height: 32px;
+  height: 30px;
   padding: 0 8px;
   background: var(--well);
   color: var(--text-muted);
@@ -1215,7 +1219,7 @@ img.project-icon {
   grid-template-columns: 18px minmax(0, 1fr);
   align-items: center;
   column-gap: 9px;
-  min-height: 28px;
+  min-height: 26px;
   padding: 0 4px 0 8px;
   border-radius: var(--radius);
 }
@@ -6793,22 +6797,10 @@ svg.full > .limits-fill {
   border-left: var(--hairline) solid var(--border);
 }
 
-/* The chat folded into the agent orb (main/orb.ts): it stays mounted, out of sight. */
-.chat-folded .main {
-  display: none;
-}
-
-/* Filling the main area: beside a chat folded into the orb, or as the user's own browser. */
-.side-panel.chat-folded,
+/* As the user's own browser, all of the main area. */
 .side-panel.full {
   flex: 1;
   border-left: 0;
-}
-
-/* With the sidebar hidden too, the window buttons sit over the tabs: beside a folded chat, or as Browser. */
-.sidebar-hidden.chat-folded .panel-tabs,
-.sidebar-hidden .side-panel.full .panel-tabs {
-  padding-left: 80px;
 }
 
 /* Grabbed on the line left of the panel. */
@@ -6820,6 +6812,185 @@ svg.full > .limits-fill {
   width: 7px;
   cursor: col-resize;
   z-index: 2;
+  -webkit-app-region: no-drag;
+}
+
+/*
+ * The browser beside a chat: a sheet of the chat's color on the window's
+ * floor, as the chat is, and the tabs in the gap between the two, the open one
+ * on a bridge that joins them (Bridge.tsx).
+ */
+.browser-panel {
+  flex-direction: row;
+  /* The gap, and a page wide enough to use. */
+  min-width: min(360px, 34vw);
+  border-left: 0;
+  background: none;
+}
+
+.browser-rail {
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  /* The bridge stays clear of the round corners at both ends. */
+  padding: 40px 0 44px;
+  -webkit-app-region: drag;
+}
+
+.browser-rail > .icon-btn {
+  position: relative;
+  color: var(--text-muted);
+  -webkit-app-region: no-drag;
+}
+
+.rail-tabs {
+  position: relative;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.rail-tab {
+  position: relative;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  border-radius: 50%;
+  -webkit-app-region: no-drag;
+}
+
+.rail-tab.active {
+  color: var(--text);
+}
+
+.rail-tab:not(.active):hover {
+  background: var(--fill-strong);
+}
+
+/* With no sheet beside it to join (Settings lies on the window's floor), the open tab has a tile. */
+.settings-open .browser-rail > .reach {
+  display: none;
+}
+
+.settings-open .rail-tab.active,
+.browser-panel.full .rail-tab.active {
+  background: var(--cap-hover);
+}
+
+.rail-tab :is(.panel-tab-icon, .panel-tab-icon img) {
+  width: 16px;
+  height: 16px;
+}
+
+.rail-tab .panel-tab-icon img {
+  border-radius: 4px;
+}
+
+.rail-tab-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  background: var(--key);
+  color: var(--key-text);
+  border-radius: 50%;
+  opacity: 0;
+}
+
+.rail-tab:hover .rail-tab-close,
+.rail-tab-close:focus-visible {
+  opacity: 1;
+}
+
+/* The tab the agent works in: a ring that turns around it. */
+.rail-tab .panel-tab-agent {
+  display: none;
+}
+
+.rail-tab.controlled::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 2px solid var(--accent-text);
+  border-right-color: transparent;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: spin 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-tab.controlled::after {
+    border-right-color: var(--accent-text);
+    animation: none;
+  }
+}
+
+/* A tab's name, beside it while the pointer is on it (TabName in BrowserPanel.tsx). */
+.tab-name {
+  position: fixed;
+  z-index: 60;
+  max-width: 244px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 11px 7px;
+  background: var(--menu);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.35;
+  border-radius: var(--radius);
+  box-shadow: var(--menu-shadow);
+  pointer-events: none;
+  translate: 0 -50%;
+}
+
+.tab-name > * {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-name > b {
+  font-weight: var(--weight-strong);
+}
+
+.tab-name > span {
+  color: var(--text-muted);
+}
+
+.tab-name > .tab-name-agent {
+  color: var(--accent-text);
+}
+
+.browser-sheet {
+  container: browser-sheet / inline-size;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 8px;
+  background: var(--chat-canvas);
+  border-radius: 28px 0 0 28px;
+}
+
+.browser-panel.full .browser-sheet {
+  padding-left: 0;
+  background: none;
+  border-radius: 0;
 }
 
 /* Back, forward, reload, the address and the menu, under the tabs. */
@@ -6957,11 +7128,11 @@ svg.full > .limits-fill {
 }
 
 /*
- * Tabs on top, as in Chrome, in the panels' shared 48px row; its gaps drag the
+ * Tabs on top, as in Chrome, in the panels' shared 40px row; its gaps drag the
  * window. They stand on the row's bottom, so the open one joins the toolbar.
  */
 .panel-tabs {
-  height: 48px;
+  height: 40px;
   flex-shrink: 0;
   display: flex;
   align-items: flex-end;
@@ -6974,14 +7145,6 @@ svg.full > .limits-fill {
 
 .panel-tabs > * {
   -webkit-app-region: no-drag;
-}
-
-/*
- * As Browser in the sidebar there is no chat's top bar to line up with: the
- * row is 40px, which puts its tabs level with the window buttons.
- */
-.side-panel.full .panel-tabs {
-  height: 40px;
 }
 
 /* The row's buttons (the sidebar's, New tab) sit level with the tabs' middle. */
@@ -7130,7 +7293,7 @@ svg.full > .limits-fill {
   background: var(--fill);
 }
 
-/* The page is square, meeting the toolbar and the window's edges. A page an agent set to a smaller size than the panel sits in its middle (main/browser.ts). */
+/* A page an agent set to a smaller size than the panel sits in its middle (main/browser.ts). */
 .browser-viewport {
   flex: 1;
   min-height: 0;
@@ -7142,6 +7305,53 @@ svg.full > .limits-fill {
 /* The page's picture while a popup covers it, where the page was; the view itself is parked. */
 .browser-still {
   display: block;
+  border-radius: inherit;
+}
+
+/*
+ * On its sheet: one 40px row, level with the chat's top bar, whose gaps drag
+ * the window, and the page under it as a card with round corners, which the
+ * page's own view takes from here (main/browser.ts).
+ */
+.browser-sheet .panel-toolbar {
+  height: 40px;
+  padding: 0;
+  background: none;
+  border-bottom: 0;
+  -webkit-app-region: drag;
+}
+
+.browser-sheet .panel-toolbar > * {
+  -webkit-app-region: no-drag;
+}
+
+/* The window buttons sit over the start of the row. */
+.sidebar-hidden .browser-panel.full .panel-toolbar {
+  padding-left: 38px;
+}
+
+.browser-sheet .address {
+  border-radius: var(--radius-pill);
+}
+
+.browser-sheet .address:not(:focus-within) {
+  background: var(--composer);
+}
+
+.browser-sheet .address:not(:focus-within):hover {
+  background: var(--cap-hover);
+}
+
+.browser-sheet .find-bar {
+  height: 34px;
+  padding: 0 2px 6px 8px;
+  background: none;
+  border-bottom: 0;
+}
+
+.browser-sheet .browser-viewport {
+  border-radius: 16px;
+  box-shadow: 0 0 0 var(--hairline) var(--border);
 }
 
 /* The size an agent laid the page out at; a click goes back to the user's size. */
@@ -7162,6 +7372,14 @@ svg.full > .limits-fill {
 
 .viewport-chip-scale {
   color: var(--text-muted);
+}
+
+/* In a narrow panel the chip is just the size and its ✕, in the page size button's place, so all fits. */
+@container browser-sheet (max-width: 420px) {
+  .viewport-chip > span,
+  .viewport-chip + .page-size {
+    display: none;
+  }
 }
 
 /* Code panel: source control as in VS Code, and the agent's code tours, in the browser's place */
@@ -9978,7 +10196,7 @@ html .project-dropdown .palette {
   --menu-width: min(420px, 100vw - 24px);
   position: fixed;
   position-anchor: --project-button;
-  top: 48px;
+  top: 40px;
   top: calc(anchor(bottom, 40px) + 8px);
   right: auto;
   bottom: auto;

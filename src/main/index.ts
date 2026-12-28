@@ -1,6 +1,6 @@
 // First: moves the data folder of the app's former name before anything uses it.
 import './former-name'
-import { app, shell, BrowserWindow, ipcMain, dialog, nativeTheme, protocol } from 'electron'
+import { app, shell, BrowserWindow, dialog, nativeTheme, protocol } from 'electron'
 import { handle, handleAs, listen, MAC_ONLY, onCallerGone, type Caller } from './remote/registry'
 import { mac } from './remote/mac'
 import { HEADLESS } from './remote/config'
@@ -25,11 +25,10 @@ import type {
   GitBranch,
   GitChange,
   GitStatus,
-  OrbState,
   WalkControl,
   Project,
   Prompt,
-  Rect,
+  PageRect,
   SkillScope,
   Theme,
   DownloadId,
@@ -70,7 +69,6 @@ import {
 } from './harness/custom'
 import { installMenu } from './menu'
 import { CustomLook, WINDOW_BUTTONS } from './look'
-import { AgentOrb } from './orb'
 import { PageRecorder } from './recording'
 import { MAX_MUSIC_SECONDS, Speech } from './speech'
 import type { Language } from './speech/supertonic'
@@ -487,19 +485,7 @@ function createWindow(): BuiltinBrowser {
   browser.setSize(store.getState().browserSize ?? 'panel')
   browser.onSizePicked = (size) => store.setBrowserSize(size)
 
-  // The folded chat's orb, over the browser's page.
-  const orb = new AgentOrb(mainWindow, () => send('orb:unfold'))
-  browser.onPageArea = (area) => orb.setArea(area)
   browser.onFound = (found) => send('browser:found', found)
-  ipcMain.on('orb:state', (event, state: OrbState | null) => {
-    if (event.sender === mainWindow.webContents) orb.setState(state)
-  })
-  ipcMain.on('orb:level', (event, level: number) => {
-    if (event.sender === mainWindow.webContents) orb.setLevel(level)
-  })
-  ipcMain.on('orb:draft', (event, text: string) => {
-    if (event.sender === mainWindow.webContents) orb.draft(text)
-  })
   // Right ⌘ held while the app lost focus: its keyup goes elsewhere, so the recording ends here.
   mainWindow.on('blur', () => send('voice:blur'))
 
@@ -1285,7 +1271,7 @@ function registerIpc(browser: BuiltinBrowser): void {
     (chatId: string | null) => browser.setActiveChat(chatId ?? undefined),
     MAC_ONLY
   )
-  listen('browser:setBounds', (rect: Rect | null) => browser.setBounds(rect), MAC_ONLY)
+  listen('browser:setBounds', (rect: PageRect | null) => browser.setBounds(rect), MAC_ONLY)
   listen('browser:setHidden', (hidden: boolean) => browser.setPanelHidden(hidden), MAC_ONLY)
   handle('browser:capture', () => browser.capturePanel(), MAC_ONLY)
   handle(
@@ -1337,7 +1323,7 @@ app.on('activate', () => {
 })
 
 // Right ⌘ held alone is push to talk (renderer/src/lib/voice.ts), wherever the
-// keyboard is: the chat, a browser page or the agent orb. Off the Mac it is
+// keyboard is: the chat or a browser page. Off the Mac it is
 // right Ctrl, the key shortcuts use there (right Super is the system's, and a
 // remote desktop rarely passes it on). The window learns when the key goes
 // down and up, and that another key went down with it (a shortcut, not

@@ -16,8 +16,8 @@ export const LOOK_DIR = join(app.getPath('userData'), 'look')
 export const LOOK_CSS = join(LOOK_DIR, 'look.css')
 export const LOOK_JSON = join(LOOK_DIR, 'look.json')
 
-/** Where the traffic lights sit unless look.json moves them: centred on the sidebar's 48px top row. */
-export const WINDOW_BUTTONS = { x: 16, y: 17 }
+/** Where the traffic lights sit unless look.json moves them: centred on the sidebar's 40px top row. */
+export const WINDOW_BUTTONS = { x: 16, y: 13 }
 
 /** The materials macOS can put behind the window (BrowserWindow.setVibrancy). */
 const VIBRANCY = [

@@ -51,7 +51,6 @@ import {
   ChatsIcon,
   ComposeIcon,
   GlobeIcon,
-  OrbIcon,
   SidebarIcon
 } from './components/icons'
 import { ProjectIcon } from './components/ProjectIcon'
@@ -65,9 +64,6 @@ import { useLeaving } from './lib/leaving'
 import { useChatWorkspaces } from './lib/workspaces'
 import { useChatSwitch } from './lib/chat-switch'
 import { useDrawerSwipe } from './lib/gestures'
-
-/** How often the orb is told the agent's voice level while it speaks. */
-const ORB_LEVEL_MS = 50
 
 /** How long the sidebar takes to slide back after a keyboard switch: .sidebar.peek.out in styles.css. */
 const PEEK_OUT_MS = 140
@@ -118,8 +114,6 @@ export default function App(): React.JSX.Element {
   /** The sidebar is a drawer: picking something in it closes it. */
   const drawer = useMedia(PHONE) && REMOTE
   const [browserWidth, setBrowserWidth] = useState(() => readPref('browserWidth', 520))
-  /** The chat is folded into the agent orb over the browser, while the browser is open. */
-  const [chatFolded, setChatFolded] = useState(() => readPref('chatFolded', false))
   const mainRef = useRef<HTMLElement>(null)
   const sidebarRef = useRef<HTMLElement>(null)
   const drawerScrimRef = useRef<HTMLDivElement>(null)
@@ -176,13 +170,10 @@ export default function App(): React.JSX.Element {
   }, [selectedChatId])
   useEffect(() => writePref('sidebarOpen', sidebarOpen), [sidebarOpen])
   useEffect(() => writePref('browserWidth', browserWidth), [browserWidth])
-  useEffect(() => writePref('chatFolded', chatFolded), [chatFolded])
   // What agents say out loud (the speak tool), played here.
   const speech = useSpeechPlayer()
   // Videos agents record of browser tabs, made here, with what the chat says as the sound.
   usePageRecorder(speech.tap)
-  // Clicking the orb, or one of its subtitles, brings the chat back.
-  useEffect(() => window.api.orb.onUnfold(() => setChatFolded(false)), [])
 
   const chat = state.chats.find((c) => c.id === selectedChatId)
   // Between turns, what will wake the chat, so it does not look done.
@@ -242,17 +233,6 @@ export default function App(): React.JSX.Element {
     const current = stateRef.current.chats.find((c) => c.id === chatId)
     window.api.code.setOpen(chatId, open ?? !current?.codeOpen)
   }, [])
-
-  // Folding needs the browser beside the chat; Skills and Settings always show whole.
-  const folded = chatFolded && browserOpen && view === 'chat' && Boolean(chat)
-  // The orb's ring follows the agent's voice while it speaks with the chat folded.
-  const speakingHere = folded && speech.speaking?.chatId === chat?.id
-  const speechLevel = speech.level
-  useEffect(() => {
-    if (!speakingHere) return
-    const timer = setInterval(() => window.api.orb.level(speechLevel.current), ORB_LEVEL_MS)
-    return () => clearInterval(timer)
-  }, [speakingHere, speechLevel])
 
   // Each chat has its own browser page; the panel shows the selected chat's, and the
   // Browser view the user's own, the profile's (ownBrowser).
@@ -491,13 +471,12 @@ export default function App(): React.JSX.Element {
   return (
     <ProfileContext.Provider value={profile}>
       <div
-        className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${folded ? ' chat-folded' : ''}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
+        className={`app${sidebarOpen ? '' : ' sidebar-hidden'}${view === 'settings' && !REMOTE ? ' settings-open' : ''}`}
       >
         {/* Stays mounted so hiding it can slide instead of cut. */}
         <Sidebar
           navRef={sidebarRef}
           open={sidebarOpen}
-          besideChat={!folded}
           peek={switching ? 'in' : peekOut ? 'out' : undefined}
           picked={picked}
           state={state}
@@ -524,7 +503,6 @@ export default function App(): React.JSX.Element {
             <span>Browser</span>
           </div>
         )}
-        {/* Hidden, not unmounted, while folded: the chat keeps its place and its live output. */}
         {/* A bot's chat takes its color: the wash at the top, the user's messages and the accent. */}
         <main
           className={`main${bot && view === 'chat' ? ' bot-chat' : ''}`}
@@ -534,7 +512,7 @@ export default function App(): React.JSX.Element {
           ref={mainRef}
         >
           {/*
-           * Browser in the sidebar is a whole browser, its tab row the top of the
+           * Browser in the sidebar is a whole browser, its toolbar the top of the
            * window; Settings takes the whole window, with its own side.
            */}
           {!((view === 'browser' || view === 'settings') && !REMOTE) && (
@@ -637,15 +615,6 @@ export default function App(): React.JSX.Element {
                 </span>
               )}
               {botTabs && !narrowBar && botTabs}
-              {browserOpen && view === 'chat' && chat && (
-                <button
-                  className="icon-btn"
-                  title="Fold the chat into an orb over the browser"
-                  onClick={() => setChatFolded(true)}
-                >
-                  <OrbIcon />
-                </button>
-              )}
               {view === 'chat' && chat && !bot && (
                 <WorkspaceChip workspaces={workspaces} onOpen={() => toggleCode(chat.id, true)} />
               )}
@@ -724,7 +693,7 @@ export default function App(): React.JSX.Element {
                   full
                   onClose={() => setView('chat')}
                   leading={
-                    // With no top bar over it, the sidebar's button sits first in the tab row.
+                    // With no top bar over it, the sidebar's button sits first in the toolbar.
                     !sidebarOpen && (
                       <button
                         className="icon-btn"
@@ -764,8 +733,6 @@ export default function App(): React.JSX.Element {
                 projectPath={project.path}
                 onAgentChange={changeAgent}
                 onOptionChange={changeOption}
-                folded={folded}
-                speaking={speech.speaking?.chatId === chat.id}
                 onOpenBrowser={openChatBrowser}
                 hidden={pane !== 'chat'}
                 composerLeading={
@@ -884,21 +851,6 @@ export default function App(): React.JSX.Element {
               onResize={setBrowserWidth}
               onClose={() => toggleBrowser(chat?.id, false)}
               chatRef={mainRef}
-              chatFolded={folded}
-              onFoldChat={() => setChatFolded(true)}
-              leading={
-                // The chat's top bar is folded away with it, and its sidebar button too.
-                folded &&
-                !sidebarOpen && (
-                  <button
-                    className="icon-btn"
-                    title={`Show sidebar (${shortcut('B')})`}
-                    onClick={() => setSidebarOpen(true)}
-                  >
-                    <SidebarIcon />
-                  </button>
-                )
-              }
             />
           </Suspense>
         )}

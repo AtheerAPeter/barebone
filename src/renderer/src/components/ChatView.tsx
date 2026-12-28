@@ -18,19 +18,11 @@ import type {
   ChatItem,
   FormAnswers,
   FormField,
-  OrbLine,
-  OrbState,
   Prompt,
   Skill
 } from '../../../shared/types'
 import { AGENTS, formDefaults } from '../../../shared/types'
-import {
-  callVerb,
-  harnessTool,
-  spokenText,
-  toolKindAndTarget,
-  toolLabel
-} from '../../../shared/tool-calls'
+import { harnessTool, toolLabel } from '../../../shared/tool-calls'
 import { renderMarkdown } from '../lib/markdown'
 import { Follow } from '../lib/follow'
 import { Live } from './Live'
@@ -53,7 +45,6 @@ import { BotAvatar } from './BotAvatar'
 import { BotsContext } from '../lib/bots'
 import { ChatImages } from '../lib/chat-images'
 import { elapsed } from '../lib/time'
-import type { VoiceState } from '../lib/voice'
 import { Composer, type ComposerHandle } from './Composer'
 import { PinnedPrompts } from './PinnedPrompts'
 import { Collapse } from './Collapse'
@@ -90,10 +81,6 @@ interface ChatViewProps {
   projectPath: string
   onAgentChange: (agent: AgentId, settings: Record<string, string>) => void
   onOptionChange: (optionId: string, value: string) => Promise<void>
-  /** The chat is folded away; the agent orb over the browser shows what it does. */
-  folded: boolean
-  /** The chat's agent is speaking (the speak tool). */
-  speaking: boolean
   /** Show the chat's browser tab, through the remote link; none where it cannot. */
   onOpenBrowser?: () => void
   /** Out of sight while a bot's other pane shows, kept with its place and live output. */
@@ -113,8 +100,6 @@ export function ChatView({
   projectPath,
   onAgentChange,
   onOptionChange,
-  folded,
-  speaking,
   onOpenBrowser,
   hidden = false,
   composerLeading,
@@ -313,25 +298,6 @@ export function ChatView({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [chat.id, chat.running])
 
-  // While folded, the orb shows what the agent says and does, as it happens,
-  // and that the user's voice is being heard.
-  const [voice, setVoice] = useState<VoiceState>('idle')
-  const orb = useMemo(
-    (): OrbState | null =>
-      folded
-        ? {
-            chatId: chat.id,
-            status: chat.waiting ? 'waiting' : chat.running ? 'working' : 'idle',
-            lines: orbLines(items),
-            ...(voice === 'idle' ? {} : { voice }),
-            ...(speaking ? { speaking } : {})
-          }
-        : null,
-    [folded, chat.id, chat.running, chat.waiting, items, voice, speaking]
-  )
-  useEffect(() => window.api.orb.update(orb), [orb])
-  useEffect(() => () => window.api.orb.update(null), [])
-
   // Follow new output unless the user has scrolled up to read.
   useLayoutEffect(() => {
     const el = scrollRef.current
@@ -491,8 +457,6 @@ export function ChatView({
           projectPath={projectPath}
           onAgentChange={onAgentChange}
           onOptionChange={onOptionChange}
-          folded={folded}
-          onVoiceChange={setVoice}
           leading={composerLeading}
           trailing={composerTrailing}
           settingsSheet={composerSettingsSheet}
@@ -1813,54 +1777,6 @@ function BackgroundStrip({
       )}
     </div>
   )
-}
-
-/** The agent orb's subtitles at most. */
-const ORB_LINES = 3
-/** Longer messages and thoughts show their end, as subtitles do: what the agent says now. */
-const ORB_TEXT = 140
-
-/**
- * The orb's subtitles: what the agent said, thought and did in the current
- * turn, newest last. A subagent's own calls stay with its line in the chat.
- */
-function orbLines(items: ChatItem[]): OrbLine[] {
-  const lines: OrbLine[] = []
-  for (const item of items.slice(items.findLastIndex((i) => i.kind === 'user') + 1)) {
-    if (item.kind === 'text' || item.kind === 'thought' || item.kind === 'error') {
-      const text = spoken(item.text)
-      if (text) lines.push({ id: item.id, kind: item.kind === 'text' ? 'say' : item.kind, text })
-    } else if (item.kind === 'tool' && !item.parentId && spokenText(item) !== undefined) {
-      lines.push({ id: item.id, kind: 'say', text: spoken(spokenText(item)!) })
-    } else if (item.kind === 'tool' && !item.parentId) {
-      const live = isRunning(item)
-      const [done, doing] = callVerb(item)
-      lines.push({
-        id: item.id,
-        kind: 'call',
-        verb: live ? doing : done,
-        text: toolKindAndTarget(item)[1],
-        live
-      })
-    } else if (item.kind === 'permission' && item.resolved === undefined) {
-      lines.push({ id: item.id, kind: 'ask', text: item.question ?? item.title })
-    } else if (item.kind === 'form' && item.resolved === undefined) {
-      lines.push({ id: item.id, kind: 'ask', text: item.message })
-    }
-  }
-  return lines.slice(-ORB_LINES)
-}
-
-/** A message as one line of plain text, its end when it is long. */
-function spoken(text: string): string {
-  const plain = text
-    .replace(/^#+\s*/gm, '')
-    .replace(/\*\*|`/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-  if (plain.length <= ORB_TEXT) return plain
-  const end = plain.slice(-ORB_TEXT)
-  return `…${end.slice(end.indexOf(' ') + 1)}`
 }
 
 /**

@@ -461,14 +461,6 @@ export const SidebarIcon = icon(
     {box(2.5, 4, 6.2, 16, 2.8)}
   </>
 )
-/** The chat folded into the agent orb over the browser. */
-export const OrbIcon = icon(
-  'orb',
-  <>
-    {box(2.5, 3.5, 19, 17, 4.5, true)}
-    {dot(8.2, 14.8, 3)}
-  </>
-)
 export const SettingsIcon = icon(
   'settings',
   <>

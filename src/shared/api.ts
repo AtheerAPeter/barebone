@@ -28,7 +28,6 @@ import type {
   GitChange,
   GitLog,
   GitStatus,
-  OrbState,
   Profile,
   Project,
   Prompt,
@@ -41,7 +40,7 @@ import type {
   Downloads,
   SpeechStop,
   SpokenAudio,
-  Rect,
+  PageRect,
   Skill,
   SkillScope,
   TelegramStatus,
@@ -155,18 +154,6 @@ export function makeApi(t: Transport) {
       keyHint: (): Promise<string | null> => invoke('exa:keyHint'),
       /** Save a key, or remove the saved one (null); returns the new hint. */
       setKey: (key: string | null): Promise<string | null> => invoke('exa:setKey', key)
-    },
-
-    /** The agent orb over the browser page, which stands in for the chat while it is folded away. */
-    orb: {
-      /** What the orb shows for the selected chat; null hides it. */
-      update: (state: OrbState | null): void => send('orb:state', state),
-      /** The user clicked the orb or a subtitle: the chat unfolds. */
-      onUnfold: (listener: () => void) => on('orb:unfold', listener),
-      /** How loud the microphone is, 0 to 1, while the user dictates with the chat folded. */
-      level: (level: number): void => send('orb:level', level),
-      /** Dictated text, into the orb's input, as the composer is out of sight. */
-      draft: (text: string): void => send('orb:draft', text)
     },
 
     /** What the app downloads when asked: the voices, the music model, ffmpeg (main/downloads.ts). */
@@ -439,7 +426,7 @@ export function makeApi(t: Transport) {
     onLimitsChanged: (listener: () => void) => on('limits:changed', listener),
 
     browser: {
-      setBounds: (rect: Rect | null): void => send('browser:setBounds', rect),
+      setBounds: (rect: PageRect | null): void => send('browser:setBounds', rect),
       /** Hide the page for a moment while the panel stays open, as during a resize drag. */
       setHidden: (hidden: boolean): void => send('browser:setHidden', hidden),
       /** A picture of the page the panel shows, as a data URL; null when it shows none. */

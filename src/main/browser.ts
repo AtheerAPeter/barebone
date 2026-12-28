@@ -21,7 +21,7 @@ import {
   type BrowserSize,
   type BrowserState,
   type PageViewport,
-  type Rect,
+  type PageRect,
   type SavedTabs
 } from '../shared/types'
 import { PageDriver } from './page-driver'
@@ -344,6 +344,8 @@ export class BuiltinBrowser {
   private panelBounds?: Electron.Rectangle
   /** Where pages are laid out: the panel, or where it was last while it is closed. */
   private pageArea: Electron.Rectangle = DEFAULT_BOUNDS
+  /** How round the panel's page is at its corners. */
+  private pageRadius = 0
   /** The panel is open but its page is out of sight for a moment, while the user resizes it. */
   private panelHidden = false
   private waitingForPanel: (() => void)[] = []
@@ -353,8 +355,6 @@ export class BuiltinBrowser {
   private size: BrowserSize = 'panel'
   /** Told when the user picks a size in the panel's menu, to keep it. */
   onSizePicked?: (size: BrowserSize) => void
-  /** Told where the panel's page is after every layout; undefined while none shows. */
-  onPageArea?: (area: Electron.Rectangle | undefined) => void
   /** Told when a chat's browser changed: its tabs, their pages, their sizes. */
   onChatChanged?: (chatId: string) => void
   /** Told what a search in the shown page found (see find): the match picked, and how many. */
@@ -879,6 +879,7 @@ export class BuiltinBrowser {
           tab === browser.active &&
           !this.panelHidden
         tab.view.setBounds(tab.shown ? bounds : parked(bounds, windowWidth))
+        tab.view.setBorderRadius(this.pageRadius)
         this.updateThrottling(chatId, tab)
         // A page at a set size is scaled anew as the panel changes size; one
         // not loaded yet gets its scale as it loads.
@@ -887,7 +888,6 @@ export class BuiltinBrowser {
       }
     }
     this.showDialog()
-    this.onPageArea?.(this.panelHidden ? undefined : this.panelBounds)
   }
 
   /**
@@ -943,7 +943,7 @@ export class BuiltinBrowser {
   }
 
   /** Called by the renderer with the panel's rect, or null when the panel is closed. */
-  setBounds(rect: Rect | null): void {
+  setBounds(rect: PageRect | null): void {
     if (!rect) {
       this.panelBounds = undefined
       this.panelHidden = false
@@ -961,6 +961,7 @@ export class BuiltinBrowser {
       height: Math.round(rect.height * zoom)
     }
     this.pageArea = this.panelBounds
+    this.pageRadius = Math.round(rect.radius * zoom)
     if (this.activeChat) this.browserFor(this.activeChat)
     this.layout()
     for (const resolve of this.waitingForPanel.splice(0)) resolve()

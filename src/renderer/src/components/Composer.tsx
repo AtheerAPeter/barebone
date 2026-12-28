@@ -38,7 +38,7 @@ import { LimitsMeter, LimitsWarning } from './LimitsMeter'
 import { sendKept, useUnsent } from '../lib/outbox'
 import { writePref } from '../lib/prefs'
 import { TALK_KEY } from '../lib/platform'
-import { useVoiceInput, type VoiceState } from '../lib/voice'
+import { useVoiceInput } from '../lib/voice'
 import {
   CloseIcon,
   FileIcon,
@@ -66,10 +66,6 @@ interface ComposerProps {
   /** Switch agents, starting with the given settings (e.g. the model picked with it). */
   onAgentChange: (agent: AgentId, settings: Record<string, string>) => void
   onOptionChange: (optionId: string, value: string) => Promise<void>
-  /** The chat is folded into the agent orb: dictation goes to the orb's input. */
-  folded: boolean
-  /** Voice input started, ended or is being written out, for the orb to show. */
-  onVoiceChange: (state: VoiceState) => void
   /**
    * Controls at the two ends of the settings row: on a phone through the
    * remote link, the top bar's buttons move here, within the thumb's reach.
@@ -176,8 +172,6 @@ export const Composer = memo(function Composer({
   projectPath,
   onAgentChange,
   onOptionChange,
-  folded,
-  onVoiceChange,
   leading,
   trailing,
   settingsSheet = false,
@@ -440,11 +434,10 @@ export const Composer = memo(function Composer({
 
   /**
    * Put dictated text at the caret, as if typed there, with a space on each
-   * side it needs one. With the chat folded away, it goes to the orb's input.
+   * side it needs one.
    * On a touch screen it does not open the keyboard: the text is ready to send.
    */
   function insertSpoken(spoken: string): void {
-    if (folded) return window.api.orb.draft(spoken)
     const before = text.slice(0, caret)
     const after = text.slice(caret)
     const inserted =
@@ -460,7 +453,6 @@ export const Composer = memo(function Composer({
     })
   }
   const voice = useVoiceInput(insertSpoken)
-  useEffect(() => onVoiceChange(voice.state), [onVoiceChange, voice.state])
 
   /**
    * Set once the text wraps, until it is emptied: in a narrow chat it then
@@ -515,13 +507,6 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     if (voice.state === 'recording') void window.api.speech.stop()
   }, [voice.state])
-  // The orb shows how loud the microphone is while the chat is folded.
-  const { level } = voice
-  useEffect(() => {
-    if (!folded || voice.state !== 'recording') return
-    const timer = setInterval(() => window.api.orb.level(level.current), LEVEL_MS)
-    return () => clearInterval(timer)
-  }, [folded, voice.state, level])
 
   useImperativeHandle(ref, () => ({
     send(prompt) {
@@ -1013,8 +998,6 @@ export const Composer = memo(function Composer({
   )
 })
 
-/** How often the orb is told the microphone's level while dictating. */
-const LEVEL_MS = 50
 /** Image files the composer shows a thumbnail of; the types agents accept as images. */
 const IMAGE_FILE = /\.(png|jpe?g|gif|webp)$/i
 
