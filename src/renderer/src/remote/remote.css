@@ -355,7 +355,7 @@ html.remote .remote-browser.wide .rb-notice {
   background: var(--menu);
   box-shadow: var(--menu-shadow);
   border-radius: var(--radius-lg);
-  animation: appear var(--move) var(--ease) both;
+  animation: appear var(--move) var(--ease) backwards;
 }
 
 .rb-bottom,
@@ -597,7 +597,7 @@ html.remote .remote-browser.wide .rb-notice {
     z-index: 49;
     inset: 0;
     background: rgba(0, 0, 0, 0.28);
-    animation: appear var(--move) var(--ease) both;
+    animation: appear var(--move) var(--ease) backwards;
   }
 
   /* The code panel is a sheet over everything, closed with its own button. */
@@ -1132,53 +1132,27 @@ html.remote .remote-browser.wide .rb-notice {
     font-size: 14px;
   }
 
-  /*
-   * The prompts over the composer look slim and are still 44px to the finger:
-   * a clear border makes up the rest of each.
-   */
-  html.remote .pinned-prompts {
-    gap: 0;
-    margin-bottom: 0;
-  }
-
-  html.remote .pinned-prompts-list {
-    padding-block: 0;
-  }
-
-  html.remote .btn.pinned-prompt {
-    min-width: 44px;
-    height: 44px;
-    padding: 0 12px;
-    border: solid transparent;
-    border-width: 8px 0;
-    /* The border takes 8px off the corners' height only: this leaves the 28px pill round 14px ones. */
-    border-radius: 14px / 22px;
-    background-clip: padding-box;
-    font-size: 13.5px;
-  }
-
-  html.remote .btn.pinned-prompt.editing {
-    padding: 0 0 0 12px;
-  }
-
-  html.remote .pinned-prompt.editing > button {
-    min-width: 44px;
-    height: 44px;
-    margin-block: -8px;
-  }
-
-  html.remote .pinned-prompt.editing > .pinned-prompt-remove {
-    width: 44px;
-  }
-
-  /* No padding: a phone's .btn padding would leave the icon no room, off its center. */
-  html.remote .btn.prompt-circle {
+  /* The prompts behind the bookmark, tall enough for a thumb. */
+  html.remote .prompts-button {
     width: 44px;
     height: 44px;
-    padding: 0;
-    border: 8px solid transparent;
-    border-radius: 50%;
+    margin: 0;
+    border: 4px solid transparent;
     background-clip: padding-box;
+  }
+
+  html.remote .prompts-menu {
+    border-radius: 24px;
+  }
+
+  html.remote .prompt-row {
+    height: 44px;
+    font-size: 16px;
+    border-radius: 18px;
+  }
+
+  html.remote .prompt-remove {
+    width: 44px;
   }
 
   /* The composer: 44px pills, the least Apple asks of anything tapped. */

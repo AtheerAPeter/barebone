@@ -1,13 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState
-} from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AGENTS,
   autoModeOn,
@@ -18,6 +9,7 @@ import {
   type AgentStatus,
   type Chat,
   type ChatPermissions,
+  type Prompt,
   type Skill,
   type Attachment
 } from '../../../shared/types'
@@ -34,6 +26,7 @@ import { addPrompt } from '../../../shared/prompt-history'
 import { getCachedHistory, setCachedHistory } from '../lib/chat-cache'
 import { LevelMeter } from './LevelMeter'
 import { Live } from './Live'
+import { PromptsMenu } from './PromptsMenu'
 import { LimitsMeter, LimitsWarning } from './LimitsMeter'
 import { sendKept, useUnsent } from '../lib/outbox'
 import { writePref } from '../lib/prefs'
@@ -77,7 +70,8 @@ interface ComposerProps {
    * one button in the settings row, in a sheet from the bottom: a phone's.
    */
   settingsSheet?: boolean
-  ref?: React.Ref<ComposerHandle>
+  /** The user's prompts, behind the bookmark. */
+  prompts: Prompt[]
 }
 
 /** A file being uploaded to the Mac. */
@@ -85,12 +79,6 @@ interface Upload {
   id: string
   name: string
   stopper: AbortController
-}
-
-/** What the composer lets ChatView do to it. */
-export interface ComposerHandle {
-  /** Send one of the prompts above the composer as Enter would; what is typed stays. */
-  send: (prompt: string) => void
 }
 
 /** How much the agent may do without asking, per chat. */
@@ -175,7 +163,7 @@ export const Composer = memo(function Composer({
   leading,
   trailing,
   settingsSheet = false,
-  ref
+  prompts
 }: ComposerProps): React.JSX.Element {
   // ChatView is keyed by chat, so each chat's composer starts from its saved draft.
   const [text, setText] = useState(chat.draft ?? '')
@@ -415,33 +403,37 @@ export const Composer = memo(function Composer({
     }
   }
 
-  /** Send what is written. `queued`: to a working chat, it follows the turn instead of steering it. */
-  function submit(queued = false): void {
-    if (!canSend) return
+  function deliver(message: string, attached: Attachment[], queued: boolean): void {
     // Through the remote link the connection can be gone without a sign: the message is kept
     // until the Mac has it.
-    if (window.api.remote) sendKept(chat.id, text.trim(), attachments, queued)
-    else window.api.send(chat.id, text.trim(), attachments, queued)
+    if (window.api.remote) sendKept(chat.id, message.trim(), attached, queued)
+    else window.api.send(chat.id, message.trim(), attached, queued)
     setHistory((current) => {
-      const next = addPrompt(current, text)
+      const next = addPrompt(current, message)
       setCachedHistory(chat.projectId, next)
       return next
     })
+  }
+
+  /** Send what is written. `queued`: to a working chat, it follows the turn instead of steering it. */
+  function submit(queued = false): void {
+    if (!canSend) return
+    deliver(text, attachments, queued)
     setText('')
     setAttachments([])
     setCaret(0)
   }
 
   /**
-   * Put dictated text at the caret, as if typed there, with a space on each
-   * side it needs one.
+   * Put dictated text or a prompt at the caret, as if typed there, with a space
+   * on each side it needs one.
    * On a touch screen it does not open the keyboard: the text is ready to send.
    */
-  function insertSpoken(spoken: string): void {
+  function insertText(added: string): void {
     const before = text.slice(0, caret)
     const after = text.slice(caret)
     const inserted =
-      (before && !/\s$/.test(before) ? ' ' : '') + spoken + (after && !/^\s/.test(after) ? ' ' : '')
+      (before && !/\s$/.test(before) ? ' ' : '') + added + (after && !/^\s/.test(after) ? ' ' : '')
     const position = before.length + inserted.length
     setText(before + inserted + after)
     setCaret(position)
@@ -452,7 +444,7 @@ export const Composer = memo(function Composer({
       el.setSelectionRange(position, position)
     })
   }
-  const voice = useVoiceInput(insertSpoken)
+  const voice = useVoiceInput(insertText)
 
   /**
    * Set once the text wraps, until it is emptied: in a narrow chat it then
@@ -470,11 +462,14 @@ export const Composer = memo(function Composer({
     if (!el) return
     const shown = suggestionRef.current
     el.style.height = 'auto'
+    // Without the scrollbar one line gets, whose width would have the text wrap sooner.
+    el.style.overflow = 'hidden'
     if (shown) shown.style.height = 'auto'
     // At its automatic height the textarea is one line tall (rows).
     if (el.scrollHeight > el.offsetHeight) setWrapped(true)
     const content = Math.max(el.scrollHeight, shown?.scrollHeight ?? 0)
     el.style.height = ''
+    el.style.overflow = ''
     if (shown) shown.style.height = ''
     composerRef.current?.style.setProperty('--text-height', `${Math.min(content, 240)}px`)
     if (shown) shown.scrollTop = el.scrollTop
@@ -507,18 +502,6 @@ export const Composer = memo(function Composer({
   useEffect(() => {
     if (voice.state === 'recording') void window.api.speech.stop()
   }, [voice.state])
-
-  useImperativeHandle(ref, () => ({
-    send(prompt) {
-      if (status?.available === false) return
-      window.api.send(chat.id, prompt, [], false)
-      setHistory((current) => {
-        const next = addPrompt(current, prompt)
-        setCachedHistory(chat.projectId, next)
-        return next
-      })
-    }
-  }))
 
   /** Take a waiting message back into the composer, before what is typed there, to edit it. */
   async function editWaiting(id: string): Promise<void> {
@@ -742,6 +725,14 @@ export const Composer = memo(function Composer({
             />
           )}
         </div>
+        <PromptsMenu
+          prompts={prompts}
+          onPick={insertText}
+          // As Enter would; what is typed stays.
+          onSend={(prompt) => {
+            if (status?.available !== false) deliver(prompt, [], false)
+          }}
+        />
         <div className="composer-field">
           {attaching && (
             <div className="composer-header">

@@ -264,14 +264,14 @@ export const BookIcon = icon(
     )}
   </>
 )
-export const BookmarkPlusIcon = icon(
-  'bookmark-plus',
+export const BookmarkIcon = icon(
+  'bookmark',
   <>
     {shape(
       'M8 2.5h8a3.2 3.2 0 0 1 3.2 3.2v14.4a1.3 1.3 0 0 1-2 1.1L12 17.9l-5.2 3.3a1.3 1.3 0 0 1-2-1.1V5.7A3.2 3.2 0 0 1 8 2.5z',
       true
     )}
-    {line('M12 6.6v7M8.5 10.1h7', 2.5)}
+    {line('M8.8 7.6h6.4M8.8 11.8h3.6', 2.4)}
   </>
 )
 export const TerminalIcon = icon(

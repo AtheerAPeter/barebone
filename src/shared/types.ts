@@ -591,14 +591,14 @@ export interface AppState {
   browserSize?: BrowserSize
   /** True when the user turned their custom look off (View → Custom Look); on when missing. */
   customLookOff?: boolean
-  /** The prompts above the composer, a click sends one; the defaults when missing (main/store). */
+  /** The prompts in the composer (PromptsMenu.tsx); the defaults when missing (main/store). */
   prompts?: Prompt[]
 }
 
-/** A prompt kept above the composer, to send again with a click. */
+/** A prompt kept in the composer, to send again. */
 export interface Prompt {
   id: string
-  /** What its button says. */
+  /** What the menu calls it. */
   name: string
   text: string
 }
@@ -863,7 +863,7 @@ export type ChatItem =
       /** A subagent that can be stopped on its own while it works (Claude Code's). */
       cancellable?: boolean
       /**
-       * Set by the remote link (shared/chat-page.ts) on a call whose title, arguments
+       * Set on its way to a window or page (shared/chat-page.ts) on a call whose title, arguments
        * or output were shortened: the whole call is asked for once it is opened.
        */
       cut?: boolean

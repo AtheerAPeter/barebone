@@ -154,11 +154,13 @@ export class ReplyStream {
     if (this.head > 0) this.paint(this.updated)
     this.last = this.updated
     this.frame = requestAnimationFrame(this.step)
+    this.markWriting(true)
   }
 
   stop(): void {
     cancelAnimationFrame(this.frame)
     this.frame = 0
+    this.markWriting(false)
     this.clearFade()
   }
 
@@ -185,6 +187,17 @@ export class ReplyStream {
     }
     this.frame = 0
     if (!this.live) this.finish()
+    // Once this frame is laid out, with the whole text in it.
+    requestAnimationFrame(() => {
+      if (!this.frame) this.markWriting(false)
+    })
+  }
+
+  /** What is being written is laid out also out of sight, as it still grows (styles.css). */
+  private markWriting(writing: boolean): void {
+    for (const part of ['.block', '.turn']) {
+      this.el.closest(part)?.toggleAttribute('data-writing', writing)
+    }
   }
 
   /** Put the text in the page as far as it goes now; true while a last word is held back. */
@@ -208,6 +221,7 @@ export class ReplyStream {
       this.live || !complete ? lexUnfinished(source) : marked.lexer(source, { gfm: true })
     while (this.el.childNodes.length > this.keptNodes) this.el.lastChild!.remove()
     const final = tokens.findLastIndex((token) => token.type !== 'space')
+    const wasKept = this.keptNodes
     tokens.forEach((token, index) => {
       if (index <= final) this.el.append(this.render(token))
       // Only the last block can still change: the ones before it stay as they are.
@@ -217,7 +231,8 @@ export class ReplyStream {
       }
     })
     // Code is colored once its block is whole.
-    for (const child of Array.from(this.el.childNodes).slice(0, this.keptNodes)) {
+    for (let i = wasKept; i < this.keptNodes; i++) {
+      const child = this.el.childNodes[i]
       if (child instanceof HTMLElement) colorCodeBlocks(child)
     }
     return waiting

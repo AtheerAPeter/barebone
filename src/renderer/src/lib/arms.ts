@@ -54,6 +54,7 @@ class Arms {
   private frame = 0
   private last = 0
   private until = 0
+  private drawn = ''
 
   constructor(
     private readonly box: HTMLElement,
@@ -104,10 +105,13 @@ class Arms {
 
   private draw(): void {
     const { width, height } = this.box.getBoundingClientRect()
-    this.path.setAttribute(
-      'd',
-      this.arms.map(({ held, out }) => this.kind.outline(held, out, width, height)).join('')
-    )
+    const outline = this.arms
+      .map(({ held, out }) => this.kind.outline(held, out, width, height))
+      .join('')
+    // Setting even the same outline has the window drawn again.
+    if (outline === this.drawn) return
+    this.drawn = outline
+    this.path.setAttribute('d', outline)
   }
 }
 

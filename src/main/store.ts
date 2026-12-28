@@ -112,9 +112,10 @@ function writeJsonSync(path: string, value: unknown): void {
 
 /**
  * Asynchronous atomic write serialized per path so streaming saves never block
- * the Electron main thread with synchronous fsyncs.
+ * the Electron main thread with synchronous fsyncs. The parts are written one
+ * after another.
  */
-function enqueueWriteAsync(path: string, json: string): void {
+function enqueueWriteAsync(path: string, parts: (string | Buffer)[]): void {
   const gen = nextGen(path)
   inflightPaths.add(path)
   const prev = writeQueue.get(path) ?? Promise.resolve()
@@ -126,7 +127,7 @@ function enqueueWriteAsync(path: string, json: string): void {
       let fh: Awaited<ReturnType<typeof open>> | undefined
       try {
         fh = await open(tmp, 'w')
-        await fh.writeFile(json)
+        for (const part of parts) await fh.writeFile(part)
         await fh.sync()
       } finally {
         await fh?.close().catch(() => undefined)
@@ -204,7 +205,7 @@ function ensureState(): AppState {
     migrated = true
   }
 
-  // The prompts above the composer start with Resume. Seeded once: deleting it leaves the list empty.
+  // The prompts in the composer start with Resume. Seeded once: deleting it leaves the list empty.
   loaded.prompts ??= [{ id: 'resume', name: 'Resume', text: 'Continue where you left off.' }]
 
   if (migrated) writeJsonSync(statePath, loaded)
@@ -286,17 +287,65 @@ function flushAsync(): void {
   flushTimer = undefined
   if (stateDirty && cachedState) {
     stateDirty = false
-    enqueueWriteAsync(statePath, JSON.stringify(cachedState))
+    enqueueWriteAsync(statePath, [JSON.stringify(cachedState)])
   }
   if (dirtyChats.size > 0) {
-    const batch = [...dirtyChats]
-    dirtyChats.clear()
-    for (const chatId of batch) {
+    const now = Date.now()
+    const running = runningChats()
+    for (const chatId of [...dirtyChats]) {
+      if (running.has(chatId) && now < (nextSave.get(chatId) ?? 0)) continue
+      dirtyChats.delete(chatId)
       const items = messages.get(chatId)
-      if (items) enqueueWriteAsync(join(chatsDir, `${chatId}.json`), JSON.stringify(items))
+      if (!items) continue
+      const parts = chatJson(chatId, items)
+      enqueueWriteAsync(chatFile(chatId), parts)
+      const size = parts.reduce((sum, part) => sum + part.length, 0)
+      nextSave.set(chatId, now + Math.min(SAVE_PAUSE_MAX_MS, size / SAVE_BYTES_PER_MS))
     }
+    if (dirtyChats.size > 0) scheduleFlush()
     evictColdMessages()
   }
+}
+
+/** Items to a part of a chat's file (chatJson). */
+const PART_ITEMS = 100
+/** A chat's file is written whole, so a long one is saved less often during a turn: this much of it a millisecond, */
+const SAVE_BYTES_PER_MS = 5000
+/** and at least this often. */
+const SAVE_PAUSE_MAX_MS = 10_000
+const nextSave = new Map<string, number>()
+
+/** The parts a chat's file was last made of, for the ones still the same to be written again as they are. */
+const savedParts = new Map<string, { items: ChatItem[]; json: Buffer }[]>()
+
+/**
+ * A chat as its file has it, in parts. Making the JSON of a long chat holds up
+ * the whole app, typing included, and nearly all of it is as it was at the last
+ * save. An item is never changed, only replaced (upsertItem), so a part with
+ * the same items is the same.
+ */
+function chatJson(chatId: string, items: ChatItem[]): Buffer[] {
+  const before = savedParts.get(chatId)
+  const parts: { items: ChatItem[]; json: Buffer }[] = []
+  for (let start = 0; start < items.length; start += PART_ITEMS) {
+    const part = items.slice(start, start + PART_ITEMS)
+    const known = before?.[parts.length]
+    if (known?.items.length === part.length && part.every((item, i) => item === known.items[i])) {
+      parts.push(known)
+      continue
+    }
+    const json = JSON.stringify(part).slice(1, -1)
+    parts.push({ items: part, json: Buffer.from(start === 0 ? json : `,${json}`) })
+  }
+  savedParts.set(chatId, parts)
+  return [Buffer.from('['), ...parts.map((part) => part.json), Buffer.from(']')]
+}
+
+/** Let go of a chat's messages; they are read from its file when next asked for. */
+function dropMessages(chatId: string): void {
+  messages.delete(chatId)
+  savedParts.delete(chatId)
+  nextSave.delete(chatId)
 }
 
 /** Synchronous flush called on before-quit: ensures all pending and in-flight writes land on disk. */
@@ -316,6 +365,8 @@ export function flush(): void {
     }
   }
   dirtyChats.clear()
+  // What turns still ending add after this is saved as soon as it comes.
+  nextSave.clear()
   for (const chatId of toWrite) {
     const items = messages.get(chatId)
     if (items) writeJsonSync(join(chatsDir, `${chatId}.json`), items)
@@ -328,14 +379,18 @@ function touchMessages(chatId: string, items: ChatItem[]): void {
   evictColdMessages()
 }
 
+function runningChats(): Set<string> {
+  return new Set(cachedState?.chats.filter((c) => c.running).map((c) => c.id) ?? [])
+}
+
 function evictColdMessages(): void {
   if (messages.size <= MAX_CACHED_CHATS) return
-  const running = new Set(cachedState?.chats.filter((c) => c.running).map((c) => c.id) ?? [])
+  const running = runningChats()
   for (const chatId of messages.keys()) {
     if (messages.size <= MAX_CACHED_CHATS) break
     if (dirtyChats.has(chatId) || running.has(chatId)) continue
-    if (inflightPaths.has(join(chatsDir, `${chatId}.json`))) continue
-    messages.delete(chatId)
+    if (inflightPaths.has(chatFile(chatId))) continue
+    dropMessages(chatId)
   }
 }
 
@@ -385,7 +440,7 @@ export function setInstructions(text: string): void {
   markStateDirty()
 }
 
-/** Add a prompt above the composer, or change the one with its id. Returns its id. */
+/** Add a prompt to the composer's, or change the one with its id. Returns its id. */
 export function savePrompt(prompt: Omit<Prompt, 'id'> & { id?: string }): string {
   const state = ensureState()
   const name = prompt.name.trim()
@@ -595,7 +650,7 @@ export function removeChat(chatId: string): void {
   // Its prompts go with it: the history is built again when next asked for.
   if (chat) promptHistories.delete(chat.projectId)
   state.chats = state.chats.filter((c) => c.id !== chatId)
-  messages.delete(chatId)
+  dropMessages(chatId)
   loadingMessages.delete(chatId)
   dirtyChats.delete(chatId)
   const file = join(chatsDir, `${chatId}.json`)
@@ -681,7 +736,7 @@ export async function getMessagesAsync(chatId: string): Promise<ChatItem[]> {
   return pending
 }
 
-/** Insert or replace an item by id. Returns the stored item. */
+/** Insert or replace an item by id. Returns the stored item, which is not to be changed (chatJson). */
 export function upsertItem(chatId: string, item: ChatItem): ChatItem {
   const items = getMessages(chatId)
   let index = -1

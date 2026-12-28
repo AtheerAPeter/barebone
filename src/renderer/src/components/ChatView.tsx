@@ -45,8 +45,7 @@ import { BotAvatar } from './BotAvatar'
 import { BotsContext } from '../lib/bots'
 import { ChatImages } from '../lib/chat-images'
 import { elapsed } from '../lib/time'
-import { Composer, type ComposerHandle } from './Composer'
-import { PinnedPrompts } from './PinnedPrompts'
+import { Composer } from './Composer'
 import { Collapse } from './Collapse'
 import { Thumbnails } from './Thumbnails'
 import { AgentRow, DiffCount, ToolGroup } from './ToolActivity'
@@ -90,7 +89,7 @@ interface ChatViewProps {
   composerTrailing?: React.ReactNode
   /** The chat's settings behind one button, in a sheet (Composer). */
   composerSettingsSheet?: boolean
-  /** The user's prompts, above the composer. */
+  /** The user's prompts, in the composer. */
   prompts: Prompt[]
 }
 
@@ -107,7 +106,6 @@ export function ChatView({
   composerSettingsSheet,
   prompts
 }: ChatViewProps): React.JSX.Element {
-  const composerRef = useRef<ComposerHandle>(null)
   const initialItems = getCachedItems(chat.id)
   const initialSession = getCachedSession(chat.id, chat.agent)
   const initialSkills = getCachedSkills(projectPath)
@@ -142,7 +140,6 @@ export function ChatView({
       ),
     [items]
   )
-  const sendPinnedPrompt = useCallback((text: string) => composerRef.current?.send(text), [])
   const bot = useContext(BotsContext).projects.find(
     (p) => p.id === chat.projectId && p.bot && !chat.startedBy
   )
@@ -219,6 +216,17 @@ export function ChatView({
       offReconnected()
     }
   }, [chat.id])
+
+  // Turns out of sight are skipped once they have all been laid out, so that each
+  // keeps its real height and the chat does not move as they come into view.
+  const [measured, setMeasured] = useState(false)
+  useEffect(() => {
+    if (!loaded || hidden) return
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setMeasured(true))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [loaded, hidden])
 
   const firstId = items[0]?.id
   const loadEarlier = useCallback(async (): Promise<void> => {
@@ -369,7 +377,7 @@ export function ChatView({
         }}
       >
         <ChatImages.Provider value={images}>
-          <div className="chat-items">
+          <div className={measured ? 'chat-items measured' : 'chat-items'}>
             {!loaded && (
               // The chat's place is held while its messages come, so the screen is never bare.
               <div className="chat-loading" aria-hidden>
@@ -430,7 +438,6 @@ export function ChatView({
             <PullIcon width={18} height={18} />
           </button>
         )}
-        <PinnedPrompts prompts={prompts} onSend={sendPinnedPrompt} />
         {chat.background && <BackgroundStrip chatId={chat.id} background={chat.background} />}
         {chat.running && waitsForClick && onOpenBrowser && (
           <div className="background-strip">
@@ -447,7 +454,6 @@ export function ChatView({
           <TodoStrip entries={plan.entries} />
         )}
         <Composer
-          ref={composerRef}
           chat={chat}
           statuses={statuses}
           options={options}
@@ -460,6 +466,7 @@ export function ChatView({
           leading={composerLeading}
           trailing={composerTrailing}
           settingsSheet={composerSettingsSheet}
+          prompts={prompts}
         />
       </div>
     </div>
@@ -469,13 +476,11 @@ export function ChatView({
 /** The items with new ones added at the end and changed ones in their place. */
 function withItems(items: ChatItem[], updates: Iterable<ChatItem>): ChatItem[] {
   const next = items.slice()
-  const index = new Map(next.map((item, i) => [item.id, i]))
   for (const item of updates) {
-    const at = index.get(item.id)
-    if (at === undefined) {
-      index.set(item.id, next.length)
-      next.push(item)
-    } else next[at] = item
+    // What changes is nearly always at the end.
+    const at = next.findLastIndex((other) => other.id === item.id)
+    if (at === -1) next.push(item)
+    else next[at] = item
   }
   return next
 }
@@ -656,6 +661,8 @@ const TurnView = memo(function TurnView({
   /** Items there when the chat opened; only ones that arrive after animate in. */
   loaded?: Set<string>
 }): React.JSX.Element {
+  // What a turn ends with rises in when it ends here, and is just there in one that had ended.
+  const [ended] = useState(() => !working && (loaded?.has(turn.id) ?? true))
   const work = useMemo(() => toBlocks(turn.work), [turn.work])
   const answer = useMemo(() => toBlocks(turn.answer), [turn.answer])
   const edits = useMemo(() => turn.work.filter(isEdit), [turn.work])
@@ -668,9 +675,9 @@ const TurnView = memo(function TurnView({
     [turn.answer]
   )
   return (
-    <>
+    <div className={live ? 'turn live' : 'turn'}>
       {turn.user && (
-        <BlockFrame id={turn.user.id} loaded={loaded}>
+        <BlockFrame enters={isNew(turn.user.id, loaded)}>
           <Item item={turn.user} chatId={chatId} live={false} />
         </BlockFrame>
       )}
@@ -684,7 +691,7 @@ const TurnView = memo(function TurnView({
         />
       ))}
       {work.length > 0 && !working && turn.user?.workedMs !== undefined && (
-        <BlockFrame id={`${turn.id}:worked`} loaded={loaded}>
+        <BlockFrame enters={!ended}>
           <WorkedFor ms={turn.user.workedMs} />
         </BlockFrame>
       )}
@@ -698,21 +705,21 @@ const TurnView = memo(function TurnView({
         />
       ))}
       {!live && edits.some((edit) => editedLines(edit) > 0) && (
-        <BlockFrame id={`${turn.id}:edits`} loaded={loaded}>
+        <BlockFrame enters={!ended}>
           <EditsCard edits={edits} chatId={chatId} projectPath={projectPath} />
         </BlockFrame>
       )}
       {bots.map((projectId) => (
-        <BlockFrame key={projectId} id={`${turn.id}:bot:${projectId}`} loaded={loaded}>
+        <BlockFrame key={projectId} enters={!ended}>
           <BotCard projectId={projectId} />
         </BlockFrame>
       ))}
       {!live && answerText && (
-        <BlockFrame id={`${turn.id}:actions`} loaded={loaded}>
+        <BlockFrame enters={!ended}>
           <AnswerActions text={answerText} />
         </BlockFrame>
       )}
-    </>
+    </div>
   )
 })
 
@@ -753,17 +760,18 @@ const AnswerActions = memo(function AnswerActions({ text }: { text: string }): R
 
 const blockId = (block: Block): string => (block.kind === 'tools' ? block.id : block.item.id)
 
+/** Whether an item came while the chat was open. */
+const isNew = (id: string, loaded?: Set<string>): boolean => loaded !== undefined && !loaded.has(id)
+
 /** A block of the chat; ones that arrive while it is open rise in. */
 function BlockFrame({
-  id,
-  loaded,
+  enters,
   children
 }: {
-  id: string
-  loaded?: Set<string>
+  enters: boolean
   children: React.ReactNode
 }): React.JSX.Element {
-  return <div className={loaded && !loaded.has(id) ? 'block enter' : 'block'}>{children}</div>
+  return <div className={enters ? 'block enter' : 'block'}>{children}</div>
 }
 
 const BlockView = memo(function BlockView({
@@ -778,18 +786,13 @@ const BlockView = memo(function BlockView({
   loaded?: Set<string>
 }): React.JSX.Element {
   return (
-    <BlockFrame id={blockId(block)} loaded={loaded}>
+    <BlockFrame enters={isNew(blockId(block), loaded)}>
       {block.kind === 'tools' ? (
         <ToolGroup tools={block.tools} chatId={chatId} />
       ) : block.kind === 'agent' ? (
         <AgentRow item={block.item} steps={block.steps} chatId={chatId} />
       ) : (
-        <Item
-          item={block.item}
-          chatId={chatId}
-          live={live}
-          fresh={loaded !== undefined && !loaded.has(block.item.id)}
-        />
+        <Item item={block.item} chatId={chatId} live={live} fresh={isNew(block.item.id, loaded)} />
       )}
     </BlockFrame>
   )

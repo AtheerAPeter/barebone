@@ -35,6 +35,7 @@ import type {
   Downloads
 } from '../shared/types'
 import { PREVIEW_SCHEME } from '../shared/chat-html'
+import { slimItem } from '../shared/chat-page'
 import { handlePreviewRequests, previewScheme } from './chat-html'
 import { BOT_SCHEME, ownBrowser, ownBrowserProfile, REMOTE_BOTS } from '../shared/types'
 import * as store from './store'
@@ -145,6 +146,10 @@ const QUIT_DEADLINE = 5000
  */
 function send(channel: string, ...args: unknown[]): boolean {
   remote.event(channel, args)
+  return sendToWindow(channel, ...args)
+}
+
+function sendToWindow(channel: string, ...args: unknown[]): boolean {
   // Nothing to tell before the window exists; it asks for the state it shows when it loads.
   if (!mainWindow || mainWindow.isDestroyed()) return false
   mainWindow.webContents.send(channel, ...args)
@@ -214,7 +219,8 @@ const streamCoalesce = new Map<
 >()
 
 function emitItemNow(chatId: string, item: ChatItem): void {
-  send('chat:item', chatId, item)
+  remote.event('chat:item', [chatId, item])
+  sendToWindow('chat:item', chatId, slimItem(item))
   telegram.item(chatId, item)
 }
 
@@ -1204,7 +1210,10 @@ function registerIpc(browser: BuiltinBrowser): void {
     store.updateChat(chatId, { pinned: pinned || undefined })
     stateChanged()
   })
-  handle('chat:messages', (chatId: string) => store.getMessagesAsync(chatId))
+  // Without what shows only once a call is opened (chat:tool): in a long chat that is nearly all of it.
+  handle('chat:messages', async (chatId: string) =>
+    (await store.getMessagesAsync(chatId)).map(slimItem)
+  )
   handle('chat:tool', async (chatId: string, itemId: string) =>
     (await store.getMessagesAsync(chatId)).findLast((i) => i.id === itemId && i.kind === 'tool')
   )
