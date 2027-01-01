@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { nativeImage, type WebContents } from 'electron'
 import type { PageViewport } from '../shared/types'
+import { cursorFunction, removeCursor, type CursorMove } from './page-cursor'
 import {
   overlayFunction,
   type OverlayCommand,
@@ -39,6 +40,21 @@ const SIGNAL_SIZE = 64
 const CAST_RETRY_MS = 1000
 /** How long an element may take to become ready for an action. */
 const ACTION_TIMEOUT = 5_000
+/** How long an element named for an action may take to show up, and how often it is looked for. */
+const NAMED_TIMEOUT = 3_000
+const NAMED_RETRY_MS = 200
+/** A page that has not changed for this long is done with what an action did to it. */
+const QUIET_MS = 100
+/** One that never stops changing (an animation, a clock) is not waited for longer than this. */
+const RESTLESS_MS = 500
+/** How long the requests an action made may take before the page is read without their answers. */
+const ANSWERS_TIMEOUT = 1_500
+/** How long a page may take to load before it is read as it is. */
+const LOAD_TIMEOUT = 10_000
+/** Requests that change what a page says; images, fonts and pings do not. */
+const CONTENT_REQUESTS = new Set(['Document', 'Script', 'Stylesheet', 'Fetch', 'XHR'])
+/** How long a picture of the page waits for its images and fonts. */
+const PICTURE_WAIT_MS = 1_500
 /** How long a snapshot may spend reading iframes. */
 const FRAMES_TIMEOUT = 2_000
 /** Longest snapshot returned, in characters, so one page cannot flood the model. */
@@ -153,6 +169,63 @@ function loadInjectScript(): Promise<string> {
 const FIND = `const injected = globalThis.${INJECTED};
   const element = injected.querySelectorAll(injected.parseSelector('aria-ref=' + ref), document)[0];`
 
+/**
+ * Wait until the document has not changed for `quiet` milliseconds, or at most
+ * `limit`; without `quiet`, until it changes at all.
+ */
+const WATCH = `function (quiet, limit) {
+  return new Promise((resolve) => {
+    let timer;
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(end);
+      resolve();
+    };
+    const wait = () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, quiet);
+    };
+    const observer = new MutationObserver(quiet ? wait : done);
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    const end = setTimeout(done, limit);
+    if (quiet) wait();
+  });
+}`
+
+/**
+ * Before a picture of the page: the agent's cursor goes, and the fonts and the
+ * images in view get up to `limit` milliseconds to arrive. What changed is
+ * drawn when it returns.
+ */
+const BEFORE_PICTURE = `async function (limit) {
+  ${removeCursor(INJECTED)}
+  const inView = (image) => {
+    const rect = image.getBoundingClientRect();
+    return rect.width > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth;
+  };
+  const late = [...document.images].filter((image) => !image.complete && inView(image));
+  const fonts = document.fonts.status === 'loading';
+  if (late.length || fonts) {
+    const arrived = late.map((image) => new Promise((resolve) => {
+      image.addEventListener('load', resolve, { once: true });
+      image.addEventListener('error', resolve, { once: true });
+    }));
+    await Promise.race([
+      Promise.all([document.fonts.ready, ...arrived]),
+      new Promise((resolve) => setTimeout(resolve, limit))
+    ]);
+  }
+  if (!cursor && !late.length && !fonts) return;
+  // Two frames: the first draws the change, the second comes once it is shown.
+  for (let i = 0; i < 2; i++) {
+    await new Promise((resolve) => {
+      requestAnimationFrame(resolve);
+      setTimeout(resolve, 100);
+    });
+  }
+}`
+
 /** Checks Playwright element states, in order; returns the first that fails. */
 const FAILED_STATE = `const failedState = (states) => {
     for (const state of states) {
@@ -214,6 +287,54 @@ const LOCATE = `function (ref) {
   return { was, matches };
 }`
 
+/**
+ * The elements a name means, for an action of a kind: those the snapshot gives
+ * exactly that name, else those whose text is exactly that (a clickable div
+ * has no name), whatever the letter case. What the action is for comes before
+ * what only shows the name, and the element inside before the one around it.
+ * With none, `near` is what has the name in a longer one.
+ */
+const NAMED = `function (name, role, action, refPrefix) {
+  const injected = globalThis.${INJECTED};
+  const root = document.body || document.documentElement;
+  if (!root) return { found: [], near: [], iframes: 0 };
+  const { iframeRefs } = injected.incrementalAriaSnapshot(root, { mode: 'ai', refPrefix });
+  ${REMEMBER_REFS}
+  const tidy = (text) => (text || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+  const wanted = tidy(name);
+  const FIELDS = ['textbox', 'searchbox', 'combobox', 'spinbutton'];
+  const CONTROLS = ['button', 'link', 'checkbox', 'radio', 'switch', 'tab', 'menuitem', 'menuitemcheckbox',
+    'menuitemradio', 'option', 'treeitem', 'slider', 'listbox', ...FIELDS];
+  const fits = ([, element]) => {
+    const role = element._ariaRef.role;
+    if (action === 'type') return FIELDS.includes(role) || element.isContentEditable;
+    if (action === 'select') return role === 'combobox' || role === 'listbox';
+    return CONTROLS.includes(role) || getComputedStyle(element).cursor === 'pointer';
+  };
+  const all = [...injected._lastAriaSnapshotForQuery.elements].filter(
+    ([, element]) => element._ariaRef && (!role || element._ariaRef.role === role)
+  );
+  const named = all.filter(([, element]) => tidy(element._ariaRef.name) === wanted);
+  const shows = () => all.filter(([, element]) =>
+    element.textContent.length < wanted.length + 200 && tidy(element.innerText) === wanted);
+  const innermost = (list) => list.filter(
+    ([, element]) => !list.some(([, other]) => other !== element && element.contains(other))
+  );
+  let found = named.filter(fits);
+  if (!found.length) {
+    const showing = shows();
+    found = showing.filter(fits);
+    // Only an action that works on any element falls back to what merely shows the name.
+    if (!found.length && action !== 'type' && action !== 'select') found = named.length ? named : showing;
+  }
+  const described = ([ref, element]) => ({ ref, role: element._ariaRef.role, name: element._ariaRef.name });
+  return {
+    found: innermost(found).map(described),
+    near: found.length ? [] : all.filter((entry) => fits(entry) && tidy(entry[1]._ariaRef.name).includes(wanted)).map(described),
+    iframes: iframeRefs.length
+  };
+}`
+
 const ELEMENT = `function (ref) {
   ${FIND}
   return element || null;
@@ -228,8 +349,8 @@ const RECT = `function (ref) {
 }`
 
 /**
- * What a control says: its name as the snapshot gave it, and the value of a
- * button or button input. Null when it is gone.
+ * What a control says: its role and name as the snapshot gave them, and the
+ * value of a button or button input. Null when it is gone.
  */
 const NAME_AND_VALUE = `function (ref) {
   ${FIND}
@@ -237,6 +358,7 @@ const NAME_AND_VALUE = `function (ref) {
   const named = element._ariaRef;
   const button = element.matches('button, input[type=submit], input[type=button], input[type=image]');
   return {
+    role: (named && named.role) || '',
     name: (named && named.name) || '',
     value: button && typeof element.value === 'string' ? element.value : ''
   };
@@ -246,6 +368,8 @@ let cachedOverlay: string | undefined
 function getOverlay(): string {
   return (cachedOverlay ??= overlayFunction(INJECTED))
 }
+
+const CURSOR = cursorFunction(INJECTED)
 
 /**
  * Called by the page's isolated world when the user clicks while a tool waits
@@ -311,13 +435,15 @@ const PROBE = `async function (ref, options) {
   ${FAILED_STATE}
   let problem = failedState(options.states);
   if (problem) return { problem };
+  let drawn = false;
   element.scrollIntoView({ block: options.align, inline: options.align, behavior: 'instant' });
   let rect = element.getBoundingClientRect();
   if (options.stable) {
-    // Still for two animation frames in a row, like Playwright.
+    // Still for two animation frames in a row, like Playwright. A page that
+    // draws none, out of sight, is looked at again after a moment instead.
     const frame = () => new Promise((resolve) => {
-      requestAnimationFrame(resolve);
-      setTimeout(resolve, 100);
+      requestAnimationFrame(() => resolve(drawn = true));
+      setTimeout(resolve, drawn || options.drawing ? 100 : 30);
     });
     let still = 0;
     for (let i = 0; i < 10 && still < 2; i++) {
@@ -334,10 +460,11 @@ const PROBE = `async function (ref, options) {
   if (problem) return { problem };
   const x = rect.left + rect.width / 2;
   const y = rect.top + rect.height / 2;
-  if (!options.onTop) return { x, y };
+  const { width, height } = rect;
+  if (!options.onTop) return { x, y, width, height, drawn };
   if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return { problem: 'outside' };
   const hit = injected.expectHitTarget({ x, y }, element);
-  return hit === 'done' ? { x, y } : { problem: 'covered', by: hit.hitTargetDescription };
+  return hit === 'done' ? { x, y, width, height, drawn } : { problem: 'covered', by: hit.hitTargetDescription };
 }`
 
 /** Playwright's fill: sets values like dates directly, or selects the text to be replaced. */
@@ -537,6 +664,21 @@ interface Point {
   y: number
 }
 
+interface Size {
+  width: number
+  height: number
+}
+
+/** An element ready to be pointed at: its centre in its frame and in the page, and its size. */
+interface PointedAt {
+  frame: FrameTarget
+  local: Point
+  page: Point
+  size: Size
+  /** Whether the page draws: covered or minimized, it does not. */
+  drawn: boolean
+}
+
 /** The size a page is laid out at (see emulate), and the scale its view draws it at. */
 type Emulation = PageViewport & { scale: number }
 
@@ -565,6 +707,21 @@ function mobileClientHints(): object {
     model: 'K',
     mobile: true
   }
+}
+
+/** What an action by name is for, which tells what it may act on (see NAMED). */
+export type NamedFor = 'click' | 'type' | 'select'
+
+/** An element the snapshot names. */
+interface Named {
+  ref: string
+  role: string
+  name: string
+}
+
+/** How an element reads in an error: button “Save” (e12). */
+function namedText({ ref, role, name }: Named): string {
+  return `${role}${name ? ` “${name}”` : ''} (${ref})`
 }
 
 /** A frame's ARIA tree, and what changed in it (undefined when it has nothing to compare with). */
@@ -777,6 +934,17 @@ export class PageDriver {
   emulating: Promise<void> = Promise.resolve()
   /** The screencast running, if one is (see screencast). */
   private casting?: Screencast
+  /** How many documents the page has had: a ref is only good in the one it was read in. */
+  documents = 0
+  /** The page's document has been read whole; its images may still be loading. */
+  private documentRead = false
+  /** It is Chromium's own page for an address that could not be loaded. */
+  private unreachable = false
+  /** Whether the agent's cursor shows what it does (see page-cursor.ts). */
+  cursor = true
+  private cursorAt?: Point
+  /** The cursor's last move, while it is on its way to the page. */
+  private cursorMoving: Promise<unknown> = Promise.resolve()
 
   constructor(
     private readonly contents: WebContents,
@@ -817,6 +985,8 @@ export class PageDriver {
     this.cdp.attach('1.3')
     this.cdp.on('message', this.onMessage)
     this.cdp.on('detach', this.reset)
+    this.documentRead = !this.contents.isLoadingMainFrame()
+    this.contents.on('did-start-navigation', this.onNavigation)
     await this.send('Page.enable')
     // For the console and network tools: what the page prints and throws, and its requests.
     await this.send('Runtime.enable')
@@ -1025,6 +1195,7 @@ export class PageDriver {
   private readonly reset = (): void => {
     this.cdp.off('message', this.onMessage)
     this.cdp.off('detach', this.reset)
+    this.contents.off('did-start-navigation', this.onNavigation)
     this.attaching = undefined
     this.emulated = undefined
     this.frameSessions.clear()
@@ -1034,6 +1205,14 @@ export class PageDriver {
     this.requests.length = 0
     this.inFlight.clear()
     this.onNativeDialog(undefined)
+  }
+
+  /** The page is on its way to another document. */
+  private readonly onNavigation = (details: {
+    isMainFrame: boolean
+    isSameDocument: boolean
+  }): void => {
+    if (details.isMainFrame && !details.isSameDocument) this.documentRead = false
   }
 
   private readonly onMessage = (
@@ -1077,6 +1256,14 @@ export class PageDriver {
           this.pageContexts.delete(frameId)
         }
       }
+    } else if (!sessionId && method === 'Page.frameNavigated') {
+      const { frame } = params as { frame: { parentId?: string; unreachableUrl?: string } }
+      if (!frame.parentId) {
+        this.documents++
+        this.unreachable = frame.unreachableUrl !== undefined
+      }
+    } else if (!sessionId && method === 'Page.domContentEventFired') {
+      this.documentRead = true
     } else if (!sessionId && method === 'Page.screencastFrame') {
       // The page changed: a picture of it, and Chromium's next frame once it is shown.
       const frame = params as { sessionId: number }
@@ -1229,6 +1416,88 @@ export class PageDriver {
     }
   }
 
+  /** Whether the page can be read: its document is there whole, or nothing is loading. */
+  private get readable(): boolean {
+    return this.documentRead || !this.contents.isLoadingMainFrame()
+  }
+
+  /** What the page asked for since a time that its content waits on, still in flight. */
+  awaited(since: number): PageRequest[] {
+    return this.pending().filter(
+      (request) => request.at >= since && CONTENT_REQUESTS.has(request.type)
+    )
+  }
+
+  /**
+   * Wait until the page is done with what was done to it at `since`: it has
+   * the document it was sent to, the answers to the requests it made from then
+   * on, and it stopped changing. Each part has a limit, so a page that never
+   * rests is read as it is. Images are not waited for (see beforePicture).
+   */
+  async settle(since: number): Promise<void> {
+    await this.attach()
+    const deadline = Date.now() + LOAD_TIMEOUT
+    let document: number | undefined
+    let answersBy = 0
+    while (Date.now() < deadline) {
+      if (!this.readable) {
+        await sleep(20)
+        continue
+      }
+      // A new document makes requests of its own.
+      if (document !== this.documents) {
+        document = this.documents
+        answersBy = Date.now() + ANSWERS_TIMEOUT
+      }
+      const waiting = this.awaited(since).length > 0
+      await this.watch(QUIET_MS, RESTLESS_MS)
+      if (!this.readable || document !== this.documents) continue
+      // An answer that came while it was watched may not show yet: it is watched once more.
+      if (Date.now() >= answersBy || (!waiting && !this.awaited(since).length)) return
+    }
+  }
+
+  /**
+   * Stop what the page is still loading, such as the images of a page that is
+   * about to be left: its end would otherwise pass for the next load's.
+   */
+  async stopLoading(): Promise<void> {
+    if (!this.contents.isLoading()) return
+    this.contents.stop()
+    const deadline = Date.now() + 1000
+    while (this.contents.isLoading() && Date.now() < deadline) await sleep(10)
+  }
+
+  /**
+   * Wait until the page has another document that can be read, for at most
+   * `limit` milliseconds. An error page is none: the load itself fails then.
+   */
+  async nextDocument(limit: number): Promise<void> {
+    const document = this.documents
+    const deadline = Date.now() + limit
+    const arrived = (): boolean =>
+      document !== this.documents && this.documentRead && !this.unreachable
+    while (!arrived() && Date.now() < deadline) {
+      await sleep(20)
+    }
+  }
+
+  /** Wait until the page changes, for at most `limit` milliseconds. */
+  nextChange(limit: number): Promise<void> {
+    return this.watch(undefined, limit)
+  }
+
+  /** See WATCH. A page that goes away meanwhile has changed. */
+  private async watch(quiet: number | undefined, limit: number): Promise<void> {
+    try {
+      const frame = await this.mainFrame()
+      await this.call(frame, { contextId: await this.context(frame) }, WATCH, [quiet, limit])
+    } catch (error) {
+      if (error instanceof PageTimeoutError) throw error
+      await sleep(20)
+    }
+  }
+
   private async mainFrame(): Promise<FrameTarget> {
     const { frameTree } = await this.send<{ frameTree: { frame: { id: string } } }>(
       'Page.getFrameTree'
@@ -1336,7 +1605,10 @@ export class PageDriver {
     const { full, changes } = await this.read()
     const shown = capped(compact(full))
     if (changes === undefined) return { full: shown }
-    return { full: shown, changes: this.lastTree === before ? '' : capped(compact(changes)) }
+    return {
+      full: shown,
+      changes: this.lastTree === before ? '' : capped(shortened(compact(changes)))
+    }
   }
 
   /**
@@ -1423,6 +1695,18 @@ export class PageDriver {
     const entries = this.log.filter((entry) => !unread || entry.n > this.logRead)
     this.logRead = this.logged
     return entries
+  }
+
+  /** How many messages the page has logged, to ask for the errors after them (errorsSince). */
+  get logCount(): number {
+    return this.logged
+  }
+
+  /** The errors logged after the first `count` messages. They stay unread for the console tool. */
+  errorsSince(count: number): string[] {
+    return this.log
+      .filter((entry) => entry.n > count && entry.level === 'error')
+      .map((entry) => entry.text)
   }
 
   /** The page's recent requests, oldest first. */
@@ -1600,34 +1884,28 @@ export class PageDriver {
    * Where to point at an element, once it is ready for the action and on top:
    * in its frame's viewport, and in the page's (where input events go).
    */
-  private target(
-    ref: string,
-    action: 'click' | 'hover'
-  ): Promise<{ frame: FrameTarget; local: Point; page: Point }> {
-    return this.retry<{ frame: FrameTarget; local: Point; page: Point }>(
-      ref,
-      action,
-      async (frame, contextId, n) => {
-        const probe = await this.call<Point & { problem?: string; by?: string }>(
-          frame,
-          { contextId },
-          PROBE,
-          [
-            ref,
-            {
-              states: action === 'click' ? ['visible', 'enabled'] : ['visible'],
-              stable: true,
-              onTop: true,
-              align: ALIGNMENTS[n % ALIGNMENTS.length]
-            }
-          ]
-        )
-        if (probe.problem) return { problem: probe.problem, by: probe.by }
-        const page = await this.inPage(frame, probe, true)
-        if (page.coveredBy) return { problem: 'covered', by: page.coveredBy }
-        return { done: { frame, local: { x: probe.x, y: probe.y }, page } }
+  private target(ref: string, action: 'click' | 'hover'): Promise<PointedAt> {
+    return this.retry<PointedAt>(ref, action, async (frame, contextId, n) => {
+      const probe = await this.call<
+        Point & Size & { drawn: boolean; problem?: string; by?: string }
+      >(frame, { contextId }, PROBE, [
+        ref,
+        {
+          states: action === 'click' ? ['visible', 'enabled'] : ['visible'],
+          stable: true,
+          onTop: true,
+          drawing: this.onScreen(),
+          align: ALIGNMENTS[n % ALIGNMENTS.length]
+        }
+      ])
+      if (probe.problem) return { problem: probe.problem, by: probe.by }
+      const page = await this.inPage(frame, probe, true)
+      if (page.coveredBy) return { problem: 'covered', by: page.coveredBy }
+      const size = { width: probe.width, height: probe.height }
+      return {
+        done: { frame, local: { x: probe.x, y: probe.y }, page, size, drawn: probe.drawn }
       }
-    )
+    })
   }
 
   /**
@@ -1681,10 +1959,62 @@ export class PageDriver {
     return this.send('Input.dispatchMouseEvent', { type, ...this.inView(point), ...extra })
   }
 
-  /** A control's name and value (see NAME_AND_VALUE), to tell what a click on it would do. */
-  async nameAndValue(ref: string): Promise<{ name: string; value: string }> {
+  /**
+   * The ref of the element a name means for an action, once the page has it
+   * (see NAMED). Several are an error that lists them: which one is meant is
+   * the agent's to say, never guessed.
+   */
+  async named(name: string, role: string | undefined, action: NamedFor): Promise<string> {
+    await this.attach()
+    const what = `${role ? `${role} ` : ''}“${name}”`
+    const look = async (
+      frame: FrameTarget,
+      refPrefix: string
+    ): Promise<{ found: Named[]; near: Named[]; iframes: number }> =>
+      this.call(frame, { contextId: await this.context(frame) }, NAMED, [
+        name,
+        role ?? null,
+        action,
+        refPrefix
+      ])
+    const deadline = Date.now() + NAMED_TIMEOUT
+    for (;;) {
+      const main = await look(await this.mainFrame(), '')
+      const { found, near } = main
+      if (!found.length && main.iframes) {
+        // Reading the page finds its iframes.
+        await this.read(false)
+        for (const [number, frame] of this.frames) {
+          const inside = await look(frame, `f${number}`).catch(() => undefined)
+          if (inside) {
+            found.push(...inside.found)
+            near.push(...inside.near)
+          }
+        }
+      }
+      const [only, ...others] = found
+      if (only && !others.length) return only.ref
+      const list = (elements: Named[]): string =>
+        elements.slice(0, MAX_CANDIDATES).map(namedText).join(', ') +
+        (elements.length > MAX_CANDIDATES ? ' and more' : '')
+      if (only) {
+        throw new Error(
+          `${found.length} elements are named ${what}: ${list(found)}. Use the ref of the one you mean.`
+        )
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Nothing to ${action === 'type' ? 'type into' : action === 'select' ? 'select in' : 'act on'} is named ${what}.${near.length ? ` Close to it: ${list(near)}.` : ''}`
+        )
+      }
+      await sleep(NAMED_RETRY_MS)
+    }
+  }
+
+  /** A control's role, name and value (see NAME_AND_VALUE), to tell what acting on it would do. */
+  async nameAndValue(ref: string): Promise<{ role: string; name: string; value: string }> {
     const frame = await this.frameOf(ref)
-    const found = await this.call<{ name: string; value: string } | null>(
+    const found = await this.call<{ role: string; name: string; value: string } | null>(
       frame,
       { contextId: await this.context(frame) },
       NAME_AND_VALUE,
@@ -1694,10 +2024,47 @@ export class PageDriver {
     return found
   }
 
+  /**
+   * Show the agent's cursor going somewhere, beside the action: nothing waits
+   * for it, and a page that cannot show it loses nothing. Only for pages
+   * someone can see.
+   */
+  private showCursor(to: Point, size?: Size, press = false): void {
+    if (!this.cursor || !(this.onScreen() || this.casting)) return
+    const move: CursorMove = { from: this.cursorAt, to: { x: to.x, y: to.y }, size, press }
+    this.cursorAt = move.to
+    this.cursorMoving = this.mainFrame()
+      .then(async (frame) =>
+        this.call(frame, { contextId: await this.context(frame) }, CURSOR, [move])
+      )
+      .catch(() => undefined)
+  }
+
+  /** The same for the element an action has just acted on. */
+  private showCursorOn(ref: string): void {
+    if (!this.cursor || !(this.onScreen() || this.casting)) return
+    void this.box(ref)
+      .then(({ x, y, width, height }) =>
+        this.showCursor({ x: x + width / 2, y: y + height / 2 }, { width, height })
+      )
+      .catch(() => undefined)
+  }
+
+  /** Get the page ready for a picture or a PDF of it (see BEFORE_PICTURE). */
+  async beforePicture(): Promise<void> {
+    await this.cursorMoving
+    const frame = await this.mainFrame()
+    await this.call(frame, { contextId: await this.context(frame) }, BEFORE_PICTURE, [
+      PICTURE_WAIT_MS
+    ])
+  }
+
   async click(ref: string): Promise<void> {
-    const { frame, local, page } = await this.target(ref, 'click')
+    const { frame, local, page, size, drawn } = await this.target(ref, 'click')
+    this.showCursor(page, size, true)
     const contextId = await this.context(frame)
-    if (this.onScreen()) {
+    // Chromium holds mouse input for a page that draws nothing for up to 5 s.
+    if (this.onScreen() && drawn) {
       await this.call(frame, { contextId }, WATCH_INPUT, ['pointerdown'])
       await this.mouse('mouseMoved', page)
       await this.mouse('mousePressed', page, { button: 'left', clickCount: 1 })
@@ -1720,7 +2087,9 @@ export class PageDriver {
 
   async hover(ref: string): Promise<void> {
     // Mouse moves reach pages that are not on screen too.
-    await this.mouse('mouseMoved', (await this.target(ref, 'hover')).page)
+    const { page, size } = await this.target(ref, 'hover')
+    this.showCursor(page, size)
+    await this.mouse('mouseMoved', page)
   }
 
   /** The label of the field that has keyboard focus; see FOCUSED_FIELD. */
@@ -1776,6 +2145,7 @@ export class PageDriver {
    */
   async clickAt(point: Point, button: MouseButton, clicks: number): Promise<void> {
     await this.inViewport(point)
+    this.showCursor(point, undefined, true)
     await this.tapAt(point, button, clicks)
   }
 
@@ -1798,6 +2168,7 @@ export class PageDriver {
   /** Move the mouse to a point of the viewport without pressing a button. */
   async moveTo(point: Point): Promise<void> {
     await this.inViewport(point)
+    this.showCursor(point)
     await this.mouse('mouseMoved', point)
   }
 
@@ -1810,6 +2181,7 @@ export class PageDriver {
    */
   async drag(from: Point, to: Point): Promise<void> {
     await this.inViewport(from, to)
+    this.showCursor(from, undefined, true)
     const held = { button: 'left', buttons: BUTTONS.left }
     this.interceptedDrag = undefined
     await this.send('Input.setInterceptDrags', { enabled: true })
@@ -1833,6 +2205,7 @@ export class PageDriver {
           await this.dragEvent('dragEnter', point)
         }
       }
+      this.showCursor(to)
       if (dragging) await this.dragEvent('drop', to)
       else await this.mouse('mouseReleased', to, { ...held, buttons: 0, clickCount: 1 })
     } finally {
@@ -1983,6 +2356,7 @@ export class PageDriver {
       return result.problem ? { problem: result.problem } : { done: result.filled }
     })
     if (filled === 'error:notconnected') throw new Error(staleRef(ref))
+    this.showCursorOn(ref)
     if (filled !== 'needsinput') return
     // The field's text is selected; typing replaces it.
     if (text) {
@@ -2011,7 +2385,9 @@ export class PageDriver {
             : `No option matches ${JSON.stringify(values)}. Options: ${options}`
         )
       }
-      return result.problem ? { problem: result.problem } : { done: result.selected! }
+      if (result.problem) return { problem: result.problem }
+      this.showCursorOn(ref)
+      return { done: result.selected! }
     })
   }
 
@@ -2052,6 +2428,8 @@ export class PageDriver {
    * is drawn again at full size for the capture (see fullSizeScreenshot).
    */
   async screenshot(): Promise<string> {
+    await this.attach()
+    await this.beforePicture()
     // Drawn smaller than its size, the page's picture would be blurred stretched back to it.
     const scale = this.emulated?.scale
     if (scale !== undefined && scale < 1) return this.fullSizeScreenshot()
@@ -2130,6 +2508,8 @@ export class PageDriver {
    * page's, to tell how much of it they show.
    */
   async pageScreenshots(): Promise<{ screens: string[]; height: number }> {
+    await this.attach()
+    await this.beforePicture()
     const { content, view } = await this.layout()
     const screens: string[] = []
     for (let y = 0; y < content.height && screens.length < MAX_SCREENS; y += view.clientHeight) {
@@ -2141,6 +2521,8 @@ export class PageDriver {
 
   /** PNG of one element, all of it even where it reaches out of the viewport. */
   async elementScreenshot(ref: string): Promise<string> {
+    await this.attach()
+    await this.beforePicture()
     const box = await this.box(ref)
     if (box.width < 1 || box.height < 1) {
       throw new Error(`${ref} has no size on the page, so there is nothing to capture.`)
@@ -2456,6 +2838,18 @@ function compact(snapshot: string): string {
     if (!dropped) lines.push(' '.repeat(Math.max(0, indent - 2 * droppedAbove)) + item)
   }
   return lines.join('\n')
+}
+
+/**
+ * Changes without the long runs of elements that did not change: three or more
+ * in a row are counted instead.
+ */
+function shortened(changes: string): string {
+  return changes.replace(/(?:^ *- ref=\S+ \[unchanged\](?:\n|$)){3,}/gm, (run) => {
+    const lines = run.trimEnd().split('\n')
+    const end = run.endsWith('\n') ? '\n' : ''
+    return `${' '.repeat(indentOf(lines[0]))}- (${lines.length} unchanged)${end}`
+  })
 }
 
 /** A tree an agent is shown, cut where it would flood the model, with how to read the rest. */

@@ -32,6 +32,7 @@ const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> 
   browser: {
     navigate: ['Opened', 'Opening'],
     snapshot: ['Read the page', 'Reading the page'],
+    act: ['Worked on the page', 'Working on the page'],
     click: ['Clicked on the page', 'Clicking on the page'],
     click_at: ['Clicked on the page', 'Clicking on the page'],
     hover: ['Pointed at something on the page', 'Pointing at something on the page'],
@@ -109,36 +110,130 @@ const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> 
   }
 }
 
-/** The phone's app and Metro calls, by what they were asked to do. */
-const DEVICE_ACTIONS: Record<string, Record<string, [string, string]>> = {
-  app: {
-    open_url: ['Opened', 'Opening'],
-    launch: ['Opened the app', 'Opening the app'],
-    restart: ['Restarted the app', 'Restarting the app'],
-    terminate: ['Closed the app', 'Closing the app'],
-    install: ['Installed the app', 'Installing the app'],
-    uninstall: ['Removed the app', 'Removing the app'],
-    list: ['Checked the installed apps', 'Checking the installed apps'],
-    push: ['Sent a notification', 'Sending a notification'],
-    add_media: ['Added a photo', 'Adding a photo']
+/** Calls that do one of several things, by what they were asked to do. */
+const ACTIONS: Partial<Record<Harness, Record<string, Record<string, [string, string]>>>> = {
+  browser: {
+    navigate: {
+      back: ['Went back', 'Going back'],
+      forward: ['Went forward', 'Going forward'],
+      reload: ['Reloaded the page', 'Reloading the page'],
+      'hard reload': ['Reloaded the page', 'Reloading the page']
+    },
+    tabs: {
+      new: ['Opened a tab', 'Opening a tab'],
+      select: ['Switched tabs', 'Switching tabs'],
+      close: ['Closed a tab', 'Closing a tab']
+    }
   },
-  metro: {
-    start: ['Started Metro', 'Starting Metro'],
-    stop: ['Stopped Metro', 'Stopping Metro'],
-    reload: ['Reloaded the app', 'Reloading the app'],
-    status: ['Checked Metro', 'Checking Metro']
+  devices: {
+    app: {
+      open_url: ['Opened', 'Opening'],
+      launch: ['Opened the app', 'Opening the app'],
+      restart: ['Restarted the app', 'Restarting the app'],
+      terminate: ['Closed the app', 'Closing the app'],
+      install: ['Installed the app', 'Installing the app'],
+      uninstall: ['Removed the app', 'Removing the app'],
+      list: ['Checked the installed apps', 'Checking the installed apps'],
+      push: ['Sent a notification', 'Sending a notification'],
+      add_media: ['Added a photo', 'Adding a photo']
+    },
+    metro: {
+      start: ['Started Metro', 'Starting Metro'],
+      stop: ['Stopped Metro', 'Stopping Metro'],
+      reload: ['Reloaded the app', 'Reloading the app'],
+      status: ['Checked Metro', 'Checking Metro']
+    }
   }
 }
+
+/** One step of the browser's act tool, as far as its words need it. */
+interface PageStep {
+  action?: unknown
+  name?: unknown
+  text?: unknown
+  key?: unknown
+  url?: unknown
+  gone?: unknown
+  values?: unknown
+}
+
+const STEP_VERBS: Record<string, [string, string]> = {
+  click: ['Clicked', 'Clicking'],
+  hover: ['Pointed at', 'Pointing at'],
+  type: ['Typed into', 'Typing into'],
+  select: ['Picked', 'Picking'],
+  press: ['Pressed', 'Pressing'],
+  wait: ['Waited for', 'Waiting for'],
+  scroll: ['Scrolled', 'Scrolling'],
+  drag: ['Dragged on', 'Dragging on'],
+  upload: ['Attached a file to', 'Attaching a file to'],
+  dialog: ['Answered', 'Answering']
+}
+
+/** The steps of a call to act; none when the call is not one, or its input was cut short. */
+export function pageSteps(tool: ToolItem): PageStep[] {
+  const steps = toolInput(tool)?.steps
+  return Array.isArray(steps) ? steps.filter((step) => step && typeof step === 'object') : []
+}
+
+/**
+ * What a call to act did, step by step: "Typed into “Email”, clicked “Sign in”".
+ * Elements go by the names its answer gives them (page-steps.ts): the refs in
+ * its input mean nothing to the user.
+ */
+function stepWords(tool: ToolItem): { verbs: [string, string]; target: string } | undefined {
+  const steps = pageSteps(tool)
+  // Codex gives the answer as JSON, with its line breaks escaped.
+  const lines = (tool.output ?? '').replaceAll('\\n', '\n').split('\n')
+  const described = steps.flatMap((step, index) => {
+    const verbs = STEP_VERBS[String(step.action)]
+    if (!verbs) return []
+    const line =
+      steps.length > 1
+        ? lines.find((l) => new RegExp(`(?:^|")${index + 1}\\. `).test(l))
+        : lines.find((l) => l.includes(verbs[0]))
+    const named = line?.match(/“(.+?)” \((?:f\d+)?e\d+\)/)?.[1] ?? step.name
+    const text = (value: unknown): string | undefined =>
+      typeof value === 'string' && value ? value.replace(/\s+/g, ' ').trim() : undefined
+    const element = text(named) ? `“${text(named)}”` : undefined
+    const target =
+      step.action === 'press'
+        ? text(step.key)
+        : step.action === 'wait'
+          ? (text(step.text) && `“${text(step.text)}”${step.gone ? ' to go' : ''}`) ||
+            text(step.url)
+          : step.action === 'select' && Array.isArray(step.values)
+            ? step.values.join(', ')
+            : step.action === 'dialog'
+              ? 'a dialog'
+              : element
+    const nameless = ['click', 'hover', 'type'].includes(String(step.action))
+    return [{ verbs, target: target ?? (nameless ? 'something on the page' : 'the page') }]
+  })
+  const [first, ...rest] = described
+  if (!first) return undefined
+  const others = rest.map(({ verbs, target }) => `, ${verbs[0].toLowerCase()} ${target}`).join('')
+  return { verbs: first.verbs, target: clip(`${first.target}${others}`) }
+}
+
+const clip = (text: string): string => (text.length > 120 ? `${text.slice(0, 119)}…` : text)
 
 /** A call to one of the app's own tools in words: its verbs and what it acted on. */
 function harnessWords(tool: ToolItem): { verbs: [string, string]; target: string } | undefined {
   const harness = harnessTool(tool)
   if (!harness) return undefined
   const input = toolInput(tool) ?? {}
-  const action = typeof input.action === 'string' ? input.action : ''
-  const verbs =
-    (harness.server === 'devices' && DEVICE_ACTIONS[harness.name]?.[action]) ||
-    HARNESS_VERBS[harness.server]?.[harness.name]
+  if (harness.server === 'browser' && harness.name === 'act') {
+    const words = stepWords(tool)
+    if (words) return words
+  }
+  const button = harness.server === 'browser' && harness.name === 'navigate'
+  const action = button ? input.url : input.action
+  const special =
+    typeof action === 'string' ? ACTIONS[harness.server]?.[harness.name]?.[action] : undefined
+  // "Went back" says it all.
+  if (special && button) return { verbs: special, target: '' }
+  const verbs = special ?? HARNESS_VERBS[harness.server]?.[harness.name]
   return verbs && { verbs, target: harnessTarget(harness.server, harness.name, input) }
 }
 
@@ -181,6 +276,7 @@ function harnessTarget(server: Harness, name: string, input: Record<string, unkn
     server === 'browser'
       ? {
           navigate: [page(input.url)],
+          tabs: [page(input.url)],
           new_tab: [page(input.url)],
           type: [quoted(input.text)],
           type_text: [quoted(input.text)],
@@ -213,7 +309,7 @@ function harnessTarget(server: Harness, name: string, input: Record<string, unkn
             create_bot: [quoted(input.name)]
           }[name]
   const target = (parts ?? []).filter(Boolean).join(' ')
-  return target.length > 120 ? `${target.slice(0, 119)}…` : target
+  return clip(target)
 }
 
 /** What an agent said out loud with the speak tool; undefined for any other call. */

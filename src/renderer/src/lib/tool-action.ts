@@ -6,6 +6,7 @@ import {
   isWebSearch,
   LISTERS,
   looksAround,
+  pageSteps,
   READERS,
   SEARCHERS,
   spokenText,
@@ -144,6 +145,19 @@ const HARNESS_ACTIONS: Record<Harness, Record<string, ToolAction>> = {
     speak: 'speak'
   }
 }
+/** The steps of the browser's act tool. */
+const STEP_ACTIONS: Record<string, ToolAction> = {
+  click: 'click',
+  type: 'type',
+  select: 'list',
+  press: 'key',
+  wait: 'wait',
+  hover: 'point',
+  scroll: 'scroll',
+  drag: 'drag',
+  upload: 'upload',
+  dialog: 'ask'
+}
 const SERVER_ACTIONS: Record<Harness, ToolAction> = {
   browser: 'open',
   devices: 'phone',
@@ -230,6 +244,11 @@ export function toolAction(tool: ToolItem): ToolAction {
   if (harness) {
     const { server, name } = harness
     if (server === 'devices' && toolInput(tool)?.action === 'restart') return 'reload'
+    if (server === 'browser' && name === 'act') {
+      // By what it does first; waiting only counts when it is all it does.
+      const steps = pageSteps(tool).map((step) => String(step.action))
+      return STEP_ACTIONS[steps.find((step) => step !== 'wait') ?? steps[0]] ?? 'click'
+    }
     return HARNESS_ACTIONS[server][name] ?? SERVER_ACTIONS[server]
   }
   const claude = CLAUDE_ACTIONS[tool.title.split(/[\s:]/)[0]]

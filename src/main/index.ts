@@ -399,9 +399,11 @@ function createWindow(): BuiltinBrowser {
   // Shown once its first frame is drawn, so it never flashes empty. On Linux a
   // hidden window may never be drawn (on Wayland its surface has no role until
   // shown), so ready-to-show would never come: there it shows once its page loads.
+  // Only the first time: the event comes again with each page a browser tab opens,
+  // and show() takes the user out of the app they are in.
   if (process.platform === 'linux')
     mainWindow.webContents.once('did-finish-load', () => mainWindow.show())
-  else mainWindow.on('ready-to-show', () => mainWindow.show())
+  else mainWindow.once('ready-to-show', () => mainWindow.show())
   // As in other Mac apps, closing the window hides it and the app stays in the
   // Dock: chats keep running, and the window comes back as it was. Quitting
   // (⌘Q) closes it for real and stops the agents. Elsewhere nothing brings a

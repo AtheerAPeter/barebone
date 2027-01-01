@@ -651,8 +651,8 @@ export const browserTools = appServerTools({
   variant: () =>
     `${getState().annotations === true} ${getState().recording === true} ${voiceTools()} ${thumbnailsOffered()}`,
   paths: (name, args) =>
-    name === 'upload' || name === 'paste_image'
-      ? Object.values(args).flatMap(stringsIn)
+    name === 'act' && Array.isArray(args.steps)
+      ? args.steps.flatMap((step: { paths?: unknown } | null) => stringsIn(step?.paths))
       : name === 'pdf'
         ? stringsIn(args.path)
         : name === 'start_recording'

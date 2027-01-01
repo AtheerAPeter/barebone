@@ -1,13 +1,11 @@
 import { once } from 'node:events'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
-import { dirname, isAbsolute, resolve } from 'node:path'
-import { homedir } from 'node:os'
-import { clipboard, ClipboardItem, nativeImage, type WebContents } from 'electron'
+import { dirname, isAbsolute } from 'node:path'
+import type { WebContents } from 'electron'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { sendGate } from './approvals'
-import { normalizeUrl, type BuiltinBrowser, type ChatPage, type PageDialog } from './browser'
+import { normalizeUrl, type BuiltinBrowser, type ChatPage } from './browser'
 import { languageArg, paceArg } from './chats-mcp'
 import {
   BROWSER_GUIDANCE,
@@ -18,8 +16,21 @@ import {
   VERIFY_GUIDANCE,
   type BrowserRouting
 } from './mcp-hub'
-import { MAX_EVALUATE_SECONDS, withTimeout, type Modifier, type PageRequest } from './page-driver'
+import { MAX_EVALUATE_SECONDS, type PageRequest } from './page-driver'
 import { COLORS, type Shape, type ShapeStyle, type Target } from './page-overlay'
+import {
+  after,
+  before,
+  dialogNote,
+  image,
+  noPictures,
+  shown,
+  snapshot,
+  text,
+  untilDialog,
+  type ToolResult
+} from './page-results'
+import { ACT_DESCRIPTION, onlyWaits, runSteps, stepsArg } from './page-steps'
 import type { PageRecorder } from './recording'
 import { BROWSER_TUTORIAL_SKILL } from './skills'
 import { getState } from './store'
@@ -33,50 +44,8 @@ import { buildWalkthrough, type WalkthroughApi } from './walkthrough'
 /** How long navigate waits for a page to load before reading what has loaded. */
 const NAVIGATION_TIMEOUT = 15_000
 
-type ToolResult = {
-  content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]
-}
-
-const text = (value: string): ToolResult => ({
-  content: [{ type: 'text', text: value }]
-})
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function dialogNote(dialog: PageDialog): string {
-  const kind = dialog.type === 'alert' ? 'an alert' : 'a confirm dialog'
-  const opened = `The page opened ${kind} from ${dialog.site}: ${JSON.stringify(dialog.message)}.`
-  return dialog.answer
-    ? `${opened} The page is paused until it is answered: call handle_dialog (accept or dismiss) before anything else on this page.`
-    : `${opened} Only the user can answer this one, in Barebone; ask them to, then continue.`
-}
-
-/** Mentions a dialog the page opened, for the end of a tool result. */
-function dialogSuffix(page: ChatPage): string {
-  return page.dialog ? ` ${dialogNote(page.dialog)}` : ''
-}
-
-/**
- * Run a page operation unless the page opens a dialog. A page stops while a
- * dialog is open, so the operation would wait for its answer; the dialog is
- * returned instead, and the operation finishes once the dialog is answered.
- */
-async function untilDialog<T>(
-  page: ChatPage,
-  work: () => Promise<T>
-): Promise<{ value: T } | { dialog: PageDialog }> {
-  if (page.dialog) return { dialog: page.dialog }
-  const stop = new AbortController()
-  const opened = once(page, 'dialog', { signal: stop.signal }).then(() => ({
-    dialog: page.dialog!
-  }))
-  try {
-    return await Promise.race([work().then((value) => ({ value })), opened])
-  } finally {
-    stop.abort()
-  }
 }
 
 /** What a promise comes to, or undefined when the signal aborts first. */
@@ -91,141 +60,81 @@ async function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T |
   }
 }
 
-/** Give an action time to start a navigation, then wait for it to load (at most 10s). */
-async function settle(page: ChatPage): Promise<void> {
-  await sleep(300)
-  const deadline = Date.now() + 10_000
-  while (page.contents.isLoadingMainFrame() && !page.dialog && Date.now() < deadline) {
-    await sleep(100)
-  }
+/** Chromium's ERR_ABORTED. */
+const ABORTED = -3
+
+/** What navigate takes in place of a URL: the browser's own buttons. */
+const BUTTONS: Record<string, (contents: WebContents) => void> = {
+  back: (contents) => contents.navigationHistory.goBack(),
+  forward: (contents) => contents.navigationHistory.goForward(),
+  reload: (contents) => contents.reload(),
+  'hard reload': (contents) => contents.reloadIgnoringCache()
 }
 
-/** The page as an ARIA snapshot, with its address and title on top. */
-async function snapshot(page: ChatPage, note = ''): Promise<ToolResult> {
-  const result = await untilDialog(page, () => page.driver.snapshot())
-  if ('dialog' in result) return text(dialogNote(result.dialog))
-  return shown(page, result.value, note)
-}
-
-function shown(page: ChatPage, tree: string, note: string): ToolResult {
-  const header = `Tab: ${page.id}\nURL: ${page.contents.getURL()}\nTitle: ${page.contents.getTitle()}`
-  return text(`${header}${note ? `\n${note}` : ''}\n\n${tree}`)
-}
-
-/** How long an action that changed nothing yet is watched for an update it started (a request, an animation). */
-const CHANGE_WAIT_MS = 1500
-const CHANGE_POLL_MS = 250
-
-/**
- * After an action that left the page where it was: what changed on it since
- * the agent last saw it, so it need not take a snapshot to find out. Point
- * actions (`see` screenshot) act on what snapshots cannot show, such as a
- * canvas, so an unchanged tree is not watched for them.
- */
-async function changed(
+/** Press one of the browser's buttons and return the page it leads to. */
+async function press(
   page: ChatPage,
-  done: string,
-  see: 'snapshot' | 'screenshot',
-  wait = see === 'snapshot' ? CHANGE_WAIT_MS : 0
+  button: string,
+  picture: BuiltinBrowser | undefined
 ): Promise<ToolResult> {
-  const deadline = Date.now() + wait
-  for (;;) {
-    const result = await untilDialog(page, () => page.driver.changes())
-    if ('dialog' in result) return text(`${done} ${dialogNote(result.dialog)}`)
-    const { changes, full } = result.value
-    // A document the agent has not seen: all of it is new.
-    if (changes === undefined) return shown(page, full, done)
-    const at = `${done} Now at ${page.contents.getURL()}.`
-    if (changes) {
-      return text(
-        `${at} What changed on the page since you last saw it (unchanged elements show as [unchanged]):\n\n${changes}`
-      )
-    }
-    if (Date.now() >= deadline) {
-      return text(
-        see === 'snapshot'
-          ? `${at} Nothing on the page changed.`
-          : `${at} Nothing changed that a snapshot shows; take a screenshot to see the result.`
-      )
-    }
-    await sleep(CHANGE_POLL_MS)
+  const history = page.contents.navigationHistory
+  if (button === 'back' && !history.canGoBack()) return text('There is no page to go back to.')
+  if (button === 'forward' && !history.canGoForward()) {
+    return text('There is no page to go forward to.')
   }
-}
-
-function filePath(path: string): string {
-  return resolve(path.replace(/^~(?=\/|$)/, homedir()))
-}
-
-async function pressKey(page: ChatPage, key: string, modifiers: Modifier[] = []): Promise<void> {
-  const contents = page.contents
-  // Editing shortcuts are menu commands on macOS; synthetic key events never reach
-  // the menu, so run the command itself.
-  if (modifiers.length === 1 && modifiers[0] === 'cmd' && key.length === 1) {
-    const command = { a: 'selectAll', c: 'copy', v: 'paste', x: 'cut', z: 'undo' }[
-      key.toLowerCase()
-    ]
-    if (command) {
-      contents[command as 'selectAll' | 'copy' | 'paste' | 'cut' | 'undo']()
-      return
+  await page.driver.attach()
+  const start = before(page)
+  BUTTONS[button](page.contents)
+  return after(
+    page,
+    button === 'back' || button === 'forward' ? `Went ${button}.` : 'Reloaded.',
+    start,
+    {
+      picture
     }
-  }
-  await page.driver.press(key, modifiers)
+  )
 }
 
 /**
- * Paste an image into the focused element, the way a user would with ⌘V. The
- * user's clipboard is put back afterwards.
+ * Open a URL in a tab and return its snapshot, as soon as the page can be
+ * read: its images may still be loading. A slow, redirected or file URL is not
+ * an error.
  */
-async function pasteImage(page: WebContents, path: string): Promise<void> {
-  const file = filePath(path)
-  const image = nativeImage.createFromPath(file)
-  if (image.isEmpty()) throw new Error(`Not an image file, or not found: ${file}`)
-  // Copy the user's clipboard out; Electron only writes newly built items.
-  const previous = await Promise.all(
-    (await clipboard.read()).map(
-      async (item) =>
-        new ClipboardItem(
-          Object.fromEntries(
-            await Promise.all(item.types.map(async (type) => [type, await item.getType(type)]))
-          )
-        )
-    )
-  )
-  const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
-  await clipboard.write([new ClipboardItem({ 'image/png': png })])
-  page.paste()
-  // Let the page read the clipboard before restoring it.
-  await new Promise((done) => setTimeout(done, 1000))
-  await clipboard.write(previous)
-}
-
-/** Open a URL in a tab and return its snapshot; a slow, redirected or file URL is not an error. */
-async function load(page: ChatPage, url: string): Promise<ToolResult> {
-  const before = page.contents.getURL()
+async function load(
+  page: ChatPage,
+  url: string,
+  picture: BuiltinBrowser | undefined
+): Promise<ToolResult> {
+  const button = url.trim().toLowerCase()
+  if (Object.hasOwn(BUTTONS, button)) return press(page, button, picture)
+  const from = page.contents.getURL()
   const target = normalizeUrl(url)
   // Connected before the page loads, so the network tool has its requests from the first.
   await page.driver.attach()
-  const loading = untilDialog(page, () => page.contents.loadURL(target))
+  await page.driver.stopLoading()
+  const start = before(page)
+  const loading = page.contents.loadURL(target)
   let note = ''
   try {
-    const result = await withTimeout(loading, NAVIGATION_TIMEOUT, () => new Error('timeout'))
+    const result = await untilDialog(page, () =>
+      Promise.race([loading, page.driver.nextDocument(NAVIGATION_TIMEOUT)])
+    )
+    // Whatever becomes of the rest of the page (an image, a redirect), it is there.
+    loading.catch(() => undefined)
     if ('dialog' in result) return text(dialogNote(result.dialog))
+    if (page.driver.documents === start.document && page.contents.isLoadingMainFrame()) {
+      note = `${target} has not answered after ${NAVIGATION_TIMEOUT / 1000}s; this is the page as it was.`
+    }
   } catch (error) {
-    const { code, message } = error as { code?: string; message: string }
-    if (message === 'timeout') {
-      note = `The page is still loading after ${NAVIGATION_TIMEOUT / 1000}s; this is what has loaded so far.`
-    } else if (code === 'ERR_ABORTED') {
-      // Another navigation took over (a redirect or the page's script), or
-      // the URL turned out to be a file, which downloads instead.
-      await settle(page)
-      if (page.contents.getURL() === before) {
-        note = `The page did not change. If ${target} is a file, it was downloaded (see downloads).`
-      }
-    } else {
-      throw error
+    // Another navigation took over (a redirect or the page's script), or the
+    // URL turned out to be a file, which downloads instead.
+    if ((error as { errno?: number }).errno !== ABORTED) throw error
+    await untilDialog(page, () => page.driver.settle(start.at))
+    if (page.contents.getURL() === from && page.driver.documents === start.document) {
+      note = `The page did not change. If ${target} is a file, it was downloaded (see download).`
     }
   }
-  return snapshot(page, note)
+  return after(page, note, start, { watch: false, picture })
 }
 
 /** Every tool takes this: which chat's browser to use, for agents that share one tool address. */
@@ -246,6 +155,21 @@ const pageArgs = {
 }
 
 const refArg = z.string().describe('Element ref from the latest snapshot, like e12 or f1e3')
+
+/** Tools that change what the page shows take this: a picture of it with their answer. */
+const pictureArg = {
+  screenshot: z
+    .boolean()
+    .optional()
+    .describe('Add a screenshot of the page afterwards, when how it looks matters')
+}
+
+/**
+ * For the main tools, which an agent has before it from the start. Claude Code
+ * otherwise lists MCP tools by name only and searches for one before its first
+ * call, as it does for the rest of these.
+ */
+const ALWAYS = { _meta: { 'anthropic/alwaysLoad': true } }
 
 /** A point of the latest screenshot, in its pixels (the page's CSS pixels). */
 const pointArg = {
@@ -280,10 +204,6 @@ const colorArg = z
  * made of several calls.
  */
 const CLICK_WAIT_SECONDS = 50
-/** The longest one wait_for lasts, for the same reason. */
-const MAX_WAIT_SECONDS = 50
-/** A page with nothing loading and no request in flight for this long has gone quiet. */
-const QUIET_MS = 500
 
 /** Requests the network tool lists unasked: the page's documents and its calls to servers. */
 const CALLS = new Set(['Document', 'Fetch', 'XHR', 'EventSource'])
@@ -500,7 +420,7 @@ export async function buildServer(
 
   /**
    * Run a tool on a chat's page. While a dialog holds the page nothing else can
-   * run there, so only handle_dialog gets past one. A tool that changes what
+   * run there, so only act's dialog step gets past one. A tool that changes what
    * the user sees waits until the voice has told what it shows (told); one
    * that only reads the page (`afterVoice: false`) goes ahead. What changes the
    * page is in the chat's video (`recorded`), which skips the rest.
@@ -517,6 +437,8 @@ export async function buildServer(
     if (page.dialog && !duringDialog) return text(`Nothing was done. ${dialogNote(page.dialog)}`)
     const before = new Set(browser.tabs(chatId).tabs)
     const release = recorded ? recorder.hold(chatId) : undefined
+    // A video shows only what the agent puts on the page itself (point, show_step).
+    page.driver.cursor = !recorder.recording(chatId)
     try {
       const result = await page.automate(() => work(page))
       return withOpenedTabs(chatId, before, result)
@@ -540,47 +462,34 @@ export async function buildServer(
         `It opened tab ${tab.id} (${tab.contents.getURL() || 'loading'})${tab === active ? ', now the active tab' : ' in the background'}.`
     )
     return {
-      content: [{ ...first, text: `${first.text} ${notes.join(' ')}` }, ...result.content.slice(1)]
+      ...result,
+      content: [{ ...first, text: `${notes.join(' ')}\n${first.text}` }, ...result.content.slice(1)]
     }
-  }
-
-  /**
-   * Report an action, and show the page when it moved, as navigate does. Else
-   * say what changed on it (a screenshot shows the result of input at a point,
-   * which acts on what snapshots cannot show).
-   */
-  const acted = async (
-    page: ChatPage,
-    done: string,
-    before: string,
-    see: 'snapshot' | 'screenshot' = 'snapshot'
-  ): Promise<ToolResult> => {
-    await settle(page)
-    if (page.dialog) return text(`${done} ${dialogNote(page.dialog)}`)
-    if (page.contents.getURL() !== before || page.contents.isLoadingMainFrame()) {
-      const note = page.contents.isLoadingMainFrame()
-        ? 'The page is still loading; this is what has loaded so far.'
-        : 'The page changed.'
-      return snapshot(page, `${done} ${note}`)
-    }
-    return changed(page, done, see)
   }
 
   server.registerTool(
     'navigate',
     {
+      ...ALWAYS,
       description:
-        "Open a URL in the user's Barebone browser (signed in to their accounts) and return the page snapshot. Use these tools for anything done in a browser: never start Chrome, Safari or a headless browser yourself, or drive one with Playwright or Puppeteer, unless the user names that browser. After changing code a page shows, use it to check the change works before you call it done: start the dev server, open the page, try the feature, and check the console for errors. Test only with actions safe to repeat: never send, pay, delete, publish or spend credits to test unless the user asked.",
-      inputSchema: { url: z.string().describe('URL to open'), ...pageArgs }
+        "Open a URL in the user's Barebone browser, signed in to their accounts, and return the page: its text and its elements with refs. Any site, local dev server or file:// URL.",
+      inputSchema: {
+        url: z.string().describe('URL to open, or "back", "forward", "reload" or "hard reload"'),
+        ...pictureArg,
+        ...pageArgs
+      }
     },
-    ({ url, browser: id, tab }) => act(id, tab, (page) => load(page, url))
+    ({ url, screenshot, browser: id, tab }) =>
+      act(id, tab, (page) => load(page, url, screenshot ? browser : undefined))
   )
 
   server.registerTool(
     'snapshot',
     {
+      ...ALWAYS,
+      annotations: { readOnlyHint: true },
       description:
-        'Read the current page as an accessibility tree: roles, names, states and text, with refs (like e12, or f1e3 inside an iframe) on the elements you can act on. Use the refs with click, type, hover, select_option, scroll and upload. A big page is cut off, and reading all of it is seldom needed: read a part of it. With find, only the lines that show a text, each under the elements that hold it, which tells where something is and gives its refs. With ref, only that element and what is in it: a dialog, a list, a table, one message. Both together search inside that element.',
+        'Read the page as it is now: roles, names, states and text, with the refs that act takes (e12, or f1e3 inside an iframe). navigate and act already answer with the page or what changed on it. On a big page, read a part: find gives only the lines that show a text, each under the elements that hold it; ref only that element and what is in it; both search inside it.',
       inputSchema: {
         ref: refArg.optional().describe('Read only this element and what is in it'),
         find: z
@@ -613,490 +522,76 @@ export async function buildServer(
   )
 
   server.registerTool(
-    'click',
+    'act',
     {
-      description:
-        'Click an element by its ref from the latest snapshot. It waits until the element is visible, enabled, still and not covered by anything else, and says why if it never is.',
-      inputSchema: { ref: refArg, ...pageArgs }
+      ...ALWAYS,
+      description: ACT_DESCRIPTION,
+      inputSchema: { steps: stepsArg, ...pictureArg, ...pageArgs }
     },
-    ({ ref, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await page.driver.checkRef(ref)
-        // A bot sends nothing in the user's name before they approve it (see approvals.ts).
-        const refused = sendGate(chatFor(id), await page.driver.nameAndValue(ref))
-        if (refused) throw new Error(refused)
-        const result = await untilDialog(page, () => page.driver.click(ref))
-        if ('dialog' in result) return text(`Clicked ${ref}. ${dialogNote(result.dialog)}`)
-        return acted(page, `Clicked ${ref}.`, before)
-      })
-  )
-
-  server.registerTool(
-    'hover',
-    {
-      description:
-        'Move the mouse over an element by ref, to open menus or tooltips that appear on hover.',
-      inputSchema: { ref: refArg, ...pageArgs }
-    },
-    ({ ref, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await page.driver.checkRef(ref)
-        const result = await untilDialog(page, () => page.driver.hover(ref))
-        if ('dialog' in result) return text(`Hovered ${ref}. ${dialogNote(result.dialog)}`)
-        return acted(page, `Hovered over ${ref}.`, before)
-      })
-  )
-
-  server.registerTool(
-    'type',
-    {
-      description:
-        'Replace the content of a text field by ref with text (date, time and color fields take their value format), and optionally press Enter.',
-      inputSchema: {
-        ref: refArg,
-        text: z.string().describe('Text to enter'),
-        submit: z.boolean().optional().describe('Press Enter afterwards'),
-        ...pageArgs
-      }
-    },
-    ({ ref, text: value, submit, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await page.driver.checkRef(ref)
-        const result = await untilDialog(page, () => page.driver.fill(ref, value))
-        if ('dialog' in result) {
-          return text(`Typed into ${ref}. ${dialogNote(result.dialog)}`)
-        }
-        if (!submit) return text(`Typed into ${ref}.${dialogSuffix(page)}`)
-        await pressKey(page, 'Enter')
-        return acted(page, `Typed into ${ref} and pressed Enter.`, before)
-      })
-  )
-
-  server.registerTool(
-    'select_option',
-    {
-      description:
-        'Choose an option in a dropdown that is a <select> (a combobox with options in the snapshot), by its value or visible label. Pass several values only for multi-selects. Dropdowns built from other elements are opened and picked with click.',
-      inputSchema: {
-        ref: refArg,
-        values: z.array(z.string()).min(1).describe('Option values or labels'),
-        ...pageArgs
-      }
-    },
-    ({ ref, values, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await page.driver.checkRef(ref)
-        const result = await untilDialog(page, () => page.driver.select(ref, values))
-        if ('dialog' in result) {
-          return text(`Selected in ${ref}. ${dialogNote(result.dialog)}`)
-        }
-        return acted(
-          page,
-          `Selected ${result.value.map((v) => JSON.stringify(v)).join(', ')} in ${ref}.`,
-          before
-        )
-      })
-  )
-
-  server.registerTool(
-    'press_key',
-    {
-      description:
-        'Press a key or shortcut in the focused element, e.g. Enter, Escape, Tab, ArrowDown, or "a" with modifiers ["cmd"] for select all. "cmd" is the shortcut key, ⌘ on the Mac and Ctrl elsewhere. cmd+A/C/V/X/Z run the real edit commands.',
-      inputSchema: {
-        key: z.string(),
-        modifiers: z.array(z.enum(['cmd', 'shift', 'alt', 'ctrl'])).optional(),
-        ...pageArgs
-      }
-    },
-    ({ key, modifiers, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await pressKey(page, key, modifiers)
-        return acted(page, `Pressed ${[...(modifiers ?? []), key].join('+')}.`, before)
-      })
-  )
-
-  server.registerTool(
-    'handle_dialog',
-    {
-      description:
-        'Answer the alert or confirm dialog the page is waiting on: accept (OK) or dismiss (Cancel). Tools say when a page opened one.',
-      inputSchema: {
-        accept: z.boolean().describe('true for OK, false for Cancel'),
-        ...pageArgs
-      }
-    },
-    ({ accept, browser: id, tab }) =>
-      act(
+    ({ steps, screenshot, browser: id, tab }) => {
+      const watches = onlyWaits(steps)
+      return act(
         id,
         tab,
-        async (page) => {
-          const before = page.contents.getURL()
-          const dialog = page.dialog
-          if (!dialog) return text('No dialog is open.')
-          if (!dialog.answer) return text(dialogNote(dialog))
-          dialog.answer(accept)
-          return acted(page, `${accept ? 'Accepted' : 'Dismissed'} the dialog.`, before)
-        },
-        { duringDialog: true, afterVoice: false }
-      )
-  )
-
-  server.registerTool(
-    'paste_image',
-    {
-      description:
-        'Paste a local image into the focused element, like copying it and pressing ⌘V. Click the target field first. For other file types use upload.',
-      inputSchema: { path: z.string().describe('Absolute path of the image'), ...pageArgs }
-    },
-    ({ path, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        await pasteImage(page.contents, path)
-        return acted(page, 'Pasted the image.', before)
-      })
-  )
-
-  server.registerTool(
-    'scroll',
-    {
-      description:
-        'Scroll by a number of pixels (negative scrolls up), as the mouse wheel would: the page, or with ref the scrollable area that contains that element (for panes and lists that scroll on their own). Says how far it moved. Only for what the snapshot has no ref for, such as a canvas (a remote desktop or VM), pass x and y instead of ref to turn the wheel at that point of the latest screenshot.',
-      inputSchema: {
-        pixels: z.number(),
-        ref: refArg.optional(),
-        x: pointArg.x.optional(),
-        y: pointArg.y.optional(),
-        ...pageArgs
-      }
-    },
-    ({ pixels, ref, x, y, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        if (x !== undefined || y !== undefined) {
-          if (x === undefined || y === undefined) throw new Error('Pass both x and y.')
-          if (ref) throw new Error('Pass either ref or x and y, not both.')
-          const result = await untilDialog(page, () => page.driver.wheel({ x, y }, pixels))
-          if ('dialog' in result) return text(dialogNote(result.dialog))
-          return text(
-            `Turned the wheel ${pixels}px at (${x}, ${y}). Take a screenshot to see the result.${dialogSuffix(page)}`
-          )
+        (page) =>
+          runSteps(page, steps, {
+            gate: (control) => sendGate(chatFor(id), control),
+            tabs: () => browser.tabs(chatFor(id)).tabs.length,
+            picture: screenshot ? browser : undefined
+          }),
+        // Waiting changes nothing the user sees, and is not in the chat's video.
+        {
+          duringDialog: true,
+          afterVoice: !watches && steps[0].action !== 'dialog',
+          recorded: !watches
         }
-        if (ref) await page.driver.checkRef(ref)
-        const result = await untilDialog(page, () => page.driver.scroll(pixels, ref))
-        if ('dialog' in result) return text(dialogNote(result.dialog))
-        const { moved, area } = result.value
-        if (moved === 0) {
-          return text(
-            `Nothing scrolled: ${area} is already at the ${pixels > 0 ? 'bottom' : 'top'}.`
-          )
-        }
-        return text(`Scrolled ${area} by ${moved}px.${dialogSuffix(page)}`)
-      })
-  )
-
-  server.registerTool(
-    'click_at',
-    {
-      description:
-        'Click at a point of the latest screenshot, in its pixels. Only for what the snapshot has no ref for, such as a canvas: a remote desktop or VM, an emulator, a game, a map. Anything with a ref is clicked with click, which checks what it hits.',
-      inputSchema: {
-        ...pointArg,
-        button: z.enum(['left', 'right', 'middle']).optional().describe('left if left out'),
-        clicks: z.number().int().min(1).max(3).optional().describe('2 for a double click'),
-        ...pageArgs
-      }
-    },
-    ({ x, y, button, clicks, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        const how = `${clicks === 2 ? 'Double-clicked' : clicks === 3 ? 'Triple-clicked' : 'Clicked'}${button && button !== 'left' ? ` the ${button} button` : ''}`
-        const result = await untilDialog(page, () =>
-          page.driver.clickAt({ x, y }, button ?? 'left', clicks ?? 1)
-        )
-        if ('dialog' in result) return text(`${how} at (${x}, ${y}). ${dialogNote(result.dialog)}`)
-        return acted(page, `${how} at (${x}, ${y}).`, before, 'screenshot')
-      })
-  )
-
-  server.registerTool(
-    'move_mouse',
-    {
-      description:
-        'Move the mouse to a point of the latest screenshot without clicking, in its pixels. Only for what the snapshot has no ref for, such as a canvas: to open a hover menu, or to steer a VM whose own pointer moves by how far the mouse moves (a relative mouse, as in many emulators), so it is not where you point. Find its pointer in a screenshot, move by the distance left, and check again.',
-      inputSchema: { ...pointArg, ...pageArgs }
-    },
-    ({ x, y, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const result = await untilDialog(page, () => page.driver.moveTo({ x, y }))
-        if ('dialog' in result) return text(`Moved the mouse. ${dialogNote(result.dialog)}`)
-        return text(
-          `Moved the mouse to (${x}, ${y}). Take a screenshot to see the result.${dialogSuffix(page)}`
-        )
-      })
-  )
-
-  server.registerTool(
-    'drag',
-    {
-      description:
-        'Press the left mouse button at one point of the latest screenshot, move to another and let go, in its pixels: to drag on a canvas (a remote desktop or VM, a drawing, a map) or move something only the mouse can move. For elements with refs, prefer the ref tools.',
-      inputSchema: {
-        fromX: pointArg.x,
-        fromY: pointArg.y,
-        toX: pointArg.x,
-        toY: pointArg.y,
-        ...pageArgs
-      }
-    },
-    ({ fromX, fromY, toX, toY, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        const done = `Dragged from (${fromX}, ${fromY}) to (${toX}, ${toY}).`
-        const result = await untilDialog(page, () =>
-          page.driver.drag({ x: fromX, y: fromY }, { x: toX, y: toY })
-        )
-        if ('dialog' in result) return text(`${done} ${dialogNote(result.dialog)}`)
-        return acted(page, done, before, 'screenshot')
-      })
-  )
-
-  server.registerTool(
-    'type_text',
-    {
-      description:
-        'Type text as key presses into whatever has keyboard focus (click it first), with "\\n" for Enter. Only for what type cannot fill, such as a canvas that reads keys (a remote desktop or VM, a terminal, a game); text fields with refs are filled with type. Other keys and shortcuts go through press_key.',
-      inputSchema: { text: z.string(), ...pageArgs }
-    },
-    ({ text: value, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        const result = await untilDialog(page, () => page.driver.typeText(value))
-        if ('dialog' in result) return text(`Typed the text. ${dialogNote(result.dialog)}`)
-        return acted(page, `Typed ${value.length} characters.`, before, 'screenshot')
-      })
-  )
-
-  server.registerTool(
-    'back',
-    { description: 'Go back in browser history.', inputSchema: { ...pageArgs } },
-    ({ browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        if (page.contents.navigationHistory.canGoBack()) page.contents.navigationHistory.goBack()
-        return acted(page, 'Went back.', before)
-      })
-  )
-
-  server.registerTool(
-    'reload',
-    {
-      description:
-        'Reload the page, as the reload button does, and return its snapshot: to see a code change the dev server did not push to the page, or to start a flow again from a clean page.',
-      inputSchema: {
-        ignore_cache: z
-          .boolean()
-          .optional()
-          .describe('Fetch everything again instead of using what the browser cached'),
-        ...pageArgs
-      }
-    },
-    ({ ignore_cache, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const before = page.contents.getURL()
-        if (ignore_cache) page.contents.reloadIgnoringCache()
-        else page.contents.reload()
-        return acted(page, 'Reloaded the page.', before)
-      })
-  )
-
-  server.registerTool(
-    'wait_for',
-    {
-      description: `Wait for the page, instead of sleeping or polling it with evaluate: until text shows on it (with gone, until it no longer does), until its address contains url, or with neither until it goes quiet (loaded, and no request in flight for half a second). For a page that renders after it loads, a reply streaming in, a spinner ending, a redirect. Up to ${MAX_WAIT_SECONDS}s; call it again to wait longer. Returns what changed on the page.`,
-      inputSchema: {
-        text: z
-          .string()
-          .min(1)
-          .optional()
-          .describe(
-            'Text a snapshot of the page would show, whole or in part; letter case does not matter'
-          ),
-        gone: z.boolean().optional().describe('Wait for the text to go instead'),
-        url: z
-          .string()
-          .min(1)
-          .optional()
-          .describe('Part of the address the page should get to, like /dashboard'),
-        timeout: z
-          .number()
-          .int()
-          .min(1)
-          .max(MAX_WAIT_SECONDS)
-          .optional()
-          .describe(`Seconds to wait; 15 if left out, at most ${MAX_WAIT_SECONDS}`),
-        ...pageArgs
-      }
-    },
-    ({ text: wanted, gone = false, url, timeout = 15, browser: id, tab }) =>
-      act(
-        id,
-        tab,
-        async (page) => {
-          if (gone && wanted === undefined) throw new Error('gone needs the text that should go.')
-          await page.driver.attach()
-          const what =
-            [
-              wanted !== undefined && `${JSON.stringify(wanted)} to ${gone ? 'go' : 'show'}`,
-              url !== undefined && `the address to contain ${JSON.stringify(url)}`
-            ]
-              .filter(Boolean)
-              .join(' and ') || 'the page to go quiet'
-          const started = Date.now()
-          const deadline = started + timeout * 1000
-          let quietSince: number | undefined
-          const met = async (): Promise<boolean> => {
-            if (url !== undefined && !page.contents.getURL().includes(url)) return false
-            if (wanted !== undefined) {
-              const tree = (await page.driver.peek()).toLowerCase()
-              return tree.includes(wanted.toLowerCase()) !== gone
-            }
-            if (url !== undefined) return true
-            const busy = page.contents.isLoadingMainFrame() || page.driver.pending().length > 0
-            quietSince = busy ? undefined : (quietSince ?? Date.now())
-            return quietSince !== undefined && Date.now() - quietSince >= QUIET_MS
-          }
-          let problem = ''
-          for (;;) {
-            try {
-              const result = await untilDialog(page, met)
-              if ('dialog' in result) return text(dialogNote(result.dialog))
-              problem = ''
-              if (result.value) {
-                const took = ((Date.now() - started) / 1000).toFixed(1)
-                return changed(page, `It took ${took}s for ${what}.`, 'snapshot', 0)
-              }
-            } catch (error) {
-              // A page on its way somewhere cannot be read; the next look may find it there.
-              problem = ` The last look at it failed: ${(error as Error).message}`
-            }
-            if (Date.now() >= deadline) break
-            await sleep(CHANGE_POLL_MS)
-          }
-          const inFlight = page.driver
-            .pending()
-            .map((request) => `${request.method} ${request.url}`)
-          const busy =
-            wanted === undefined && url === undefined && inFlight.length
-              ? ` ${inFlight.length} request(s) still in flight: ${inFlight.slice(0, 5).join(', ')}.`
-              : ''
-          return changed(
-            page,
-            `Waited ${timeout}s for ${what}, which it did not.${busy}${problem}`,
-            'snapshot',
-            0
-          )
-        },
-        { afterVoice: false }
       )
-  )
-
-  server.registerTool(
-    'upload',
-    {
-      description:
-        'Attach local files to the page: pass the ref of the upload button or file field (e.g. "Upload", "Files", "Attach") and absolute file paths. Use this instead of asking the user to pick files.',
-      inputSchema: {
-        ref: z.string().describe('Ref of the upload button or file input from snapshot'),
-        paths: z.array(z.string()).min(1).describe('Absolute paths of the files to attach'),
-        ...pageArgs
-      }
-    },
-    ({ ref, paths, browser: id, tab }) =>
-      act(id, tab, async (page) => {
-        const files = paths.map(filePath)
-        const missing = files.filter((file) => !existsSync(file))
-        if (missing.length) throw new Error(`File not found: ${missing.join(', ')}`)
-        const before = page.contents.getURL()
-        await page.driver.checkRef(ref)
-        const result = await untilDialog(page, () => page.driver.upload(ref, files))
-        if ('dialog' in result) return text(dialogNote(result.dialog))
-        return acted(page, `Attached ${files.length} file(s) via ${ref}.`, before)
-      })
+    }
   )
 
   server.registerTool(
     'tabs',
     {
       description:
-        "List the tabs of this chat's browser: id, title and URL, and which is active. Pages open tabs when a link or script asks for a new window.",
-      inputSchema: { ...browserArg }
-    },
-    async ({ browser: id }) => {
-      const { tabs, active } = browser.tabs(chatFor(id))
-      const lines = tabs.map(
-        (tab) =>
-          `${tab.id}${tab === active ? ' (active)' : ''}\t${tab.contents.getTitle() || 'Untitled'}\t${tab.contents.getURL() || tab.url || 'about:blank'}`
-      )
-      return text(lines.join('\n'))
-    }
-  )
-
-  server.registerTool(
-    'new_tab',
-    {
-      description:
-        'Open a new tab, make it the active one, and optionally load a URL in it (returns its snapshot).',
-      inputSchema: { url: z.string().optional().describe('URL to open in the tab'), ...browserArg }
-    },
-    async ({ url, browser: id }) => {
-      const chatId = chatFor(id)
-      await told(chatId)
-      await browser.ensureReady(chatId)
-      const page = browser.newTab(chatId)
-      if (!url) return text(`Opened tab ${page.id}, now the active tab.`)
-      return page.automate(() => load(page, url))
-    }
-  )
-
-  server.registerTool(
-    'select_tab',
-    {
-      description:
-        'Make a tab the active one (the one the user sees and tools act on by default), and return its snapshot.',
-      inputSchema: { tab: z.string().describe('Tab id, like t2 (see tabs)'), ...browserArg }
-    },
-    async ({ tab, browser: id }) => {
-      const chatId = chatFor(id)
-      await told(chatId)
-      browser.selectTab(chatId, tab)
-      return act(id, tab, (page) => snapshot(page))
-    }
-  )
-
-  server.registerTool(
-    'close_tab',
-    {
-      description:
-        'Close a tab (the active one when omitted). The tab that opened it, or a neighbour, becomes active. The browser always keeps one tab.',
+        "The tabs of this chat's browser. list: each tab's id, title and URL, and which is active, the one tools act on by default. new: open a tab, with a URL in it or not. select: make a tab the active one and return its page. close: close a tab, the active one without tab.",
       inputSchema: {
-        tab: z.string().optional().describe('Tab id, like t2 (see tabs)'),
+        action: z.enum(['list', 'new', 'select', 'close']),
+        url: z.string().optional().describe('new: URL to open in the tab'),
+        tab: z.string().optional().describe('select, close: tab id, like t2'),
         ...browserArg
       }
     },
-    async ({ tab, browser: id }) => {
+    async ({ action, url, tab, browser: id }) => {
       const chatId = chatFor(id)
-      await told(chatId)
-      const closing = tab ?? browser.tabs(chatId).active.id
-      browser.closeTab(chatId, closing)
-      const { tabs, active } = browser.tabs(chatId)
-      return text(
-        `Closed tab ${closing}. Open tabs: ${tabs.map((t) => t.id).join(', ')}; ${active.id} is active.`
-      )
+      if (action !== 'list') await told(chatId)
+      switch (action) {
+        case 'list': {
+          const { tabs, active } = browser.tabs(chatId)
+          const lines = tabs.map(
+            (t) =>
+              `${t.id}${t === active ? ' (active)' : ''}\t${t.contents.getTitle() || 'Untitled'}\t${t.contents.getURL() || t.url || 'about:blank'}`
+          )
+          return text(lines.join('\n'))
+        }
+        case 'new': {
+          await browser.ensureReady(chatId)
+          const page = browser.newTab(chatId)
+          if (!url) return text(`Opened tab ${page.id}, now the active tab.`)
+          return page.automate(() => load(page, url, undefined))
+        }
+        case 'select':
+          if (!tab) throw new Error('Pass the tab to select, like t2.')
+          browser.selectTab(chatId, tab)
+          return act(id, tab, (page) => snapshot(page))
+        case 'close': {
+          const closing = tab ?? browser.tabs(chatId).active.id
+          browser.closeTab(chatId, closing)
+          const { tabs, active } = browser.tabs(chatId)
+          return text(
+            `Closed tab ${closing}. Open tabs: ${tabs.map((t) => t.id).join(', ')}; ${active.id} is active.`
+          )
+        }
+      }
     }
   )
 
@@ -1104,10 +599,14 @@ export async function buildServer(
     'download',
     {
       description:
-        "Download a file from a URL using the browser's logins. It is saved to ~/Downloads and the saved path is returned, so you can read or upload it.",
-      inputSchema: { url: z.string().describe('URL of the file'), ...browserArg }
+        "Download a file from a URL with the browser's logins. It is saved to ~/Downloads, and its path is returned. Without url, lists the recent downloads, newest first, those a click started too.",
+      inputSchema: { url: z.string().optional().describe('URL of the file'), ...browserArg }
     },
     async ({ url, browser: id }) => {
+      if (url === undefined) {
+        if (browser.downloads.length === 0) return text('No downloads yet.')
+        return text(browser.downloads.map((d) => `${d.state}\t${d.path}\t${d.url}`).join('\n'))
+      }
       const chatId = chatFor(id)
       await browser.ensureReady(chatId)
       const download = await browser.download(chatId, url)
@@ -1117,23 +616,12 @@ export async function buildServer(
   )
 
   server.registerTool(
-    'downloads',
-    {
-      description:
-        'List recent downloads from the browser (including ones started by clicking links), newest first, with where each file was saved.',
-      inputSchema: { ...browserArg }
-    },
-    async () => {
-      if (browser.downloads.length === 0) return text('No downloads yet.')
-      return text(browser.downloads.map((d) => `${d.state}\t${d.path}\t${d.url}`).join('\n'))
-    }
-  )
-
-  server.registerTool(
     'screenshot',
     {
+      ...ALWAYS,
+      annotations: { readOnlyHint: true },
       description:
-        'Take a screenshot of the visible part of the page. Use it when how the page looks matters; snapshot is better for reading and finding elements. Its pixels are the points click_at, move_mouse, drag and scroll take. With ref, it is of that one element, all of it even where it reaches out of view; with full_page, of the whole page from its top, a screen to a picture, without scrolling it. Those two are for looking only: their pixels are not points to click.',
+        'See how the page looks: the part in view, or with ref one element, or with full_page the whole page from its top, a screen to a picture. navigate, act, evaluate and set_viewport can add one to their answer, which saves this call. Pixels of a picture of the part in view are the x and y act takes; those of the other two are not.',
       inputSchema: {
         ref: refArg.optional().describe('Capture only this element'),
         full_page: z
@@ -1148,17 +636,9 @@ export async function buildServer(
         id,
         tab,
         async (page) => {
-          if (browser.windowHidden) {
-            throw new Error(
-              "Barebone's window is closed or minimized, so pages cannot be captured now. Use snapshot to read the page."
-            )
-          }
+          const hidden = noPictures(browser)
+          if (hidden) throw new Error(hidden)
           if (ref && full_page) throw new Error('Pass either ref or full_page, not both.')
-          const image = (data: string): ToolResult['content'][number] => ({
-            type: 'image',
-            data,
-            mimeType: 'image/png'
-          })
           if (full_page) {
             const result = await untilDialog(page, () => page.driver.pageScreenshots())
             if ('dialog' in result) return text(dialogNote(result.dialog))
@@ -1185,7 +665,7 @@ export async function buildServer(
     'set_viewport',
     {
       description:
-        "Lay the page out at a set size in CSS pixels, to see and test it as on a phone, a tablet or another screen, or to record a video of it at that size: like 390×844 with mobile for a phone, 820×1180 with mobile for a tablet, 1280×720 or 1920×1080 for a desktop video. The page keeps that size whatever the panel's size; the panel shows it in the middle, scaled down when it is bigger. mobile makes it a phone's browser as well: a touch screen, a phone's user agent, and the page's viewport tag applied; the page reloads to take them up. Screenshots and points stay in the page's CSS pixels. The size stays until you call this again; call it without width and height to go back to the size the user picked in the panel (filling the panel unless they picked another). For a video, set it before start_recording.",
+        "Lay the page out at a size in CSS pixels, to see it as on another screen or to record it at that size: 390×844 with mobile for a phone, 820×1180 with mobile for a tablet, 1280×720 or 1920×1080 for a desktop or a video (before start_recording). mobile also makes it a phone's browser (touch, user agent, viewport tag) and reloads the page. It stays until the next call; without width and height, the page gets the user's size back. The panel shows a bigger page scaled down.",
       inputSchema: {
         width: z
           .number()
@@ -1202,10 +682,11 @@ export async function buildServer(
           .optional()
           .describe("Height in CSS pixels; leave out with width to go back to the user's size"),
         mobile: z.boolean().optional().describe('A phone or tablet; false if left out'),
+        ...pictureArg,
         ...pageArgs
       }
     },
-    ({ width, height, mobile, browser: id, tab }) =>
+    ({ width, height, mobile, screenshot, browser: id, tab }) =>
       act(id, tab, async (page) => {
         if ((width === undefined) !== (height === undefined)) {
           throw new Error("Pass both width and height, or neither to go back to the user's size.")
@@ -1214,17 +695,20 @@ export async function buildServer(
           width !== undefined && height !== undefined
             ? { width, height, mobile: mobile ?? false }
             : undefined
-        const before = page.contents.getURL()
+        await page.driver.attach()
+        const start = before(page)
+        const seen = { watch: false, picture: screenshot ? browser : undefined }
         await browser.setViewport(chatFor(id), page, viewport)
-        if (!viewport) return acted(page, "The page has the user's size again.", before)
+        if (!viewport) return after(page, "The page has the user's size again.", start, seen)
         const shown =
           page.scale < 1
             ? ` The panel shows it at ${Math.round(page.scale * 100)}%, as it is bigger; a video of it has the pixels it shows at, so a bigger panel records it sharper.`
             : ''
-        return acted(
+        return after(
           page,
           `The page is laid out at ${width}×${height}${viewport.mobile ? ' as on a phone' : ''}.${shown}`,
-          before
+          start,
+          seen
         )
       })
   )
@@ -1233,7 +717,7 @@ export async function buildServer(
     'pdf',
     {
       description:
-        'Save the page as a PDF file, as printing it would, with its backgrounds. For a local HTML file, navigate to its file:// URL first. Use this instead of a headless browser to turn a page or an HTML file into a PDF.',
+        'Save the page as a PDF file, as printing it would, with its backgrounds. For a local HTML file, navigate to its file:// URL first.',
       inputSchema: {
         path: z.string().describe('Absolute path of the PDF file to write'),
         pageSize: z
@@ -1250,13 +734,15 @@ export async function buildServer(
         tab,
         async (page) => {
           if (!isAbsolute(path)) throw new Error(`"path" must be absolute: ${path}`)
-          const result = await untilDialog(page, () =>
-            page.contents.printToPDF({
+          await page.driver.attach()
+          const result = await untilDialog(page, async () => {
+            await page.driver.beforePicture()
+            return page.contents.printToPDF({
               pageSize: pageSize ?? 'A4',
               landscape: landscape ?? false,
               printBackground: true
             })
-          )
+          })
           if ('dialog' in result) return text(dialogNote(result.dialog))
           await mkdir(dirname(path), { recursive: true })
           await writeFile(path, result.value)
@@ -1269,8 +755,9 @@ export async function buildServer(
   server.registerTool(
     'evaluate',
     {
+      ...ALWAYS,
       description:
-        'Run a JavaScript expression in the page, or in one of its iframes, and return its JSON-serialized result. A promise is awaited. It is stopped after 10 seconds unless you give it a longer timeout. For what has a tool of its own, use that instead of a script: snapshot with find or ref to read a part of the page, wait_for to wait for the page, reload to reload it, network to see its requests and their answers, console to read what it logged.',
+        'Run a JavaScript expression in the page, or in one of its iframes, and return its result as JSON. A promise is awaited, for 10 seconds unless timeout says longer. For what the page itself knows: a value, a style, a size, its state. To click, type and wait, use act, which makes real input and answers with what changed; to read text, snapshot with find or ref.',
       inputSchema: {
         expression: z.string(),
         timeout: z
@@ -1288,24 +775,42 @@ export async function buildServer(
           .describe(
             'Run in this iframe of the latest snapshot: the start of its refs, like f1 for f1e3. The page when left out.'
           ),
+        ...pictureArg,
         ...pageArgs
       }
     },
-    ({ expression, iframe, timeout, browser: id, tab }) =>
+    ({ expression, iframe, timeout, screenshot, browser: id, tab }) =>
       act(id, tab, async (page) => {
-        const result = await untilDialog(page, () =>
-          page.driver.evaluate(expression, iframe, timeout && timeout * 1000)
-        )
+        await page.driver.attach()
+        const start = before(page)
+        const picture = screenshot ? browser : undefined
+        let result: Awaited<ReturnType<typeof untilDialog<unknown>>>
+        try {
+          result = await untilDialog(page, () =>
+            page.driver.evaluate(expression, iframe, timeout && timeout * 1000)
+          )
+        } catch (error) {
+          await untilDialog(page, () => page.driver.settle(start.at))
+          if (page.driver.documents === start.document) throw error
+          return after(
+            page,
+            'The script sent the page to another document before it returned anything.',
+            start,
+            { picture }
+          )
+        }
         if ('dialog' in result) return text(dialogNote(result.dialog))
-        return text(JSON.stringify(result.value, null, 2) ?? 'undefined')
+        const value = JSON.stringify(result.value, null, 2) ?? 'undefined'
+        return picture ? after(page, value, start, { watch: false, picture }) : text(value)
       })
   )
 
   server.registerTool(
     'console',
     {
+      annotations: { readOnlyHint: true },
       description:
-        "Show the page's recent errors: console.error and console.warn messages, uncaught exceptions, and failed requests (no answer, or a 4xx or 5xx one), oldest first. Use it when a page misbehaves: a click does nothing, a form will not submit, content stays missing. With level all, it shows what the page printed with console.log, info and debug too, to follow a log line you added to the code.",
+        'What went wrong on the page, oldest first: console errors and warnings, uncaught exceptions and failed requests. navigate and act already answer with the new errors. With level all, also what it printed with console.log, to follow a log line you added.',
       inputSchema: {
         level: z
           .enum(['errors', 'all'])
@@ -1339,8 +844,9 @@ export async function buildServer(
   server.registerTool(
     'network',
     {
+      annotations: { readOnlyHint: true },
       description:
-        'The requests the page made, as the Network tab of DevTools shows them. Without id: the recent ones, oldest first, each with its id, its status (or why it failed, or pending), method, address, kind and how long it took. With id: that one whole, with its headers and the bodies it sent and got. Use it to see what an action sent to the server and what came back, instead of fetching the address yourself. Requests are kept from when these tools first used the tab, across navigations; a body only while the page that asked for it is open.',
+        'The requests the page made, as the Network tab of DevTools shows them: the recent ones, oldest first, with id, status, method, address, kind and time. With id, that one whole: its headers and the bodies it sent and got, while the page that asked for it is open. Use it to see what an action sent and what came back.',
       inputSchema: {
         id: z.string().optional().describe('A request to show whole, like r12'),
         filter: z
@@ -1628,7 +1134,8 @@ export async function buildServer(
           id,
           tab,
           async (page) => {
-            const before = page.contents.getURL()
+            await page.driver.attach()
+            const start = before(page)
             const wait = seconds ?? CLICK_WAIT_SECONDS
             const result = await untilDialog(page, () =>
               page.awaitUser(() => page.driver.waitForClick(ref, wait * 1000, signal))
@@ -1637,7 +1144,7 @@ export async function buildServer(
             const click = result.value
             if ('ended' in click) {
               if (click.ended === 'navigated') {
-                return acted(page, 'The page changed before the user clicked.', before)
+                return after(page, 'The page changed before the user clicked.', start)
               }
               if (click.ended === 'cancelled') return text('Stopped waiting.')
               return text(
@@ -1650,7 +1157,7 @@ export async function buildServer(
                 : click.onTarget
                   ? `The user clicked ${ref} (${click.clicked}), as asked.`
                   : `The user clicked ${click.clicked}, not ${ref}.`
-            return acted(page, done, before)
+            return after(page, done, start)
           },
           // What the user does is in the video.
           { afterVoice: false, recorded: true }

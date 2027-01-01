@@ -107,11 +107,59 @@ export interface OverlayResult {
 }
 
 /**
+ * In-page functions for what the app shows over a page: `makeLayer(css)`, an
+ * empty layer that takes no clicks, and `raiseLayer(host)`, which puts it over
+ * everything else. Shared by the drawings and the agent's cursor (page-cursor.ts).
+ */
+export const TOP_LAYER = `function makeLayer(css) {
+    const host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.popover = 'manual';
+    const style = {
+      all: 'initial',
+      display: 'block',
+      position: 'fixed',
+      inset: '0',
+      width: 'auto',
+      height: 'auto',
+      margin: '0',
+      padding: '0',
+      border: '0',
+      background: 'transparent',
+      overflow: 'hidden',
+      'pointer-events': 'none',
+      'z-index': '2147483647'
+    };
+    for (const [name, value] of Object.entries(style)) host.style.setProperty(name, value, 'important');
+    const root = host.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    root.adoptedStyleSheets = [sheet];
+    return { host, root };
+  }
+
+  /**
+   * Over everything, the page's own dialogs and popovers included. Showing it
+   * again puts it back on top of ones opened after it; that restarts its
+   * animations, so it is done only when there are others.
+   */
+  function raiseLayer(host) {
+    if (!host.isConnected) document.documentElement.append(host);
+    if (host.matches(':popover-open')) {
+      const others = [...document.querySelectorAll(':modal, :popover-open')].some((node) => node !== host);
+      if (!others) return;
+      host.hidePopover();
+    }
+    host.showPopover();
+  }`
+
+/**
  * `function (command)`, run in a frame's isolated world. `injected` is the
  * global that holds Playwright's injected script, which resolves refs.
  */
 export function overlayFunction(injected: string): string {
   return `function (command) {
+  ${TOP_LAYER}
   const injected = globalThis.${injected};
   const SVG = 'http://www.w3.org/2000/svg';
   const COLORS = {
@@ -212,28 +260,7 @@ export function overlayFunction(injected: string): string {
   }
 
   function setup() {
-    const host = document.createElement('div');
-    host.setAttribute('aria-hidden', 'true');
-    host.popover = 'manual';
-    const style = {
-      all: 'initial',
-      display: 'block',
-      position: 'fixed',
-      inset: '0',
-      width: 'auto',
-      height: 'auto',
-      margin: '0',
-      padding: '0',
-      border: '0',
-      background: 'transparent',
-      overflow: 'hidden',
-      'pointer-events': 'none',
-      'z-index': '2147483647'
-    };
-    for (const [name, value] of Object.entries(style)) host.style.setProperty(name, value, 'important');
-    const root = host.attachShadow({ mode: 'closed' });
-    const sheet = new CSSStyleSheet();
-    sheet.replaceSync(\`
+    const { host, root } = makeLayer(\`
       * { box-sizing: border-box; }
       .shapes { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
       .drawing { position: absolute; left: 0; top: 0; overflow: visible; }
@@ -259,7 +286,6 @@ export function overlayFunction(injected: string): string {
       .ring { transform-box: fill-box; transform-origin: center; animation: ring 0.9s ease-out 2; }
       @keyframes ring { from { opacity: 0.9; transform: scale(0.2); } to { opacity: 0; transform: scale(1); } }
     \`);
-    root.adoptedStyleSheets = [sheet];
     const shapes = svg('svg', { class: 'shapes' });
     root.append(shapes);
     return { host, root, shapes, items: [], pointer: null, caption: null, frame: 0 };
@@ -545,26 +571,10 @@ export function overlayFunction(injected: string): string {
   function frame() {
     overlay.frame = 0;
     // A page that rewrites <html> takes the drawings out; put them back on top.
-    if (!overlay.host.isConnected) raise();
+    if (!overlay.host.isConnected) raiseLayer(overlay.host);
     for (const item of overlay.items) item.update();
     if (overlay.pointer) updatePointer(performance.now());
     if (overlay.items.length || overlay.pointer) overlay.frame = requestAnimationFrame(frame);
-  }
-
-  /**
-   * Over everything, the page's own dialogs and popovers included. Showing it
-   * again puts it back on top of ones opened after it; that restarts its
-   * animations, so it is done only when there are others.
-   */
-  function raise() {
-    const host = overlay.host;
-    if (!host.isConnected) document.documentElement.append(host);
-    if (host.matches(':popover-open')) {
-      const others = [...document.querySelectorAll(':modal, :popover-open')].some((node) => node !== host);
-      if (!others) return;
-      host.hidePopover();
-    }
-    host.showPopover();
   }
 
   /** Show the caption, or remove it when \`text\` is empty; \`auto\` keeps it off what is marked. */
@@ -667,7 +677,7 @@ export function overlayFunction(injected: string): string {
       removeCaption();
       break;
   }
-  raise();
+  raiseLayer(overlay.host);
   if (overlay.frame) cancelAnimationFrame(overlay.frame);
   // Placed now, so what is checked below, and a screenshot right after, find them where they belong.
   frame();
