@@ -1,6 +1,6 @@
 {
   "name": "barebone",
-  "version": "1.4.64",
+  "version": "1.4.65",
   "description": "Minimal GUI for opencode and cline",
   "main": "./out/main/index.js",
   "author": "AtheerAPeter",
