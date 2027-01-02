@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { createWriteStream, type WriteStream } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { createWriteStream, statSync, type WriteStream } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import type { Readable } from 'node:stream'
@@ -86,6 +86,21 @@ function numberArg(args: Record<string, unknown>, name: string): number | undefi
     throw new Error(`"${name}" must be a positive number.`)
   }
   return value
+}
+
+function existingCwd(path: string): string {
+  let dir = path
+  while (dir) {
+    try {
+      if (statSync(dir).isDirectory()) return dir
+    } catch {
+      // Missing or inaccessible: walk up to nearest existing parent.
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return homedir()
+    dir = parent
+  }
+  return homedir()
 }
 
 function resolvePath(args: Record<string, unknown>, cwd: string): string {
@@ -295,7 +310,7 @@ const bash: Tool = {
     await loadShellPath()
     const bash = belowApp({ command: '/bin/bash', args: ['-c', command] })
     const child = spawn(bash.command, bash.args, {
-      cwd,
+      cwd: existingCwd(cwd),
       // Its own process group, so stopping it also stops what it started.
       detached: true,
       stdio: ['ignore', 'pipe', 'pipe']

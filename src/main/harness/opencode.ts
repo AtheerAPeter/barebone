@@ -229,70 +229,108 @@ const accountCatalogs = new Map<string, () => Promise<Partial<Record<PlanId, Acc
 
 function accountCatalog(account: Account): Promise<Partial<Record<PlanId, AccountPlan>>> {
   const key = account.orgID ?? 'personal'
-  let catalog = accountCatalogs.get(key)
-  if (!catalog) {
-    catalog = savedCatalog(`opencode-account-${key.replace(/[^\w-]/g, '_')}`, async () => {
-      // The token as it is now: opencode may have renewed it since this list was made.
-      const current = await consoleAccount()
-      if (!current || current.expires < Date.now() + RENEW_MS) throw new Error(RENEW)
-      const response = await fetch(`${current.server}/api/v2/config`, {
-        headers: {
-          authorization: `Bearer ${current.token}`,
-          accept: 'application/json',
-          ...(current.orgID ? { 'x-org-id': current.orgID } : {})
-        },
-        signal: AbortSignal.timeout(10_000)
-      })
-      if (!response.ok) {
-        throw new Error(
-          `Could not load your OpenCode account's models: it answered ${response.status}.`
-        )
-      }
-      return accountPlans((await response.json()) as ConsoleConfig)
-    })
-    accountCatalogs.set(key, catalog)
+  let accountCat = accountCatalogs.get(key)
+  if (!accountCat) {
+    accountCat = savedCatalog(
+      `opencode-account-${key.replace(/[^\w-]/g, '_')}`,
+      async () => {
+        // The token as it is now: opencode may have renewed it since this list was made.
+        const current = await consoleAccount()
+        if (!current || current.expires < Date.now() + RENEW_MS) throw new Error(RENEW)
+        const [response, listed] = await Promise.all([
+          fetch(`${current.server}/api/v2/config`, {
+            headers: {
+              authorization: `Bearer ${current.token}`,
+              accept: 'application/json',
+              ...(current.orgID ? { 'x-org-id': current.orgID } : {})
+            },
+            signal: AbortSignal.timeout(10_000)
+          }),
+          catalog().catch(() => undefined)
+        ])
+        if (!response.ok) {
+          throw new Error(
+            `Could not load your OpenCode account's models: it answered ${response.status}.`
+          )
+        }
+        return accountPlans((await response.json()) as ConsoleConfig, listed)
+      },
+      'v2-overlay'
+    )
+    accountCatalogs.set(key, accountCat)
   }
-  return catalog()
+  return accountCat()
 }
 
 /**
- * Each plan's address and the models the harness can send: those on the
- * Anthropic route (/v1/messages) and those without a package of their own,
- * which take the plan's OpenAI-compatible route; other routes, disabled
- * models, and the free models (which OpenCode serves only to its own app) are
- * left out.
+ * Each plan's address and the models the harness can send. OpenCode Console's
+ * `/api/v2/config` can return either full model definitions (with baseURL) or
+ * a sparse overlay (headers + `{ disabled: true }` overrides) on top of the
+ * standard plan catalog (`listed`). Both shapes are merged here, leaving out
+ * disabled models, free models (OpenCode-only), and unsupported SDK routes.
  */
-function accountPlans(config: ConsoleConfig): Partial<Record<PlanId, AccountPlan>> {
+function accountPlans(
+  config: ConsoleConfig,
+  listed?: Listed
+): Partial<Record<PlanId, AccountPlan>> {
   const plans: Partial<Record<PlanId, AccountPlan>> = {}
   for (const plan of PLANS) {
     const provider = config.providers?.[plan.id]
-    const chatURL = provider?.settings?.baseURL
-    if (!provider || !chatURL) continue
+    if (!provider) continue
+    const chatURL = provider.settings?.baseURL || `${plan.base}/v1`
     let messagesURL: string | undefined
-    const models = Object.entries(provider.models ?? {}).flatMap(([id, m]): Model[] => {
+    const byId = new Map<string, Model>()
+
+    // Base paid models served by the plan, minus any disabled in the account's config.
+    const base = listed?.[plan.id]
+    if (base) {
+      const freeSet = new Set(base.free)
+      for (const model of base.models) {
+        if (freeSet.has(model.id)) continue
+        if (provider.models?.[model.id]?.disabled) continue
+        if (model.api === 'messages') messagesURL ??= plan.base
+        byId.set(model.id, model)
+      }
+    }
+
+    // Explicit full model definitions (when /api/v2/config supplies them directly).
+    for (const [id, m] of Object.entries(provider.models ?? {})) {
+      if (m.disabled) {
+        byId.delete(id)
+        continue
+      }
+      const hasDefinition =
+        m.name !== undefined ||
+        m.package !== undefined ||
+        m.settings !== undefined ||
+        m.cost !== undefined ||
+        m.limit !== undefined ||
+        m.capabilities !== undefined
+      if (!hasDefinition) continue
       const costs = Array.isArray(m.cost) ? m.cost : m.cost ? [m.cost] : []
-      if (m.disabled || costs.every((c) => !c.input && !c.output)) return []
+      if (costs.length > 0 && costs.every((c) => !c.input && !c.output)) continue
       let api: Model['api']
       if (!m.package) api = 'chat'
       else if (m.package === 'aisdk:@ai-sdk/anthropic' && m.settings?.baseURL) {
-        // One Anthropic address per plan: the SDK is given it without its /v1.
-        const base = m.settings.baseURL.replace(/\/v1\/?$/, '')
-        messagesURL ??= base
-        if (base !== messagesURL) return []
+        const baseUrl = m.settings.baseURL.replace(/\/v1\/?$/, '')
+        messagesURL ??= baseUrl
+        if (baseUrl !== messagesURL) continue
         api = 'messages'
-      } else return []
-      return [
-        {
-          id,
-          name: m.name || id,
-          api,
-          vision: m.capabilities?.input?.includes('image') ?? false,
-          maxOutput: m.limit?.output || undefined,
-          context: m.limit?.context || undefined
-        }
-      ]
-    })
-    plans[plan.id] = { chatURL, messagesURL, headers: provider.headers ?? {}, models }
+      } else continue
+      byId.set(id, {
+        id,
+        name: m.name || id,
+        api,
+        vision: m.capabilities?.input?.includes('image') ?? false,
+        maxOutput: m.limit?.output || undefined,
+        context: m.limit?.context || undefined
+      })
+    }
+
+    const models = [...byId.values()]
+    if (models.length) {
+      plans[plan.id] = { chatURL, messagesURL, headers: provider.headers ?? {}, models }
+    }
   }
   return plans
 }
@@ -310,7 +348,9 @@ export const openCode: Provider = {
       const plans = await accountCatalog(account)
       return PLANS.flatMap((plan) => {
         const served = plans[plan.id]
-        return served ? [{ id: plan.id, name: plan.name, models: served.models }] : []
+        return served?.models.length
+          ? [{ id: plan.id, name: plan.name, models: served.models }]
+          : []
       })
     }
     const listed = await catalog()

@@ -571,6 +571,21 @@ const userInstructions = (text: string): string =>
 const instructionsNote = (text: string): string =>
   `(The user's own instructions for every chat, set in Barebone's settings. Follow them throughout this chat.)\n${userInstructions(text)}`
 
+function existingCwd(path: string): string {
+  let dir = path
+  while (dir) {
+    try {
+      if (statSync(dir).isDirectory()) return dir
+    } catch {
+      // Missing or inaccessible: walk up to nearest existing parent.
+    }
+    const parent = dirname(dir)
+    if (parent === dir) return homedir()
+    dir = parent
+  }
+  return homedir()
+}
+
 /**
  * Every chat is told its ID, which picks its own browser, so parallel chats
  * never share a page, and names it to the other chats; and its private key
@@ -994,7 +1009,7 @@ class AgentProcess implements AgentBackend {
     signal.throwIfAborted()
     const requestOptions = { cancellationSignal: signal }
     const chat = store.getChat(chatId)
-    const cwd = store.getProject(chat.projectId).path
+    const cwd = existingCwd(store.getProject(chat.projectId).path)
     // Agents that take HTTP MCP servers over ACP get the browser and chat tools here.
     // Cline's ACP mode ignores session MCP servers; they are registered in cline's
     // own config instead (see cline-mcp.ts).
@@ -1202,7 +1217,7 @@ class AgentProcess implements AgentBackend {
     const connection = await this.connect()
     const { methods } = await loadSdk()
     const { sessionId, configOptions } = await connection.agent.request(methods.agent.session.new, {
-      cwd,
+      cwd: existingCwd(cwd),
       mcpServers: []
     })
     const initial = normalizeOptions(configOptions ?? [])
@@ -3402,7 +3417,7 @@ export class AgentManager implements ChatsApi {
       command,
       ...(timeout !== undefined ? { timeout } : {})
     })
-    const cwd = store.getProject(chat.projectId).path
+    const cwd = existingCwd(store.getProject(chat.projectId).path)
     const running = await background.startBackground(
       chat.id,
       command,
