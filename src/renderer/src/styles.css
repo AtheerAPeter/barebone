@@ -256,7 +256,7 @@ html.no-window-buttons .sidebar-hidden .topbar {
   padding-left: 12px;
 }
 
-html.no-window-buttons .sidebar-hidden .browser-panel.full .panel-toolbar {
+html.no-window-buttons .sidebar-hidden .browser-panel.full .browser-tabs {
   padding-left: 0;
 }
 
@@ -447,8 +447,8 @@ kbd {
 /*
  * Layout: the sidebar's rows lie on the window's floor, and the chat beside
  * them is one shape with round corners that reaches over to the open
- * row (Reach.tsx). The browser is another such sheet, joined to the chat at its
- * open tab (Bridge.tsx); the code panel is flush with the chat.
+ * row (Reach.tsx). The browser is another such sheet, a small gap from the
+ * chat; the code panel is flush with the chat.
  */
 
 .app {
@@ -6857,163 +6857,25 @@ svg.full > .limits-fill {
 
 /*
  * The browser beside a chat: a sheet of the chat's color on the window's
- * floor, as the chat is, and the tabs in the gap between the two, the open one
- * on a bridge that joins them (Bridge.tsx).
+ * floor, as the chat is, with a small gap between the two.
  */
 .browser-panel {
   flex-direction: row;
-  /* The gap, and a page wide enough to use. */
-  min-width: min(360px, 34vw);
+  /* A page wide enough to use. */
+  min-width: min(320px, 34vw);
+  padding-left: 6px;
   border-left: 0;
   background: none;
 }
 
-.browser-rail {
-  position: relative;
-  flex-shrink: 0;
-  width: 42px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  /* The bridge stays clear of the round corners at both ends. */
-  padding: 40px 0 44px;
-  -webkit-app-region: drag;
+.browser-panel.full {
+  padding-left: 0;
 }
 
-.browser-rail > .icon-btn {
-  position: relative;
-  color: var(--text-muted);
-  -webkit-app-region: no-drag;
-}
-
-.rail-tabs {
-  position: relative;
-  min-height: 0;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-
-.rail-tab {
-  position: relative;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-  border-radius: 50%;
-  -webkit-app-region: no-drag;
-}
-
-.rail-tab.active {
-  color: var(--text);
-}
-
-.rail-tab:not(.active):hover {
-  background: var(--fill-strong);
-}
-
-/* With no sheet beside it to join (Settings lies on the window's floor), the open tab has a tile. */
-.settings-open .browser-rail > .reach {
-  display: none;
-}
-
-.settings-open .rail-tab.active,
-.browser-panel.full .rail-tab.active {
-  background: var(--cap-hover);
-}
-
-.rail-tab :is(.panel-tab-icon, .panel-tab-icon img) {
-  width: 16px;
-  height: 16px;
-}
-
-.rail-tab .panel-tab-icon img {
-  border-radius: 4px;
-}
-
-.rail-tab-close {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 15px;
-  height: 15px;
-  display: grid;
-  place-items: center;
-  background: var(--key);
-  color: var(--key-text);
-  border-radius: 50%;
-  opacity: 0;
-}
-
-.rail-tab:hover .rail-tab-close,
-.rail-tab-close:focus-visible {
-  opacity: 1;
-}
-
-/* The tab the agent works in: a ring that turns around it. */
-.rail-tab .panel-tab-agent {
-  display: none;
-}
-
-.rail-tab.controlled::after {
-  content: '';
-  position: absolute;
-  inset: 3px;
-  border: 2px solid var(--accent-text);
-  border-right-color: transparent;
-  border-radius: 50%;
-  pointer-events: none;
-  animation: spin 1.4s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rail-tab.controlled::after {
-    border-right-color: var(--accent-text);
-    animation: none;
-  }
-}
-
-/* A tab's name, beside it while the pointer is on it (TabName in BrowserPanel.tsx). */
-.tab-name {
-  position: fixed;
-  z-index: 60;
-  max-width: 244px;
-  display: flex;
-  flex-direction: column;
-  padding: 6px 11px 7px;
-  background: var(--menu);
-  color: var(--text);
-  font-size: 12.5px;
-  line-height: 1.35;
-  border-radius: var(--radius);
-  box-shadow: var(--menu-shadow);
-  pointer-events: none;
-  translate: 0 -50%;
-}
-
-.tab-name > * {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.tab-name > b {
-  font-weight: var(--weight-strong);
-}
-
-.tab-name > span {
-  color: var(--text-muted);
-}
-
-.tab-name > .tab-name-agent {
-  color: var(--accent-text);
+/* Grabbed anywhere in the gap. */
+.browser-panel > .panel-resize {
+  left: -2px;
+  width: 10px;
 }
 
 .browser-sheet {
@@ -7028,9 +6890,92 @@ svg.full > .limits-fill {
 }
 
 .browser-panel.full .browser-sheet {
-  padding-left: 0;
   background: none;
   border-radius: 0;
+}
+
+/*
+ * The tabs, on top of the sheet, level with the chat's top bar. They are pills,
+ * as the app's other controls are, which follow the sheet's round corner. What
+ * they leave free drags the window.
+ */
+.browser-tabs {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: drag;
+}
+
+.browser-tabs .icon-btn {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  -webkit-app-region: no-drag;
+}
+
+/* The window buttons sit over the start of the row. */
+.sidebar-hidden .browser-panel.full .browser-tabs {
+  padding-left: 72px;
+}
+
+.browser-tab-list {
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Many tabs share the row's width, down to their icons; then the row scrolls. */
+.browser-tab-list .panel-tab {
+  container: browser-tab / inline-size;
+  flex: 0 1 auto;
+  width: 200px;
+  min-width: 34px;
+  height: 30px;
+  padding: 0 5px 0 10px;
+  font-weight: var(--weight-strong);
+  border-radius: var(--radius-pill);
+  -webkit-app-region: no-drag;
+}
+
+.browser-tab-list .panel-tab.active {
+  min-width: 120px;
+  background: var(--cap-hover);
+}
+
+/* The open tab is a pill, with no toolbar to run into. */
+.browser-tab-list .panel-tab::before,
+.browser-tab-list .panel-tab::after {
+  content: none;
+}
+
+/* A long title fades out, which leaves more of it to read than an ellipsis. */
+.browser-tab-list .panel-tab-title {
+  text-overflow: clip;
+  mask-image: linear-gradient(to left, transparent, #000 14px);
+}
+
+.browser-tab-list .panel-tab-icon img {
+  border-radius: 4px;
+}
+
+.browser-tab-list .panel-tab-close {
+  border-radius: 50%;
+}
+
+/* The title has its room until the pointer is there. */
+.browser-tab-list .panel-tab:not(.active, :hover) .panel-tab-close {
+  display: none;
+}
+
+/* Too narrow for a title: the icon alone. */
+@container browser-tab (max-width: 48px) {
+  .panel-tab-title,
+  .panel-tab-close {
+    display: none;
+  }
 }
 
 /* Back, forward, reload, the address and the menu, under the tabs. */
@@ -7349,9 +7294,9 @@ svg.full > .limits-fill {
 }
 
 /*
- * On its sheet: one 40px row, level with the chat's top bar, whose gaps drag
- * the window, and the page under it as a card with round corners, which the
- * page's own view takes from here (main/browser.ts).
+ * On its sheet: a row under the tabs, whose gaps drag the window too, and the
+ * page under it as a card with round corners, which the page's own view takes
+ * from here (main/browser.ts).
  */
 .browser-sheet .panel-toolbar {
   height: 40px;
@@ -7363,11 +7308,6 @@ svg.full > .limits-fill {
 
 .browser-sheet .panel-toolbar > * {
   -webkit-app-region: no-drag;
-}
-
-/* The window buttons sit over the start of the row. */
-.sidebar-hidden .browser-panel.full .panel-toolbar {
-  padding-left: 38px;
 }
 
 .browser-sheet .address {

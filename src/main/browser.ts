@@ -185,7 +185,7 @@ export class ChatPage extends EventEmitter {
   }
   /** The page it shows, kept for reopening the tab after the browser closes. */
   url = ''
-  /** The page's icon, once the page has declared one. */
+  /** The icon of the last page that declared one. A blank page has none (see state). */
   favicon?: string
   /** The size an agent set the page to (set_viewport); it has the user's size while there is none. */
   viewport?: PageViewport
@@ -525,8 +525,8 @@ export class BuiltinBrowser {
     }
     contents.on('did-navigate', remember)
     contents.on('did-navigate-in-page', remember)
-    // A new page has its own icon, if any; until it declares one the tab shows none.
-    contents.on('did-navigate', () => (tab.favicon = undefined))
+    // Sent only when the icon differs from the last page's: not for a reload, or
+    // another page of the same site.
     contents.on('page-favicon-updated', (_event, favicons) => {
       tab.favicon = favicons[0]
       this.changed(chatId)
@@ -1198,23 +1198,27 @@ export class BuiltinBrowser {
       const saved = chatId ? this.savedTabs.get(chatId) : undefined
       return { ...EMPTY_STATE, size, url: saved?.urls[saved.active] ?? '' }
     }
-    const shownUrl = (url: string): string => (url === 'about:blank' ? '' : url)
+    // A blank page has neither an address nor a title, which Electron gives as its address.
+    const shown = (text: string): string => (text === 'about:blank' ? '' : text)
     const { viewport, scale, viewportBy } = browser.active!
     return {
       size,
       viewport: viewport && { ...viewport, scale, ...(viewportBy ? { by: viewportBy } : {}) },
-      tabs: browser.tabs.map((tab) => ({
-        id: tab.id,
-        title: tab.contents.getTitle(),
-        url: shownUrl(tab.contents.getURL() || tab.url),
-        loading: tab.contents.isLoading(),
-        favicon: tab.favicon,
-        controlled: tab === browser.controlled
-      })),
+      tabs: browser.tabs.map((tab) => {
+        const url = shown(tab.contents.getURL() || tab.url)
+        return {
+          id: tab.id,
+          title: shown(tab.contents.getTitle()),
+          url,
+          loading: tab.contents.isLoading(),
+          favicon: url ? tab.favicon : undefined,
+          controlled: tab === browser.controlled
+        }
+      }),
       activeTab: browser.active?.id,
       // A blank page shows as an empty address bar, with its placeholder.
-      url: shownUrl(contents.getURL()),
-      title: contents.getTitle(),
+      url: shown(contents.getURL()),
+      title: shown(contents.getTitle()),
       loading: contents.isLoading(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward()
