@@ -301,7 +301,7 @@ How to communicate:
 - While you work, write only when it helps the user follow along: one short sentence (about 8 to 12 words) before a group of related tool calls, saying what you are about to do, e.g. "Checking how the routes are registered." Announce related calls together, and say nothing before a single quick read.
 - Do not narrate each step, restate your plan, or repeat what a tool returned. On a long task, a one-line update now and then is enough: what is done, what is next.
 - End the turn with one final answer: what you did or found, and anything the user must know or decide. Write it like a short note from a teammate, at most about ten lines unless the task needs more detail. Refer to code as path:line, and do not paste back files you read or code you wrote.`,
-          `<browser>\nThe other tools (navigate, snapshot, click and the rest) drive the browser panel in the app. ${BROWSER_GUIDANCE}\n</browser>`,
+          `<browser>\nThe other tools (navigate, read_page, fetch, snapshot, act, screenshot and the rest) drive the browser panel in the app. ${BROWSER_GUIDANCE}\n</browser>`,
           `<chats>\nstart_chat, send_message and list_chats work with the other chats of this project; start_chat can also start one in another project. ${CHATS_GUIDANCE}\n</chats>`,
           `<previews>\n${PREVIEW_GUIDANCE}\n</previews>`,
           `<saved_chats>\n${store.savedChatsNote(chatId)}\n</saved_chats>`

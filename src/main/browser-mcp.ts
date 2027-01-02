@@ -17,6 +17,16 @@ import {
   type BrowserRouting
 } from './mcp-hub'
 import { MAX_EVALUATE_SECONDS, type PageRequest } from './page-driver'
+import {
+  DEFAULT_BATCH_CHARS,
+  DEFAULT_SINGLE_CHARS,
+  fetchContactSheet,
+  fetchUrls,
+  formatExtractedPage,
+  MAX_FETCH_URLS,
+  MAX_PAGE_CHARS,
+  MAX_SHEET_IMAGES
+} from './page-extract'
 import { COLORS, type Shape, type ShapeStyle, type Target } from './page-overlay'
 import {
   after,
@@ -288,7 +298,7 @@ const shapeArg = z.object({
   type: z
     .enum(['box', 'circle', 'highlight', 'underline', 'arrow', 'note', 'svg'])
     .describe(
-      "box: a frame around it. circle: an ellipse around it. highlight: a marker's tint over it. underline: a line under it. arrow: points at it. note: just its text, at the spot. svg: your own drawing, anything you can draw in SVG."
+      "box: a frame around it. circle: an ellipse around it. highlight: a marker's tint over it. underline: a line under it. arrow: points at ref or x,y (tip) from from_ref or from_x,from_y (tail). note: just its text, at the spot. svg: your own drawing, anything you can draw in SVG."
     ),
   ...markArgs,
   width: z.number().optional().describe('A shape at x and y: its width in pixels'),
@@ -296,15 +306,23 @@ const shapeArg = z.object({
   text: z
     .string()
     .optional()
-    .describe('A label: above a shape, at the tail of an arrow; what a note says'),
+    .describe(
+      'Label text (use text, not label): above a shape, at the tail of an arrow, or a note body'
+    ),
   from_ref: z
     .string()
     .optional()
     .describe(
-      'Arrow: the element it starts from. With neither from_ref nor from_x and from_y, it starts up and to the side of what it points at.'
+      'Arrow tail: the element it starts from (tip is ref or x,y). Omitted, it starts up and to the side of what it points at.'
     ),
-  from_x: z.number().optional().describe('Arrow: where it starts, in screenshot pixels'),
-  from_y: z.number().optional().describe('Arrow: where it starts, in screenshot pixels'),
+  from_x: z
+    .number()
+    .optional()
+    .describe('Arrow tail: where it starts, in screenshot pixels (tip is x,y or ref)'),
+  from_y: z
+    .number()
+    .optional()
+    .describe('Arrow tail: where it starts, in screenshot pixels (tip is x,y or ref)'),
   color: colorArg,
   // Every style is optional: left out, the shape has its usual look.
   stroke: z.number().min(1).max(16).optional().describe('Line width in pixels; 3 if left out'),
@@ -521,6 +539,162 @@ export async function buildServer(
       )
   )
 
+  // Not "read": the app's own agent lists these tools without a prefix, beside its file tool read.
+  server.registerTool(
+    'read_page',
+    {
+      ...ALWAYS,
+      annotations: { readOnlyHint: true },
+      description:
+        "Read clean text, links and content image URLs from the open tab's live DOM (including Shadow DOM and SPAs) without ARIA boilerplate or network requests. For fetching other URLs with the browser session, use fetch.",
+      inputSchema: {
+        find: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'Keep only lines matching this text (use | for multiple terms, e.g. "price|terms|shipping"), with surrounding context'
+          ),
+        links: z.boolean().optional().describe('Include deduplicated links on the page'),
+        images: z
+          .boolean()
+          .optional()
+          .describe(
+            'Include content image URLs on the page (pass them to fetch contact_sheet to inspect visually)'
+          ),
+        max_chars: z
+          .number()
+          .int()
+          .min(500)
+          .max(MAX_PAGE_CHARS)
+          .optional()
+          .describe(`Max text characters (default ${DEFAULT_SINGLE_CHARS})`),
+        ...pageArgs
+      }
+    },
+    ({ find, links, images, max_chars, browser: id, tab }) =>
+      act(
+        id,
+        tab,
+        async (page) => {
+          const result = await untilDialog(page, () =>
+            page.driver.readPage({ whole: find !== undefined, links, images })
+          )
+          if ('dialog' in result) return text(dialogNote(result.dialog))
+          return text(
+            formatExtractedPage(result.value, {
+              url: page.contents.getURL(),
+              find,
+              links,
+              images,
+              maxChars: max_chars ?? DEFAULT_SINGLE_CHARS
+            })
+          )
+        },
+        { afterVoice: false }
+      )
+  )
+
+  server.registerTool(
+    'fetch',
+    {
+      ...ALWAYS,
+      description: `Fetch URLs with the browser's signed-in session (real cookies and user agent, works cross-origin, no tab needed). Pass either urls (1–${MAX_FETCH_URLS} web pages -> clean extracted text, optional links and image URLs; stops automatically if a host rate-limits or bot-checks, and flags JS-only pages) OR contact_sheet (1–${MAX_SHEET_IMAGES} image URLs -> one labeled grid image, supporting JPEG, PNG, WebP, AVIF, GIF and SVG).`,
+      inputSchema: {
+        urls: z
+          .array(z.string())
+          .min(1)
+          .max(MAX_FETCH_URLS)
+          .optional()
+          .describe(
+            `Up to ${MAX_FETCH_URLS} page URLs to fetch (absolute, or relative to the open tab). Mutually exclusive with contact_sheet.`
+          ),
+        find: z
+          .string()
+          .min(1)
+          .optional()
+          .describe(
+            'With urls: keep only lines matching this text (use | for multiple terms, e.g. "price|terms|shipping"), with surrounding context'
+          ),
+        links: z.boolean().optional().describe('With urls: include deduplicated links'),
+        images: z
+          .boolean()
+          .optional()
+          .describe(
+            'With urls: include content image URLs (pass them to fetch contact_sheet to inspect visually)'
+          ),
+        max_chars: z
+          .number()
+          .int()
+          .min(500)
+          .max(MAX_PAGE_CHARS)
+          .optional()
+          .describe(
+            `With urls: max text characters per page (default ${DEFAULT_SINGLE_CHARS} for 1 page, ${DEFAULT_BATCH_CHARS} per page for multiple)`
+          ),
+        contact_sheet: z
+          .array(
+            z.object({
+              url: z.string().describe('Image URL (absolute, or relative to the open tab)'),
+              label: z
+                .string()
+                .optional()
+                .describe('Short label drawn on the tile, like "Option A"')
+            })
+          )
+          .min(1)
+          .max(MAX_SHEET_IMAGES)
+          .optional()
+          .describe(
+            `Up to ${MAX_SHEET_IMAGES} image URLs to fetch and pack into one labeled contact-sheet image (or one image when given 1). Mutually exclusive with urls.`
+          ),
+        ...pageArgs
+      }
+    },
+    async (
+      { urls, find, links, images, max_chars, contact_sheet, browser: id, tab },
+      { signal }
+    ) => {
+      if (Boolean(urls?.length) === Boolean(contact_sheet?.length)) {
+        throw new Error(
+          'Pass either urls (to read pages) or contact_sheet (to inspect images), not both.'
+        )
+      }
+      const chatId = chatFor(id)
+      const basePage = tab
+        ? browser.tabs(chatId).tabs.find((t) => t.id === tab)
+        : browser.activePage(chatId)
+      const baseUrl = basePage?.contents.getURL() || basePage?.url || ''
+      if (contact_sheet?.length) {
+        const sheet = await fetchContactSheet(
+          browser.sessionOf(chatId),
+          contact_sheet,
+          baseUrl,
+          signal
+        )
+        return {
+          content: [
+            { type: 'text', text: sheet.summary },
+            ...(sheet.image ? [image(sheet.image)] : [])
+          ]
+        }
+      }
+      const output = await fetchUrls(
+        browser.sessionOf(chatId),
+        urls!,
+        baseUrl,
+        {
+          find,
+          links,
+          images,
+          maxChars: max_chars ?? (urls!.length > 1 ? DEFAULT_BATCH_CHARS : DEFAULT_SINGLE_CHARS)
+        },
+        signal
+      )
+      return text(output)
+    }
+  )
+
   server.registerTool(
     'act',
     {
@@ -553,15 +727,19 @@ export async function buildServer(
     'tabs',
     {
       description:
-        "The tabs of this chat's browser. list: each tab's id, title and URL, and which is active, the one tools act on by default. new: open a tab, with a URL in it or not. select: make a tab the active one and return its page. close: close a tab, the active one without tab.",
+        "The tabs of this chat's browser. list: each tab's id, title and URL, and which is active, the one tools act on by default. new: open a tab, with a URL in it or not (pass background to keep the current tab active). select: make a tab the active one and return its page. close: close a tab, the active one without tab.",
       inputSchema: {
         action: z.enum(['list', 'new', 'select', 'close']),
         url: z.string().optional().describe('new: URL to open in the tab'),
+        background: z
+          .boolean()
+          .optional()
+          .describe('new: open in the background without switching the active tab'),
         tab: z.string().optional().describe('select, close: tab id, like t2'),
         ...browserArg
       }
     },
-    async ({ action, url, tab, browser: id }) => {
+    async ({ action, url, background, tab, browser: id }) => {
       const chatId = chatFor(id)
       if (action !== 'list') await told(chatId)
       switch (action) {
@@ -575,8 +753,12 @@ export async function buildServer(
         }
         case 'new': {
           await browser.ensureReady(chatId)
-          const page = browser.newTab(chatId)
-          if (!url) return text(`Opened tab ${page.id}, now the active tab.`)
+          const page = browser.newTab(chatId, !background)
+          if (!url) {
+            return text(
+              `Opened tab ${page.id}${background ? ' in the background' : ', now the active tab'}.`
+            )
+          }
           return page.automate(() => load(page, url, undefined))
         }
         case 'select':
@@ -621,7 +803,7 @@ export async function buildServer(
       ...ALWAYS,
       annotations: { readOnlyHint: true },
       description:
-        'See how the page looks: the part in view, or with ref one element, or with full_page the whole page from its top, a screen to a picture. navigate, act, evaluate and set_viewport can add one to their answer, which saves this call. Pixels of a picture of the part in view are the x and y act takes; those of the other two are not.',
+        'See how the open tab looks: the part in view, or with ref one element, or with full_page the whole page from its top, a screen to a picture. navigate, act, evaluate and set_viewport can add one to their answer, which saves this call. Pixels of a picture of the part in view are the x and y act takes; those of the other two are not. To inspect image URLs in a grid, use fetch with contact_sheet.',
       inputSchema: {
         ref: refArg.optional().describe('Capture only this element'),
         full_page: z

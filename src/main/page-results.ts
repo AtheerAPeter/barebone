@@ -1,5 +1,6 @@
 import { once } from 'node:events'
 import type { BuiltinBrowser, ChatPage, PageDialog } from './browser'
+import type { EncodedImage } from './page-extract'
 
 /**
  * What the browser tools answer: the page as a snapshot, and after an action,
@@ -16,10 +17,10 @@ export const text = (value: string): ToolResult => ({
   content: [{ type: 'text', text: value }]
 })
 
-export const image = (data: string): ToolResult['content'][number] => ({
+export const image = (encoded: EncodedImage): ToolResult['content'][number] => ({
   type: 'image',
-  data,
-  mimeType: 'image/png'
+  data: encoded.data,
+  mimeType: encoded.mimeType
 })
 
 /** How long an action that changed nothing yet is watched for an update it started (a timer, an animation). */
@@ -67,7 +68,8 @@ export async function snapshot(page: ChatPage, note = ''): Promise<ToolResult> {
 }
 
 export function shown(page: ChatPage, tree: string, note: string): ToolResult {
-  const header = `Tab: ${page.id}\nURL: ${page.contents.getURL()}\nTitle: ${page.contents.getTitle()}`
+  const scroll = page.driver.scrollSummary()
+  const header = `Tab: ${page.id}\nURL: ${page.contents.getURL()}\nTitle: ${page.contents.getTitle()}${scroll ? `\n${scroll}` : ''}`
   return text(`${header}${note ? `\n${note}` : ''}\n\n${tree}`)
 }
 

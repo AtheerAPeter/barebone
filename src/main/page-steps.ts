@@ -222,14 +222,17 @@ async function targetOf(
   step: Step,
   gate: (control: { name: string; value: string }) => string | undefined
 ): Promise<StepTarget | undefined> {
-  if (step.ref !== undefined) await page.driver.checkRef(step.ref)
-  const ref =
-    step.ref ??
-    (step.name === undefined
-      ? undefined
-      : await page.driver.named(step.name, step.role, USES[step.action] ?? 'click'))
-  if (ref === undefined) return undefined
-  const control = await page.driver.nameAndValue(ref)
+  let ref: string
+  let control: { role: string; name: string; value: string }
+  if (step.ref !== undefined) {
+    ref = step.ref
+    control = await page.driver.inspectRef(ref)
+  } else if (step.name !== undefined) {
+    ref = await page.driver.named(step.name, step.role, USES[step.action] ?? 'click')
+    control = await page.driver.nameAndValue(ref)
+  } else {
+    return undefined
+  }
   // A bot sends nothing in the user's name before they approve it (see approvals.ts).
   const refused = step.action === 'click' ? gate(control) : undefined
   if (refused) throw new Error(refused)

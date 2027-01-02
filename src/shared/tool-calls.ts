@@ -31,6 +31,8 @@ export function harnessTool(tool: ToolItem): { server: Harness; name: string } |
 const HARNESS_VERBS: Partial<Record<Harness, Record<string, [string, string]>>> = {
   browser: {
     navigate: ['Opened', 'Opening'],
+    read_page: ['Read the page', 'Reading the page'],
+    fetch: ['Fetched pages', 'Fetching pages'],
     snapshot: ['Read the page', 'Reading the page'],
     act: ['Worked on the page', 'Working on the page'],
     click: ['Clicked on the page', 'Clicking on the page'],
@@ -226,6 +228,25 @@ function harnessWords(tool: ToolItem): { verbs: [string, string]; target: string
   if (harness.server === 'browser' && harness.name === 'act') {
     const words = stepWords(tool)
     if (words) return words
+  }
+  if (harness.server === 'browser' && harness.name === 'fetch') {
+    if (Array.isArray(input.contact_sheet) && input.contact_sheet.length > 0) {
+      const n = input.contact_sheet.length
+      return {
+        verbs: ['Looked at', 'Looking at'],
+        target: n === 1 ? 'an image' : `${n} images`
+      }
+    }
+    if (Array.isArray(input.urls)) {
+      const count = input.urls.length
+      if (count > 1) return { verbs: ['Fetched', 'Fetching'], target: `${count} pages` }
+      if (count === 1) {
+        return {
+          verbs: ['Fetched', 'Fetching'],
+          target: harnessTarget('browser', 'navigate', { url: input.urls[0] }) || 'a page'
+        }
+      }
+    }
   }
   const button = harness.server === 'browser' && harness.name === 'navigate'
   const action = button ? input.url : input.action

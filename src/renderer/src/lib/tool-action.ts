@@ -74,6 +74,7 @@ export type ToolAction =
 const HARNESS_ACTIONS: Record<Harness, Record<string, ToolAction>> = {
   browser: {
     snapshot: 'look',
+    read_page: 'look',
     click: 'click',
     click_at: 'click',
     wait_for_click: 'click',

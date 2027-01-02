@@ -25,6 +25,7 @@ import {
   type SavedTabs
 } from '../shared/types'
 import { PageDriver } from './page-driver'
+import { closeExtractHelper } from './page-extract'
 
 /**
  * `persist:` partitions are stored on disk, so cookies, localStorage and
@@ -351,6 +352,8 @@ export class BuiltinBrowser {
   private waitingForPanel: (() => void)[] = []
   /** Chats whose browser stays open whatever the panel shows, and how many keep each open. */
   private kept = new Map<string, number>()
+  /** Chats currently inside ensureReady(), so a concurrent prune() cannot close them mid-open. */
+  private ensuring = new Map<string, number>()
   /** The size the user picked for chats' pages (see setSize). */
   private size: BrowserSize = 'panel'
   /** Told when the user picks a size in the panel's menu, to keep it. */
@@ -623,21 +626,26 @@ export class BuiltinBrowser {
     })
   }
 
+  /** The Electron session (cookies, UA, network stack) for a chat's browser profile. */
+  sessionOf(chatId: string): Session {
+    return this.sessionFor(this.partitionOf(chatId))
+  }
+
   /** A chat's tabs, its browser opened if needed. */
   tabs(chatId: string): { tabs: ChatPage[]; active: ChatPage } {
     const browser = this.browserFor(chatId)
     return { tabs: browser.tabs, active: browser.active! }
   }
 
-  /** Open a blank tab in a chat's browser and make it the active one. */
-  newTab(chatId: string): ChatPage {
+  /** Open a blank tab in a chat's browser, active unless `activate` is false. */
+  newTab(chatId: string, activate = true): ChatPage {
     const browser = this.browserFor(chatId)
     if (browser.tabs.length >= MAX_TABS) {
       throw new Error(
         `This browser has ${MAX_TABS} tabs open, the most it can have. Close some first.`
       )
     }
-    return this.addTab(chatId, browser, { url: '', activate: true })
+    return this.addTab(chatId, browser, { url: '', activate })
   }
 
   /** Make a tab the active one, shown in the panel when its chat is selected. */
@@ -762,7 +770,8 @@ export class BuiltinBrowser {
   prune(): void {
     for (const [chatId, browser] of [...this.chats.entries()]) {
       const shown = chatId === this.activeChat && this.panelBounds
-      if (!shown && !this.isRunning(chatId) && !this.kept.has(chatId)) {
+      const busy = this.ensuring.has(chatId) || browser.tabs.some((tab) => tab.automated)
+      if (!shown && !this.isRunning(chatId) && !this.kept.has(chatId) && !busy) {
         this.closeBrowser(chatId)
       } else {
         for (const tab of browser.tabs) this.updateThrottling(chatId, tab)
@@ -999,21 +1008,28 @@ export class BuiltinBrowser {
    * other chat when the user selects it.
    */
   async ensureReady(chatId: string, tabId?: string): Promise<ChatPage> {
-    if (chatId === this.activeChat && !this.panelBounds) {
-      const shown = new Promise<void>((resolve) => this.waitingForPanel.push(resolve))
-      this.requestShow(chatId)
-      await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, 3000))])
-    } else if (chatId !== this.activeChat) {
-      this.requestShow(chatId)
+    this.ensuring.set(chatId, (this.ensuring.get(chatId) ?? 0) + 1)
+    try {
+      if (chatId === this.activeChat && !this.panelBounds) {
+        const shown = new Promise<void>((resolve) => this.waitingForPanel.push(resolve))
+        this.requestShow(chatId)
+        await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, 3000))])
+      } else if (chatId !== this.activeChat) {
+        this.requestShow(chatId)
+      }
+      const browser = this.browserFor(chatId)
+      const tab = tabId ? this.findTab(browser, tabId) : browser.active!
+      // A reopened tab loads its page on first use. A new one may still be
+      // loading its first page, which would abort a navigation started now.
+      await loadedWithin(tab.load())
+      // A page whose renderer crashed comes back by loading it again.
+      if (tab.contents.isCrashed()) await reloadAndWait(tab.contents)
+      return tab
+    } finally {
+      const left = (this.ensuring.get(chatId) ?? 1) - 1
+      if (left > 0) this.ensuring.set(chatId, left)
+      else this.ensuring.delete(chatId)
     }
-    const browser = this.browserFor(chatId)
-    const tab = tabId ? this.findTab(browser, tabId) : browser.active!
-    // A reopened tab loads its page on first use. A new one may still be
-    // loading its first page, which would abort a navigation started now.
-    await loadedWithin(tab.load())
-    // A page whose renderer crashed comes back by loading it again.
-    if (tab.contents.isCrashed()) await reloadAndWait(tab.contents)
-    return tab
   }
 
   /** Download a URL with the browser's logins and wait until the file is saved. */
@@ -1217,6 +1233,7 @@ export class BuiltinBrowser {
    * window, which crashes the app and saves the blank tab over the chat's tabs.
    */
   closeAll(): void {
+    closeExtractHelper()
     for (const chatId of [...this.chats.keys()]) this.closeBrowser(chatId)
   }
 

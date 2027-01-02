@@ -3,6 +3,13 @@ import { nativeImage, type WebContents } from 'electron'
 import type { PageViewport } from '../shared/types'
 import { cursorFunction, removeCursor, type CursorMove } from './page-cursor'
 import {
+  encodeImage,
+  READ_PAGE_SCRIPT,
+  type EncodedImage,
+  type ExtractedPage,
+  type ExtractOptions
+} from './page-extract'
+import {
   overlayFunction,
   type OverlayCommand,
   type OverlayResult,
@@ -58,7 +65,11 @@ const PICTURE_WAIT_MS = 1_500
 /** How long a snapshot may spend reading iframes. */
 const FRAMES_TIMEOUT = 2_000
 /** Longest snapshot returned, in characters, so one page cannot flood the model. */
-const MAX_SNAPSHOT = 50_000
+const MAX_SNAPSHOT = 35_000
+/** Most characters of elements never shown that one answer about changes writes out. */
+const MAX_UNSEEN = 5_000
+/** Max long edge (px) for multi-screen full-page screenshots to keep vision cost low. */
+const MAX_FULL_PAGE_EDGE = 1280
 /** Elements a stale ref could mean that an error lists. */
 const MAX_CANDIDATES = 10
 /** Longest console or network message kept, in characters. */
@@ -256,24 +267,39 @@ const SNAPSHOT = `function (refPrefix, track) {
   if (!root) return { full: '', iframeRefs: [] };
   const snapshot = injected.incrementalAriaSnapshot(root, { mode: 'ai', refPrefix, track: track ? 'agent' : undefined });
   ${REMEMBER_REFS}
+  const se = document.scrollingElement || document.documentElement;
   return {
     full: snapshot.full,
     incremental: snapshot.incremental,
-    iframeRefs: snapshot.iframeRefs.filter((ref) => ref in snapshot.iframeDepths)
+    iframeRefs: snapshot.iframeRefs.filter((ref) => ref in snapshot.iframeDepths),
+    scroll: refPrefix ? undefined : {
+      y: Math.round(scrollY),
+      height: Math.round(se ? se.scrollHeight : innerHeight),
+      viewW: Math.round(innerWidth),
+      viewH: Math.round(innerHeight)
+    }
   };
 }`
 
 /**
- * The element a ref names now. Pages that re-render (React and the like)
- * replace elements, which leaves the ref pointing at nothing; the elements in
- * a fresh tree with the ref's role and name are then the candidates. That tree
- * is not tracked, so changes stay relative to what the agent was last shown.
+ * The element a ref names now, together with its role/name/value when present.
+ * Combines ref validation and control description into one roundtrip; when the
+ * element was replaced by a re-render, collects matching candidates as LOCATE does.
  */
 const LOCATE = `function (ref) {
   const injected = globalThis.${INJECTED};
   const last = injected._lastAriaSnapshotForQuery;
   const current = last && last.elements.get(ref);
-  if (current && current.isConnected) return { ref };
+  if (current && current.isConnected) {
+    const named = current._ariaRef;
+    const button = current.matches('button, input[type=submit], input[type=button], input[type=image]');
+    return {
+      ref,
+      role: (named && named.role) || '',
+      name: (named && named.name) || '',
+      value: button && typeof current.value === 'string' ? current.value : ''
+    };
+  }
   const was = globalThis.${INJECTED}Refs && globalThis.${INJECTED}Refs.get(ref);
   const root = document.body || document.documentElement;
   if (!was || !root) return {};
@@ -623,6 +649,45 @@ const DRAWS = `function () {
   });
 }`
 
+/** Hide small fixed/sticky chrome (navbars, floating bars) for lower full-page slices. */
+const HIDE_STICKY = `function () {
+  const saved = (globalThis.${INJECTED}Sticky ??= []);
+  const maxH = innerHeight * 0.35;
+  for (const el of document.querySelectorAll('*')) {
+    const pos = getComputedStyle(el).position;
+    if (pos !== 'fixed' && pos !== 'sticky') continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.height <= 0 || rect.height >= maxH) continue;
+    saved.push([el, el.style.getPropertyValue('visibility'), el.style.getPropertyPriority('visibility')]);
+    el.style.setProperty('visibility', 'hidden', 'important');
+  }
+}`
+
+const RESTORE_STICKY = `function () {
+  const saved = globalThis.${INJECTED}Sticky;
+  if (!saved) return;
+  for (const [el, val, prio] of saved) {
+    if (val) el.style.setProperty('visibility', val, prio);
+    else el.style.removeProperty('visibility');
+  }
+  saved.length = 0;
+}`
+
+/** Scroll the window instantly to `y` and wait one frame so the compositor paints it. */
+const SCROLL_TO = `async function (y) {
+  window.scrollTo({ top: y, behavior: 'instant' });
+  await new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+    setTimeout(resolve, 60);
+  });
+  return {
+    y: Math.round(window.scrollY),
+    height: Math.round((document.scrollingElement || document.documentElement).scrollHeight),
+    viewW: Math.round(innerWidth),
+    viewH: Math.round(innerHeight)
+  };
+}`
+
 /** The viewport's size in CSS pixels, scrollbars included: the area screenshots show. */
 const VIEWPORT = `function () {
   return { width: innerWidth, height: innerHeight };
@@ -758,6 +823,15 @@ const PROBLEMS: Record<string, (by?: string) => string> = {
 /** Errors that mean the document or frame went away mid-command. */
 const PAGE_CHANGED =
   /context was destroyed|cannot find context|no frame for given id|frame with the given id was not found|inspected target navigated or closed/i
+
+/** The document or frame went away; `started` is false when what was asked of it never ran. */
+class PageChangedError extends Error {
+  constructor(readonly started: boolean) {
+    super(
+      'The page changed while it was being read (it navigated or a frame went away). Take a new snapshot.'
+    )
+  }
+}
 
 function staleRef(ref: string): string {
   return `No element with ref ${ref}. Refs change when the page does; take a new snapshot.`
@@ -899,6 +973,18 @@ export class PageDriver {
   private attaching?: Promise<void>
   /** DevTools sessions of out-of-process iframes, by frame id. */
   private readonly frameSessions = new Map<string, string>()
+  /** Cached main frame id (cleared on reset), avoiding repeated Page.getFrameTree calls. */
+  private mainFrameId?: string
+  /** Cached isolated world context ids with Playwright injected, keyed by `${sessionId}:${frameId}`. */
+  private readonly isolatedContexts = new Map<string, number>()
+  /** Monotonic generation bumped on any navigation/context loss so in-flight creates never poison the cache. */
+  private contextGen = 0
+  /** Refs actually returned to the agent in this document, so truncated diffs expand unseen nodes. */
+  private readonly seenRefs = new Set<string>()
+  /** Whether the last full snapshot of this document was truncated at MAX_SNAPSHOT. */
+  private wasTruncated = false
+  /** Latest scroll/viewport dimensions from the main frame snapshot. */
+  private lastScroll?: { y: number; height: number; viewW: number; viewH: number }
   /** Numbers that name iframes in refs (f1e5), stable while the page lives. */
   private readonly frameNumbers = new Map<string, number>()
   /** Iframes in the latest snapshot, by number. */
@@ -1198,6 +1284,12 @@ export class PageDriver {
     this.contents.off('did-start-navigation', this.onNavigation)
     this.attaching = undefined
     this.emulated = undefined
+    this.mainFrameId = undefined
+    this.isolatedContexts.clear()
+    this.contextGen++
+    this.seenRefs.clear()
+    this.wasTruncated = false
+    this.lastScroll = undefined
     this.frameSessions.clear()
     this.frames.clear()
     this.pageContexts.clear()
@@ -1232,8 +1324,13 @@ export class PageDriver {
       this.send('Log.enable', {}, childSession).catch(() => undefined)
       this.followIframes(childSession).catch(() => undefined)
     } else if (method === 'Target.detachedFromTarget') {
+      const detached = params.sessionId as string
+      this.contextGen++
       for (const [frameId, id] of this.frameSessions) {
-        if (id === params.sessionId) this.frameSessions.delete(frameId)
+        if (id === detached) this.frameSessions.delete(frameId)
+      }
+      for (const key of this.isolatedContexts.keys()) {
+        if (key.startsWith(`${detached}:`)) this.isolatedContexts.delete(key)
       }
     } else if (method === 'Runtime.executionContextCreated') {
       const context = params.context as {
@@ -1247,6 +1344,16 @@ export class PageDriver {
       method === 'Runtime.executionContextDestroyed' ||
       method === 'Runtime.executionContextsCleared'
     ) {
+      this.contextGen++
+      const prefix = `${sessionId ?? ''}:`
+      for (const [key, id] of this.isolatedContexts) {
+        if (
+          key.startsWith(prefix) &&
+          (method === 'Runtime.executionContextsCleared' || id === params.executionContextId)
+        ) {
+          this.isolatedContexts.delete(key)
+        }
+      }
       for (const [frameId, context] of this.pageContexts) {
         if (
           context.sessionId === sessionId &&
@@ -1256,11 +1363,22 @@ export class PageDriver {
           this.pageContexts.delete(frameId)
         }
       }
-    } else if (!sessionId && method === 'Page.frameNavigated') {
-      const { frame } = params as { frame: { parentId?: string; unreachableUrl?: string } }
-      if (!frame.parentId) {
+    } else if (method === 'Page.frameNavigated') {
+      const { frame } = params as {
+        frame: { id: string; parentId?: string; unreachableUrl?: string }
+      }
+      this.contextGen++
+      this.isolatedContexts.delete(`${sessionId ?? ''}:${frame.id}`)
+      if (!sessionId && !frame.parentId) {
+        for (const key of this.isolatedContexts.keys()) {
+          if (key.startsWith(':')) this.isolatedContexts.delete(key)
+        }
+        this.mainFrameId = frame.id
         this.documents++
         this.unreachable = frame.unreachableUrl !== undefined
+        this.seenRefs.clear()
+        this.wasTruncated = false
+        this.lastScroll = undefined
       }
     } else if (!sessionId && method === 'Page.domContentEventFired') {
       this.documentRead = true
@@ -1408,9 +1526,7 @@ export class PageDriver {
       )
     } catch (error) {
       if (PAGE_CHANGED.test((error as Error).message)) {
-        throw new Error(
-          'The page changed while it was being read (it navigated or a frame went away). Take a new snapshot.'
-        )
+        throw new PageChangedError(!/cannot find context/i.test((error as Error).message))
       }
       throw error
     }
@@ -1428,11 +1544,31 @@ export class PageDriver {
     )
   }
 
+  /** Wait until `done()` becomes true (re-checked on CDP events) or `timeout` elapses. */
+  private waitUntil(done: () => boolean, timeout: number): Promise<void> {
+    if (done() || timeout <= 0) return Promise.resolve()
+    return new Promise((resolve) => {
+      const finish = (): void => {
+        clearTimeout(timer)
+        this.eventListeners.delete(check)
+        this.contents.off('did-stop-loading', check)
+        resolve()
+      }
+      const check = (): void => {
+        if (done()) finish()
+      }
+      const timer = setTimeout(finish, timeout)
+      this.eventListeners.add(check)
+      this.contents.on('did-stop-loading', check)
+      if (done()) finish()
+    })
+  }
+
   /**
    * Wait until the page is done with what was done to it at `since`: it has
    * the document it was sent to, the answers to the requests it made from then
-   * on, and it stopped changing. Each part has a limit, so a page that never
-   * rests is read as it is. Images are not waited for (see beforePicture).
+   * on, and it stopped changing. Event-driven so fast responses wake immediately
+   * without extra polling rounds; images are not waited for (see beforePicture).
    */
   async settle(since: number): Promise<void> {
     await this.attach()
@@ -1441,7 +1577,7 @@ export class PageDriver {
     let answersBy = 0
     while (Date.now() < deadline) {
       if (!this.readable) {
-        await sleep(20)
+        await this.waitUntil(() => this.readable, deadline - Date.now())
         continue
       }
       // A new document makes requests of its own.
@@ -1449,11 +1585,18 @@ export class PageDriver {
         document = this.documents
         answersBy = Date.now() + ANSWERS_TIMEOUT
       }
-      const waiting = this.awaited(since).length > 0
+      if (this.awaited(since).length > 0 && Date.now() < answersBy) {
+        const waitMs = Math.min(answersBy, deadline) - Date.now()
+        await this.waitUntil(
+          () => !this.readable || document !== this.documents || this.awaited(since).length === 0,
+          waitMs
+        )
+        if (!this.readable || document !== this.documents) continue
+      }
       await this.watch(QUIET_MS, RESTLESS_MS)
       if (!this.readable || document !== this.documents) continue
-      // An answer that came while it was watched may not show yet: it is watched once more.
-      if (Date.now() >= answersBy || (!waiting && !this.awaited(since).length)) return
+      // Only loop again if the DOM update started new content requests within answersBy.
+      if (Date.now() >= answersBy || !this.awaited(since).length) return
     }
   }
 
@@ -1464,8 +1607,7 @@ export class PageDriver {
   async stopLoading(): Promise<void> {
     if (!this.contents.isLoading()) return
     this.contents.stop()
-    const deadline = Date.now() + 1000
-    while (this.contents.isLoading() && Date.now() < deadline) await sleep(10)
+    await this.waitUntil(() => !this.contents.isLoading(), 1000)
   }
 
   /**
@@ -1474,12 +1616,10 @@ export class PageDriver {
    */
   async nextDocument(limit: number): Promise<void> {
     const document = this.documents
-    const deadline = Date.now() + limit
-    const arrived = (): boolean =>
-      document !== this.documents && this.documentRead && !this.unreachable
-    while (!arrived() && Date.now() < deadline) {
-      await sleep(20)
-    }
+    await this.waitUntil(
+      () => document !== this.documents && this.documentRead && !this.unreachable,
+      limit
+    )
   }
 
   /** Wait until the page changes, for at most `limit` milliseconds. */
@@ -1498,21 +1638,38 @@ export class PageDriver {
     }
   }
 
+  private frameKey(frame: FrameTarget): string {
+    return `${frame.sessionId ?? ''}:${frame.frameId}`
+  }
+
   private async mainFrame(): Promise<FrameTarget> {
+    if (this.mainFrameId) return { frameId: this.mainFrameId }
     const { frameTree } = await this.send<{ frameTree: { frame: { id: string } } }>(
       'Page.getFrameTree'
     )
-    return { frameId: frameTree.frame.id }
+    this.mainFrameId = frameTree.frame.id
+    return { frameId: this.mainFrameId }
   }
 
-  /** The frame's isolated world, with Playwright's script loaded once per document. */
+  /** The frame's isolated world, cached per document with Playwright's script loaded once. */
   private async context(frame: FrameTarget): Promise<number> {
-    const { executionContextId } = await this.send<{ executionContextId: number }>(
-      'Page.createIsolatedWorld',
-      // Sic: the protocol spells it this way.
-      { frameId: frame.frameId, worldName: WORLD, grantUniveralAccess: false },
-      frame.sessionId
-    )
+    const key = this.frameKey(frame)
+    const cached = this.isolatedContexts.get(key)
+    if (cached !== undefined) return cached
+    const gen = this.contextGen
+    let executionContextId: number
+    try {
+      const created = await this.send<{ executionContextId: number }>(
+        'Page.createIsolatedWorld',
+        // Sic: the protocol spells it this way.
+        { frameId: frame.frameId, worldName: WORLD, grantUniveralAccess: false },
+        frame.sessionId
+      )
+      executionContextId = created.executionContextId
+    } catch (error) {
+      if (!frame.sessionId && frame.frameId === this.mainFrameId) this.mainFrameId = undefined
+      throw error
+    }
     const evaluate = (expression: string): Promise<RemoteResult> =>
       this.send<RemoteResult>(
         'Runtime.evaluate',
@@ -1522,6 +1679,8 @@ export class PageDriver {
     if (!valueOf(await evaluate(`Boolean(globalThis.${INJECTED})`))) {
       valueOf(await evaluate(await loadInjectScript()))
     }
+    // Only cache if no navigation/context destruction occurred while setting up.
+    if (this.contextGen === gen) this.isolatedContexts.set(key, executionContextId)
     return executionContextId
   }
 
@@ -1534,46 +1693,92 @@ export class PageDriver {
     /** Run as if the user had just interacted, so the page may open popups and pickers. */
     userGesture = false
   ): Promise<T> {
-    const response = await this.send<RemoteResult>(
-      'Runtime.callFunctionOn',
-      {
-        functionDeclaration: fn,
-        ...('objectId' in target
-          ? { objectId: target.objectId }
-          : { executionContextId: target.contextId }),
-        arguments: args.map((value) => ({ value })),
-        returnByValue: true,
-        awaitPromise: true,
-        userGesture
-      },
-      frame.sessionId
+    const invoke = async (on: { executionContextId: number } | { objectId: string }): Promise<T> =>
+      valueOf(
+        await this.send<RemoteResult>(
+          'Runtime.callFunctionOn',
+          {
+            functionDeclaration: fn,
+            ...on,
+            arguments: args.map((value) => ({ value })),
+            returnByValue: true,
+            awaitPromise: true,
+            userGesture
+          },
+          frame.sessionId
+        )
+      ) as T
+    if ('objectId' in target) return invoke({ objectId: target.objectId })
+    return this.inContext(frame, target.contextId, (executionContextId) =>
+      invoke({ executionContextId })
     )
-    return valueOf(response) as T
   }
 
   /** Like `call`, for functions that return an element; gives its object id. */
-  private async element(
+  private element(
     frame: FrameTarget,
     contextId: number,
     fn: string,
     args: unknown[]
   ): Promise<string | undefined> {
-    const response = await this.send<RemoteResult>(
-      'Runtime.callFunctionOn',
-      {
-        functionDeclaration: fn,
-        executionContextId: contextId,
-        arguments: args.map((value) => ({ value })),
-        returnByValue: false
-      },
-      frame.sessionId
-    )
-    valueOf(response)
-    return response.result.objectId
+    return this.inContext(frame, contextId, async (executionContextId) => {
+      const response = await this.send<RemoteResult>(
+        'Runtime.callFunctionOn',
+        {
+          functionDeclaration: fn,
+          executionContextId,
+          arguments: args.map((value) => ({ value })),
+          returnByValue: false
+        },
+        frame.sessionId
+      )
+      valueOf(response)
+      return response.result.objectId
+    })
+  }
+
+  /**
+   * Run something in a frame's isolated world. A world kept from before may be
+   * gone though the page is the same: then it runs in a new one, but only when
+   * it never started, since a click must not happen twice.
+   */
+  private async inContext<T>(
+    frame: FrameTarget,
+    contextId: number,
+    run: (contextId: number) => Promise<T>
+  ): Promise<T> {
+    const document = this.documents
+    try {
+      return await run(contextId)
+    } catch (error) {
+      if (!(error instanceof PageChangedError)) throw error
+      this.isolatedContexts.delete(this.frameKey(frame))
+      const main = !frame.sessionId && frame.frameId === this.mainFrameId
+      if (main) this.mainFrameId = undefined
+      if (error.started || document !== this.documents) throw error
+      return run(await this.context(main ? await this.mainFrame() : frame))
+    }
   }
 
   private release(frame: FrameTarget, objectId: string): void {
     this.send('Runtime.releaseObject', { objectId }, frame.sessionId).catch(() => undefined)
+  }
+
+  /** Record refs actually returned to the agent, so truncated diffs expand unseen elements. */
+  private recordSeen(text: string, replace: boolean): void {
+    if (replace) this.seenRefs.clear()
+    for (const ref of refsIn(text)) this.seenRefs.add(ref)
+  }
+
+  /** Concise scroll position note for scrollable pages, zero extra roundtrips. */
+  scrollSummary(): string {
+    const s = this.lastScroll
+    if (!s || s.viewH <= 0 || s.height <= s.viewH + 50) return ''
+    const maxScroll = Math.max(1, s.height - s.viewH)
+    const pct = Math.min(100, Math.max(0, Math.round((s.y / maxScroll) * 100)))
+    const screens = Math.max(1, Math.ceil(s.height / s.viewH))
+    const current = Math.min(screens, Math.floor(s.y / s.viewH) + 1)
+    return `Scroll: ${pct}% (screen ${current}/${screens}, ${s.viewW}×${s.viewH})`
   }
 
   /**
@@ -1590,7 +1795,14 @@ export class PageDriver {
       tree = under
     }
     tree = compact(tree)
-    return capped(part.find ? showing(tree, part.find) : tree)
+    const out = capped(part.find ? showing(tree, part.find) : tree)
+    if (!part.ref && !part.find) {
+      this.wasTruncated = out.truncated
+      this.recordSeen(out.text, true)
+    } else {
+      this.recordSeen(out.text, false)
+    }
+    return out.text
   }
 
   /**
@@ -1603,12 +1815,25 @@ export class PageDriver {
   async changes(): Promise<{ changes?: string; full: string }> {
     const before = this.lastTree
     const { full, changes } = await this.read()
-    const shown = capped(compact(full))
-    if (changes === undefined) return { full: shown }
-    return {
-      full: shown,
-      changes: this.lastTree === before ? '' : capped(shortened(compact(changes)))
+    const fullCompact = compact(full)
+    const fullCapped = capped(fullCompact)
+    if (changes === undefined) {
+      this.wasTruncated = fullCapped.truncated
+      this.recordSeen(fullCapped.text, true)
+      return { full: fullCapped.text }
     }
+    if (this.lastTree === before) return { full: fullCapped.text, changes: '' }
+    let diff = compact(changes)
+    // If a prior full snapshot was truncated, filtering or collapsing can reveal
+    // elements that Playwright marks [unchanged] even though the agent never saw them.
+    if (this.wasTruncated) {
+      diff = expandUnseenChanges(diff, full, this.seenRefs)
+    }
+    const diffCapped = capped(shortened(diff))
+    // What the cut left out was not seen either.
+    if (diffCapped.truncated) this.wasTruncated = true
+    this.recordSeen(diffCapped.text, false)
+    return { full: fullCapped.text, changes: diffCapped.text }
   }
 
   /**
@@ -1619,6 +1844,18 @@ export class PageDriver {
    */
   async peek(): Promise<string> {
     return compact((await this.read(false)).full)
+  }
+
+  /** Extract clean readable text, links and content image URLs directly from the live DOM. */
+  async readPage(options: ExtractOptions = {}): Promise<ExtractedPage> {
+    await this.attach()
+    const frame = await this.mainFrame()
+    return this.call<ExtractedPage>(
+      frame,
+      { contextId: await this.context(frame) },
+      READ_PAGE_SCRIPT,
+      [options]
+    )
   }
 
   private async read(track = true): Promise<FrameTree> {
@@ -1635,19 +1872,23 @@ export class PageDriver {
   }
 
   /**
-   * Fail before an action when its ref names nothing on the page, saying what
-   * the page has in its place: the elements with the ref's role and name. The
-   * action never moves to one of them by itself, since the one left may be
-   * another ("Delete" on the next row): the agent decides.
+   * Validate a ref and return its role, name and value in a single roundtrip.
+   * When the ref is gone, fails with matching replacement candidates so the
+   * agent decides instead of guessing.
    */
-  async checkRef(ref: string): Promise<void> {
+  async inspectRef(ref: string): Promise<{ role: string; name: string; value: string }> {
     const frame = await this.frameOf(ref)
     const found = await this.call<{
       ref?: string
+      role?: string
+      name?: string
+      value?: string
       was?: { role: string; name: string }
       matches?: string[]
     }>(frame, { contextId: await this.context(frame) }, LOCATE, [ref])
-    if (found.ref) return
+    if (found.ref) {
+      return { role: found.role ?? '', name: found.name ?? '', value: found.value ?? '' }
+    }
     if (!found.was || !found.matches) throw new Error(staleRef(ref))
     const was = found.was.name
       ? `${found.was.role} ${JSON.stringify(found.was.name)}`
@@ -1665,6 +1906,11 @@ export class PageDriver {
     throw new Error(
       `${nothing}, as the page replaced it. The page has ${found.matches.length} like it now: ${listed}${more}. Act on the one you mean, or take a new snapshot to tell them apart.`
     )
+  }
+
+  /** Fail before an action when its ref names nothing on the page (see inspectRef). */
+  async checkRef(ref: string): Promise<void> {
+    await this.inspectRef(ref)
   }
 
   /** Keep a console or network message for the console tool. */
@@ -1763,11 +2009,13 @@ export class PageDriver {
     track: boolean
   ): Promise<FrameTree> {
     const contextId = await this.context(frame)
-    const { full, incremental, iframeRefs } = await this.call<{
+    const { full, incremental, iframeRefs, scroll } = await this.call<{
       full: string
       incremental?: string
       iframeRefs: string[]
+      scroll?: { y: number; height: number; viewW: number; viewH: number }
     }>(frame, { contextId }, SNAPSHOT, [refPrefix, track])
+    if (!refPrefix && scroll) this.lastScroll = scroll
     if (!iframeRefs.length) return { full, changes: incremental }
     const children = new Map(
       await Promise.all(
@@ -2427,7 +2675,7 @@ export class PageDriver {
    * size bigger than the panel (see emulate) is drawn smaller than that, so it
    * is drawn again at full size for the capture (see fullSizeScreenshot).
    */
-  async screenshot(): Promise<string> {
+  async screenshot(): Promise<EncodedImage> {
     await this.attach()
     await this.beforePicture()
     // Drawn smaller than its size, the page's picture would be blurred stretched back to it.
@@ -2441,7 +2689,7 @@ export class PageDriver {
       width > 0 && height > 0 && (size.width !== width || size.height !== height)
         ? image.resize({ width, height, quality: 'best' })
         : image
-    return scaled.toPNG().toString('base64')
+    return encodeImage(scaled)
   }
 
   /**
@@ -2451,7 +2699,7 @@ export class PageDriver {
    * session, Chromium puts the page's emulated size back after; another
    * session's capture would leave it laid out at its view's size.
    */
-  private async fullSizeScreenshot(): Promise<string> {
+  private async fullSizeScreenshot(): Promise<EncodedImage> {
     const { view } = await this.layout()
     return this.areaShot({
       x: view.pageX,
@@ -2476,13 +2724,14 @@ export class PageDriver {
   }
 
   /**
-   * PNG of an area of the page, in its document's CSS pixels, as base64.
+   * Picture of an area of the page, in its document's CSS pixels.
    * `beyond` draws what lies outside the viewport too, without scrolling.
    */
   private async areaShot(
     area: { x: number; y: number; width: number; height: number },
-    beyond = false
-  ): Promise<string> {
+    beyond = false,
+    options: { maxEdge?: number; forceJpeg?: boolean; quality?: number } = {}
+  ): Promise<EncodedImage> {
     const { data } = await this.send<{ data: string }>('Page.captureScreenshot', {
       format: 'png',
       clip: { ...area, scale: 1 },
@@ -2492,35 +2741,117 @@ export class PageDriver {
     if (image.isEmpty()) throw new Error('The page has not drawn anything yet.')
     // At the page's CSS pixels, which are the points input at a point takes (see screenshot).
     const size = image.getSize()
-    const width = Math.round(area.width)
-    const height = Math.round(area.height)
+    let width = Math.max(1, Math.round(area.width))
+    let height = Math.max(1, Math.round(area.height))
+    if (options.maxEdge && Math.max(width, height) > options.maxEdge) {
+      const fit = options.maxEdge / Math.max(width, height)
+      width = Math.max(1, Math.round(width * fit))
+      height = Math.max(1, Math.round(height * fit))
+    }
     const fitted =
       size.width !== width || size.height !== height
         ? image.resize({ width, height, quality: 'best' })
         : image
-    return fitted.toPNG().toString('base64')
+    return encodeImage(fitted, { forceJpeg: options.forceJpeg, quality: options.quality })
   }
 
   /**
-   * PNGs of the whole page from its top, a viewport's height each, without
-   * scrolling it: one tall picture would have to shrink until its text cannot
-   * be read (see screenshot). At most MAX_SCREENS of them; `height` is the
-   * page's, to tell how much of it they show.
+   * Pictures of the whole page from its top, a viewport's height each, up to
+   * MAX_SCREENS. Scrolls through the page with `capturePage()` and restores the
+   * original scroll position afterwards: avoids Electron's `captureBeyondViewport`
+   * compositor hangs and lets lazy-loaded images paint before capture.
    */
-  async pageScreenshots(): Promise<{ screens: string[]; height: number }> {
+  async pageScreenshots(): Promise<{ screens: EncodedImage[]; height: number }> {
     await this.attach()
     await this.beforePicture()
-    const { content, view } = await this.layout()
-    const screens: string[] = []
-    for (let y = 0; y < content.height && screens.length < MAX_SCREENS; y += view.clientHeight) {
-      const height = Math.min(view.clientHeight, content.height - y)
-      screens.push(await this.areaShot({ x: 0, y, width: view.clientWidth, height }, true))
+    const frame = await this.mainFrame()
+    const ctx = await this.context(frame)
+    const initial = await this.call<{ y: number; height: number; viewW: number; viewH: number }>(
+      frame,
+      { contextId: ctx },
+      `function () {
+        const se = document.scrollingElement || document.documentElement;
+        return {
+          y: Math.round(window.scrollY),
+          height: Math.round(se ? se.scrollHeight : innerHeight),
+          viewW: Math.round(innerWidth),
+          viewH: Math.round(innerHeight)
+        };
+      }`,
+      []
+    )
+    const screens: EncodedImage[] = []
+    // Capture up to the initial height (and at most MAX_SCREENS) so endless feeds don't keep growing.
+    const totalHeight = initial.height
+    const viewH = Math.max(1, initial.viewH)
+    const scale = this.emulated?.scale
+    let stickyHidden = false
+    try {
+      for (
+        let targetY = 0;
+        targetY < totalHeight && screens.length < MAX_SCREENS;
+        targetY += viewH
+      ) {
+        if (targetY > 0 && !stickyHidden) {
+          await this.call(frame, { contextId: ctx }, HIDE_STICKY, [])
+          stickyHidden = true
+        }
+        const pos = await this.call<{ y: number; height: number; viewW: number; viewH: number }>(
+          frame,
+          { contextId: ctx },
+          SCROLL_TO,
+          [targetY]
+        )
+        await this.beforePicture()
+        const remaining = totalHeight - targetY
+        const sliceH = Math.min(viewH, remaining)
+        // If scrollTo clamped at the bottom, crop only the newly exposed lower strip.
+        const overlap = Math.max(0, targetY - pos.y)
+        if (scale !== undefined && scale < 1) {
+          screens.push(
+            await this.areaShot(
+              { x: 0, y: pos.y + overlap, width: pos.viewW, height: sliceH },
+              false,
+              { maxEdge: MAX_FULL_PAGE_EDGE, forceJpeg: true, quality: 82 }
+            )
+          )
+        } else {
+          const { image, height } = await this.picture()
+          if (image.isEmpty()) throw new Error('The page has not drawn anything yet.')
+          const size = image.getSize()
+          let out = image
+          if (overlap > 0 && height > 0) {
+            const sy = size.height / height
+            const cropY = Math.min(size.height - 1, Math.max(0, Math.floor(overlap * sy)))
+            const cropH = Math.max(1, Math.min(size.height - cropY, Math.ceil(sliceH * sy)))
+            out = image.crop({ x: 0, y: cropY, width: size.width, height: cropH })
+          }
+          let outW = Math.max(1, pos.viewW)
+          let outH = Math.max(1, Math.round(sliceH))
+          if (Math.max(outW, outH) > MAX_FULL_PAGE_EDGE) {
+            const fit = MAX_FULL_PAGE_EDGE / Math.max(outW, outH)
+            outW = Math.max(1, Math.round(outW * fit))
+            outH = Math.max(1, Math.round(outH * fit))
+          }
+          const osize = out.getSize()
+          const fitted =
+            osize.width !== outW || osize.height !== outH
+              ? out.resize({ width: outW, height: outH, quality: 'best' })
+              : out
+          screens.push(encodeImage(fitted, { forceJpeg: true, quality: 82 }))
+        }
+      }
+    } finally {
+      if (stickyHidden) {
+        await this.call(frame, { contextId: ctx }, RESTORE_STICKY, []).catch(() => undefined)
+      }
+      await this.call(frame, { contextId: ctx }, SCROLL_TO, [initial.y]).catch(() => undefined)
     }
-    return { screens, height: Math.round(content.height) }
+    return { screens, height: Math.round(totalHeight) }
   }
 
-  /** PNG of one element, all of it even where it reaches out of the viewport. */
-  async elementScreenshot(ref: string): Promise<string> {
+  /** Picture of one element, all of it even where it reaches out of the viewport. */
+  async elementScreenshot(ref: string): Promise<EncodedImage> {
     await this.attach()
     await this.beforePicture()
     const box = await this.box(ref)
@@ -2528,6 +2859,36 @@ export class PageDriver {
       throw new Error(`${ref} has no size on the page, so there is nothing to capture.`)
     }
     const { view } = await this.layout()
+    const inViewport =
+      box.x >= 0 &&
+      box.y >= 0 &&
+      box.x + box.width <= view.clientWidth &&
+      box.y + box.height <= view.clientHeight
+    // Fast path: when the element fits inside the viewport at full scale, crop
+    // from capturePage() to avoid Chromium's expensive captureBeyondViewport resize.
+    const scale = this.emulated?.scale
+    if (inViewport && (scale === undefined || scale >= 1)) {
+      const { image, width, height } = await this.picture()
+      if (!image.isEmpty() && width > 0 && height > 0) {
+        const size = image.getSize()
+        const sx = size.width / width
+        const sy = size.height / height
+        const cropped = image.crop({
+          x: Math.max(0, Math.floor(box.x * sx)),
+          y: Math.max(0, Math.floor(box.y * sy)),
+          width: Math.max(1, Math.min(size.width, Math.ceil(box.width * sx))),
+          height: Math.max(1, Math.min(size.height, Math.ceil(box.height * sy)))
+        })
+        const targetW = Math.max(1, Math.round(box.width))
+        const targetH = Math.max(1, Math.round(box.height))
+        const csize = cropped.getSize()
+        const fitted =
+          csize.width !== targetW || csize.height !== targetH
+            ? cropped.resize({ width: targetW, height: targetH, quality: 'best' })
+            : cropped
+        return encodeImage(fitted)
+      }
+    }
     return this.areaShot(
       {
         x: box.x + view.pageX,
@@ -2536,7 +2897,7 @@ export class PageDriver {
         // An element taller than a few screens is cut, as a full-page screenshot is.
         height: Math.min(box.height, view.clientHeight * MAX_SCREENS)
       },
-      true
+      !inViewport
     )
   }
 
@@ -2818,26 +3179,214 @@ export class PageDriver {
   }
 }
 
+/** Roles that are natively clickable, where `[cursor=pointer]` adds no information. */
+const INTERACTIVE_ROLES = new Set([
+  'link',
+  'button',
+  'tab',
+  'menuitem',
+  'menuitemcheckbox',
+  'menuitemradio',
+  'checkbox',
+  'radio',
+  'switch',
+  'combobox',
+  'option',
+  'searchbox',
+  'textbox',
+  'slider',
+  'spinbutton',
+  'treeitem'
+])
+
+/** Container roles whose accessible name often repeats their descendants verbatim. */
+const CONTAINER_ROLES = new Set([
+  'row',
+  'cell',
+  'gridcell',
+  'listitem',
+  'link',
+  'article',
+  'region'
+])
+
+/** Non-interactive leaf roles dropped when their entire text duplicates their parent's name. */
+const DUPLICATE_LEAF_ROLES = new Set(['generic', 'text', 'img', 'paragraph'])
+
+const STATE_ATTR_RE = /\[(?:disabled|checked|pressed|expanded|selected|active|cursor=pointer)\b/
+
+const PUA_GLYPHS = /[\uE000-\uF8FF]+/g
+
+interface AriaNode {
+  indent: number
+  item: string
+  children: AriaNode[]
+}
+
+function normLabel(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+function parseAriaItem(item: string): { role?: string; name?: string } {
+  const quoted = /^- (?:'|")?([a-z]+) "((?:\\.|[^"])*)"/.exec(item)
+  if (quoted) return { role: quoted[1], name: quoted[2] }
+  const inline = /^- ([a-z]+)(?: \[[^\]]+\])*: (.+)$/.exec(item)
+  if (inline) return { role: inline[1], name: inline[2].trim().replace(/^"(.*)"$/, '$1') }
+  return {}
+}
+
+function childTextOf(node: AriaNode): string {
+  const parts: string[] = []
+  for (const child of node.children) {
+    if (child.item.startsWith('- /url:')) continue
+    const { name } = parseAriaItem(child.item)
+    if (name) parts.push(name)
+    else if (child.children.length) parts.push(childTextOf(child))
+  }
+  return parts.filter(Boolean).join(' ')
+}
+
+function stripQuotedName(item: string, role: string): string {
+  // Handle single-quoted YAML lines like: - 'link "A: B" [ref=e1]':
+  const singleWrapped = new RegExp(`^- '${role} "(?:\\\\.|[^"])*"([^']*)'(:?)$`)
+  const m = singleWrapped.exec(item)
+  if (m) {
+    const rest = m[1]
+    const colon = m[2]
+    return rest.includes(':') ? `- '${role}${rest}'${colon}` : `- ${role}${rest}${colon}`
+  }
+  return item.replace(new RegExp(`^(- ${role}) "(?:\\\\.|[^"])*"`), '$1')
+}
+
 /**
- * Leave out what tells an agent nothing, as ZCode does: unnamed wrapper
- * elements (their content moves up a level) and unnamed images.
+ * Lossless compaction of an ARIA snapshot: drops unnamed wrappers, unnamed
+ * images, icon-font Private Use Area glyphs, redundant `[cursor=pointer]` on
+ * natively interactive roles, giant `data:` URLs, and verbatim parent/child
+ * name duplicates, while keeping every ref and interactive control intact.
  */
 function compact(snapshot: string): string {
-  const lines: string[] = []
-  /** Indents of the enclosing lines, and whether each was left out. */
+  const cleaned: { indent: number; item: string }[] = []
+  /** Indents of enclosing lines, and whether each wrapper was dropped. */
   const open: { indent: number; dropped: boolean }[] = []
   for (const line of snapshot.split('\n')) {
-    const item = line.trimStart()
+    let item = line.trimStart()
     const indent = line.length - item.length
     while (open.length && open[open.length - 1].indent >= indent) open.pop()
+    if (item.startsWith('- /url: data:') && item.length > 80) {
+      item = '- /url: data:...'
+    }
+    item = item.replace(PUA_GLYPHS, '').replace(/: +$/, ':')
+    const roleMatch = /^- (?:'|")?([a-z]+)\b/.exec(item)
+    if (roleMatch && INTERACTIVE_ROLES.has(roleMatch[1])) {
+      item = item.replace(' [cursor=pointer]', '')
+    }
     const dropped =
       /^- (?:generic|group|listitem)(?: \[ref=[^\]]+\])?:?$/.test(item) ||
-      /^- img(?: \[ref=[^\]]+\])?$/.test(item)
+      /^- img(?: \[ref=[^\]]+\])?$/.test(item) ||
+      /^- (?:text|generic)(?: \[ref=[^\]]+\])?:\s*$/.test(item)
     const droppedAbove = open.filter((o) => o.dropped).length
     open.push({ indent, dropped })
-    if (!dropped) lines.push(' '.repeat(Math.max(0, indent - 2 * droppedAbove)) + item)
+    if (!dropped) {
+      cleaned.push({ indent: Math.max(0, indent - 2 * droppedAbove), item })
+    }
   }
+
+  // Build tree to prune verbatim parent/child text duplicates.
+  const root: AriaNode = { indent: -1, item: '', children: [] }
+  const stack: AriaNode[] = [root]
+  for (const entry of cleaned) {
+    const node: AriaNode = { indent: entry.indent, item: entry.item, children: [] }
+    while (stack.length > 1 && stack[stack.length - 1].indent >= entry.indent) stack.pop()
+    stack[stack.length - 1].children.push(node)
+    stack.push(node)
+  }
+
+  const prune = (node: AriaNode): void => {
+    for (const child of node.children) prune(child)
+    const { role, name } = parseAriaItem(node.item)
+    if (!role || !name) return
+    const pnorm = normLabel(name)
+    if (!pnorm) return
+    // Drop redundant non-interactive leaf children repeating parent's exact name.
+    if (node.children.length) {
+      node.children = node.children.filter((child) => {
+        if (child.children.length) return true
+        if (STATE_ATTR_RE.test(child.item)) return true
+        const { role: cr, name: cn } = parseAriaItem(child.item)
+        return !(cr && cn && DUPLICATE_LEAF_ROLES.has(cr) && normLabel(cn) === pnorm)
+      })
+      // If stripping children emptied the parent, drop its trailing ':'.
+      if (!node.children.length && node.item.endsWith(':')) {
+        node.item = node.item.slice(0, -1)
+      }
+    }
+    // Strip duplicated container accessible name ONLY when descendants match it verbatim
+    // (never by substring, so region "Pro" containing "for professionals" keeps its name).
+    if (CONTAINER_ROLES.has(role) && node.children.length) {
+      const desc = normLabel(childTextOf(node))
+      if (
+        desc &&
+        (pnorm === desc ||
+          (pnorm.length > 25 && desc.replaceAll(' ', '') === pnorm.replaceAll(' ', '')))
+      ) {
+        node.item = stripQuotedName(node.item, role)
+      }
+    }
+  }
+  for (const child of root.children) prune(child)
+
+  const lines: string[] = []
+  const emit = (node: AriaNode, depth: number): void => {
+    if (depth >= 0) lines.push(`${'  '.repeat(depth)}${node.item}`)
+    for (const child of node.children) emit(child, depth + 1)
+  }
+  emit(root, -1)
   return lines.join('\n')
+}
+
+/**
+ * Changes with the elements the agent was never shown written out, where they
+ * are only named as unchanged: a big snapshot was cut before them, and now they
+ * show (rows left by a filter). One of which a part was shown stays as it is.
+ * Past MAX_UNSEEN they are counted, so one change cannot bring a long page again.
+ */
+function expandUnseenChanges(diff: string, rawFull: string, seenRefs: Set<string>): string {
+  const rawLines = rawFull.split('\n')
+  const indexByRef = new Map<string, number>()
+  rawLines.forEach((line, index) => {
+    const ref = /\[ref=([^\]\s]+)\]/.exec(line)?.[1]
+    if (ref && !indexByRef.has(ref)) indexByRef.set(ref, index)
+  })
+  const out: string[] = []
+  let written = 0
+  let left = 0
+  for (const line of diff.split('\n')) {
+    const [, pad, ref] = /^(\s*)- ref=(\S+) \[unchanged\]$/.exec(line) ?? []
+    const start = ref === undefined || seenRefs.has(ref) ? undefined : indexByRef.get(ref)
+    if (start === undefined) {
+      out.push(line)
+      continue
+    }
+    const element = compact(subtreeAt(rawLines, start))
+    // The diff also names wrappers, which are never shown: what is in them tells.
+    if (!element || refsIn(element).some((inside) => seenRefs.has(inside))) {
+      out.push(line)
+    } else if (written + element.length > MAX_UNSEEN) {
+      left++
+    } else {
+      written += element.length
+      out.push(...element.split('\n').map((inner) => pad + inner))
+    }
+  }
+  if (left) {
+    out.push(`[${left} more elements were not shown yet: call snapshot with find or ref.]`)
+  }
+  return out.join('\n')
+}
+
+/** The refs of the elements a tree shows. */
+function refsIn(tree: string): string[] {
+  return [...tree.matchAll(/\[ref=([^\]\s]+)\]/g)].map((match) => match[1])
 }
 
 /**
@@ -2853,10 +3402,14 @@ function shortened(changes: string): string {
 }
 
 /** A tree an agent is shown, cut where it would flood the model, with how to read the rest. */
-function capped(tree: string): string {
-  if (tree.length <= MAX_SNAPSHOT) return tree
+function capped(tree: string): { text: string; truncated: boolean } {
+  if (tree.length <= MAX_SNAPSHOT) return { text: tree, truncated: false }
   const cut = tree.lastIndexOf('\n', MAX_SNAPSHOT)
-  return `${tree.slice(0, cut)}\n[Snapshot cut at ${cut} of ${tree.length} characters. To read the rest, call snapshot with find (only the lines that show a text) or with ref (one element and what is in it).]`
+  const at = cut > 0 ? cut : MAX_SNAPSHOT
+  return {
+    truncated: true,
+    text: `${tree.slice(0, at)}\n[Snapshot cut at ${at} of ${tree.length} characters. Use snapshot with find or ref to inspect parts, or read_page for clean text and links.]`
+  }
 }
 
 /** How far a line of a tree is indented. */
@@ -2872,6 +3425,11 @@ function subtree(tree: string, ref: string): string | undefined {
   const lines = tree.split('\n')
   const start = lines.findIndex((line) => line.includes(`[ref=${ref}]`))
   if (start === -1) return undefined
+  return subtreeAt(lines, start)
+}
+
+/** A line of a tree and the lines within it, moved to the left edge. */
+function subtreeAt(lines: string[], start: number): string {
   const indent = indentOf(lines[start])
   let end = start + 1
   while (end < lines.length && indentOf(lines[end]) > indent) end++

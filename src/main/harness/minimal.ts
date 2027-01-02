@@ -12,6 +12,7 @@ When continuing from an earlier transcript, use bash to read the relevant recent
 const browserDescriptions = new Map<string, string>([
   ['navigate', 'Open a URL in Barebone and return its text and element refs.'],
   ['snapshot', 'Read page text and element refs. Use find or ref to narrow it.'],
+  ['read_page', 'Read the page as clean text, without refs. Use find to narrow it.'],
   [
     'act',
     'Do one or more steps on the page in order: click, type, select, press, wait, hover, scroll, upload or dialog, each on an element by ref or name. Returns what changed and any new errors.'
